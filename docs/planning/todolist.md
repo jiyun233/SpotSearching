@@ -150,19 +150,24 @@
 - [x] 后台结果经 `DispatcherQueue` 切回 UI 线程
 - [x] 快捷键唤起、失焦隐藏、隐藏时清空输入
 - [x] 结果图标（32×32，Shell 图标工厂 + 内存缓存）
-- [ ] 应用/文件数据源（F16/F17）
+- [x] 应用数据源（F16 应用发现 → L1/L2）
+- [x] 亚克力材质 + 圆角窗口 + 圆角搜索框与结果行
+- [x] 出入场动效（淡入上浮）与结果增删过渡
+- [x] 主题跟随设置（跟随系统 / 浅色 / 深色）
+- [ ] 文件数据源（F18）
 - [ ] 文件内容预览
-- [ ] 真正的毛玻璃/圆角外观（F22）
 
 细节：[12-launcher-window.md](../features/12-launcher-window.md)
 
 ### F14 Manager 窗口 `[~]`
-- [x] NavigationView 九个分区骨架
+- [x] NavigationView 九个分区骨架（带 SymbolIcon）
 - [x] 分区标题/描述走 resw（中英）
 - [x] 与 Launcher 同进程，关闭后应用继续驻留托盘
 - [x] 「常规」页：全局快捷键编辑（默认 `Ctrl+Alt+Space`）+ 校验 + 保存
-- [ ] 各分区真实控件（F20）
-- [ ] 目录管理、索引状态、配置读写联动（F17/F20/F21）
+- [x] Mica 材质 + 自定义标题栏 + 卡片式布局 + 分区切换动效
+- [x] 「常规」页：主题选择（跟随系统 / 浅色 / 深色），立即生效并写配置
+- [ ] 其余分区真实控件（F20）
+- [ ] 目录管理、索引状态、配置读写联动（F20/F21）
 
 细节：[13-manager-window.md](../features/13-manager-window.md)
 
@@ -256,10 +261,11 @@
 
 ## P8 · 外观
 
-### F22 主题与动画 `[ ]`
-- [ ] 明/暗主题跟随系统与手动覆盖
-- [ ] 亚克力/透明背景（unpackaged 可行性验证）
-- [ ] 结果列表入场动画与无障碍（高对比度、屏幕阅读器）
+### F22 主题与动画 `[~]`
+- [x] 明/暗主题跟随系统与手动覆盖（配置 `theme` + 设置页下拉框，立即生效）
+- [x] 亚克力/透明背景（Launcher 用 `DesktopAcrylicBackdrop`，设置窗口用 `MicaBackdrop`）
+- [x] 结果列表入场动画（面板淡入上浮 + `AddDeleteThemeTransition`，分区切换动效）
+- [ ] 高对比度与"减少动画"无障碍适配（校验 `AnimationsEnabled` 设置）
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)
 

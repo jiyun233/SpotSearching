@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "spot/common/log.h"
@@ -257,6 +258,30 @@ bool AppServices::ApplyHotkey(std::wstring_view text) {
     }
     SPOT_LOG_INFO("全局快捷键更新为：%s", hotkey_utf8.c_str());
     return true;
+}
+
+ThemeChoice AppServices::theme() const noexcept {
+    return configuration_ ? ParseThemeKey(configuration_->config().theme) : ThemeChoice::System;
+}
+
+bool AppServices::ApplyTheme(ThemeChoice choice) {
+    const std::string key{ThemeKeyOf(choice)};
+    std::snprintf(configuration_->config().theme, sizeof(configuration_->config().theme), "%s", key.c_str());
+
+    const spot_status status = configuration_->Save();
+    if (!spot_status_ok(status)) {
+        SPOT_LOG_WARN("保存主题配置失败（%s）", spot_status_name(status));
+    }
+
+    if (theme_changed_) {
+        theme_changed_();
+    }
+    SPOT_LOG_INFO("主题切换为：%s", key.c_str());
+    return spot_status_ok(status);
+}
+
+void AppServices::SetThemeChangedHandler(std::function<void()> handler) {
+    theme_changed_ = std::move(handler);
 }
 
 } // namespace SpotSearching

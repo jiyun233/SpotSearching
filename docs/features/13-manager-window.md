@@ -4,29 +4,44 @@
 
 ## 结构
 
-`apps/launcher/xaml/ManagerWindow.xaml`：`NavigationView`（左侧）+ `ScrollViewer`（右侧内容）：
+`apps/launcher/xaml/ManagerWindow.xaml`：根 `Grid` 两行 —— 自定义标题栏拖动区 + `NavigationView`：
 
 ```
-菜单项（Tag）        general / indexing / search / ai / websearch / plugins / appearance / language / advanced
-右侧内容            PageTitle / PageDescription / GeneralPanel（常规页真实控件） / PagePlaceholder
+TitleBarDragArea / AppTitle   44 DIP 拖动区（ExtendsContentIntoTitleBar 后由 SetTitleBar 接管）
+NavigationView                Left 模式、无返回键、透明背景、SymbolIcon 导航图标
+PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + 卡片 + 占位
 ```
 
-「常规」页已接入全局快捷键：
+「常规」页有两张卡片：
 
 ```
-HotkeyLabel / HotkeyBox / HotkeySaveButton / HotkeyHint / HotkeyStatus
+全局快捷键   HotkeyLabel / HotkeyHint / HotkeyBox / HotkeySaveButton（AccentButtonStyle）/ HotkeyStatus
+主题         ThemeLabel / ThemeHint / ThemeBox（ComboBox：跟随系统 / 浅色 / 深色）
 ```
 
 - 打开该页时从 `spot_config.hotkey` 读取并按规范写法回填（如 `Ctrl+Alt+Space`）；
 - 保存时 `AppServices::ApplyHotkey()`：解析 → `ShellEvents::UpdateHotkey` 注册 → 成功后才写配置；
   解析失败或注册被占用则保留原值并显示 `Manager.general.Hotkey.Invalid`；
+- 主题下拉框选中后调用 `AppServices::ApplyTheme()`：写 `spot_config.theme` → 保存 →
+  触发外壳的 `theme_changed_` 回调 → App 把新主题应用到所有窗口（Launcher 常驻，所以也要一起刷）；
 - 其余分区仍显示 `PagePlaceholder`。
+
+## 外观与动效
+
+- 材质：`Window.SystemBackdrop = MicaBackdrop`，根元素 `Transparent`，Mica 一直铺到标题栏；
+- 圆角：`DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE, ROUND)`；
+- 标题栏：`ExtendsContentIntoTitleBar(true)` + `SetTitleBar(TitleBarDragArea)`，
+  标题按钮保持系统绘制（跟随系统主题，避免浅色/深色下按钮看不见）；
+- 卡片：`CardBackgroundFillColorDefaultBrush` + `CardStrokeColorDefaultBrush` + 8 DIP 圆角；
+- 动效：切换分区时 `PageHost` 淡入（0→1）+ 上浮（10→0），200 ms `CubicEase(EaseOut)`；
+- 尺寸 980×700 DIP，`ScaleForDpi` 换算后 Resize（高 DPI 下不换算会裁掉右侧内容）。
 
 ## 本地化规则
 
 - 菜单项文案：`Nav.<Tag>`（例如 `Nav.websearch`），启动时由 `ApplyLocalizedNavigation()` 填充。
   之所以不在 XAML 写 `x:Uid`，是为了让"文案来源"与 `Strings` 单一化。
 - 分区内容：`Manager.<Tag>.Title` 与 `Manager.<Tag>.Description`。
+- 常规页控件：`Manager.general.Hotkey.*` 与 `Manager.general.Theme.*`。
 - `PagePlaceholder` 统一显示 `Manager.Placeholder`，明确当前是占位。
 
 ## 与 Launcher 的关系
@@ -34,11 +49,10 @@ HotkeyLabel / HotkeyBox / HotkeySaveButton / HotkeyHint / HotkeyStatus
 - 同进程、独立顶层窗口；由 App 按需创建并缓存引用（启动时自动打开一次）。
 - 关闭只销毁窗口，应用继续驻留托盘；从托盘菜单「打开设置」会重建窗口。
 - 打开设置时若 Launcher 可见会先隐藏，避免两个窗口叠在一起。
-- 窗口尺寸 960×640，主题跟随应用。
 
 ## 待办
 
-- 九个分区的真实控件（F20），每个分区对应一组配置字段（见 F08 schema）。
+- 其余八个分区的真实控件（F20），每个分区对应一组配置字段（见 F08 schema）。
 - 错误码 → 文案映射与内联校验提示。
 - 配置保存后的热生效（F21）。
 - 导航状态记忆与多显示器位置恢复（P6 之后）。

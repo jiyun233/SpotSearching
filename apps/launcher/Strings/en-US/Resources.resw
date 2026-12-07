@@ -23,6 +23,9 @@
   <data name="Launcher.EmptyState" xml:space="preserve">
     <value>No results</value>
   </data>
+  <data name="Launcher.Hint" xml:space="preserve">
+    <value>Enter to open  ·  Esc to close</value>
+  </data>
 
   <data name="Tray.Tooltip" xml:space="preserve">
     <value>SpotSearching</value>
@@ -48,6 +51,22 @@
   </data>
   <data name="Manager.general.Hotkey.Invalid" xml:space="preserve">
     <value>Shortcut not recognized, or it is already taken by another program.</value>
+  </data>
+
+  <data name="Manager.general.Theme.Label" xml:space="preserve">
+    <value>Theme</value>
+  </data>
+  <data name="Manager.general.Theme.Hint" xml:space="preserve">
+    <value>Use system setting follows your Windows light or dark mode.</value>
+  </data>
+  <data name="Manager.general.Theme.System" xml:space="preserve">
+    <value>Use system setting</value>
+  </data>
+  <data name="Manager.general.Theme.Light" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Manager.general.Theme.Dark" xml:space="preserve">
+    <value>Dark</value>
   </data>
 
   <data name="Source.Cache" xml:space="preserve">

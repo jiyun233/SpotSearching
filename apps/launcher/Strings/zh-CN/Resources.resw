@@ -23,6 +23,9 @@
   <data name="Launcher.EmptyState" xml:space="preserve">
     <value>没有结果</value>
   </data>
+  <data name="Launcher.Hint" xml:space="preserve">
+    <value>↵ 打开　·　Esc 关闭</value>
+  </data>
 
   <data name="Tray.Tooltip" xml:space="preserve">
     <value>SpotSearching</value>
@@ -48,6 +51,22 @@
   </data>
   <data name="Manager.general.Hotkey.Invalid" xml:space="preserve">
     <value>无法识别该快捷键，或它已被其它程序占用。</value>
+  </data>
+
+  <data name="Manager.general.Theme.Label" xml:space="preserve">
+    <value>主题</value>
+  </data>
+  <data name="Manager.general.Theme.Hint" xml:space="preserve">
+    <value>「跟随系统」会随 Windows 的浅色/深色设置自动切换。</value>
+  </data>
+  <data name="Manager.general.Theme.System" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="Manager.general.Theme.Light" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="Manager.general.Theme.Dark" xml:space="preserve">
+    <value>深色</value>
   </data>
 
   <data name="Source.Cache" xml:space="preserve">

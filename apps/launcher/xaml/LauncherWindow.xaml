@@ -1,21 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Launcher（Spotlight 风格）：无标题栏的浮动搜索面板，只有一个搜索框 + 结果列表。
-  运行时由 XamlReader 载入：事件在 LauncherWindow.cpp 绑定，控件用 x:Name 暴露。
+  Launcher（Spotlight 风格）：无标题栏的浮动搜索面板。
+  材质由 Window.SystemBackdrop 提供（桌面亚克力），所以根元素必须保持 Transparent；
+  颜色一律走 WinUI 主题资源，代码里切 RequestedTheme 就能整窗换肤。
+  事件与 x:Name 在 LauncherWindow.cpp 绑定。
 -->
 <Grid
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Padding="14"
-    RowSpacing="10"
-    RequestedTheme="Dark"
-    Background="#F01B1B1B">
+    x:Name="Root"
+    Padding="16,16,16,12"
+    RowSpacing="12"
+    Background="Transparent">
 
     <Grid.Resources>
-        <!-- 圆角输入框：半透明填充 + 去掉 TextBox 自带边框与聚焦下划线（Spotlight 观感） -->
-        <SolidColorBrush x:Key="TextControlBackground" Color="#26FFFFFF" />
-        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#2EFFFFFF" />
-        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#38FFFFFF" />
+        <!-- 去掉 TextBox 自带底板与聚焦下划线：圆角表面由外层 Border 提供 -->
+        <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
         <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
         <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
         <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
@@ -26,29 +28,73 @@
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <TextBox
-        x:Name="QueryBox"
-        FontSize="22"
-        Padding="12,8"
-        BorderThickness="0"
-        Background="#26FFFFFF"
-        CornerRadius="10"
-        UseSystemFocusVisuals="False" />
+    <!-- 搜索表面：56 高、14 圆角，填充与描边全部来自主题资源 -->
+    <Border
+        Height="56"
+        Background="{ThemeResource ControlFillColorDefaultBrush}"
+        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+        BorderThickness="1"
+        CornerRadius="14">
+
+        <Grid Padding="16,0,12,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <FontIcon
+                x:Name="SearchGlyph"
+                VerticalAlignment="Center"
+                FontSize="18"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Glyph="&#xE721;" />
+
+            <TextBox
+                x:Name="QueryBox"
+                Grid.Column="1"
+                Padding="0"
+                VerticalAlignment="Center"
+                Background="Transparent"
+                BorderThickness="0"
+                FontSize="20"
+                UseSystemFocusVisuals="False" />
+        </Grid>
+    </Border>
 
     <Grid Grid.Row="1">
         <ListView
             x:Name="ResultsList"
+            Padding="0"
             Background="Transparent"
-            SelectionMode="Single"
-            IsItemClickEnabled="True" />
-        <TextBlock
+            IsItemClickEnabled="True"
+            SelectionMode="Single" />
+
+        <StackPanel
             x:Name="EmptyState"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            FontSize="13"
-            Opacity="0.5"
-            Visibility="Collapsed" />
+            Spacing="8"
+            Visibility="Collapsed">
+            <FontIcon
+                HorizontalAlignment="Center"
+                FontSize="22"
+                Glyph="&#xE946;"
+                Opacity="0.35" />
+            <TextBlock
+                x:Name="EmptyStateText"
+                FontSize="13"
+                Opacity="0.55" />
+        </StackPanel>
     </Grid>
+
+    <TextBlock
+        x:Name="FooterHint"
+        Grid.Row="2"
+        Margin="0,0,4,0"
+        HorizontalAlignment="Right"
+        FontSize="11"
+        Opacity="0.4" />
 </Grid>

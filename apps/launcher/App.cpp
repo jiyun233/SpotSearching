@@ -124,6 +124,16 @@ void App::StartShellEvents() {
                                   marshal(&App::ExitApp));
 }
 
+void App::ApplyThemeToWindows() {
+    const ::SpotSearching::ThemeChoice choice = ::SpotSearching::AppServices::Instance().theme();
+    if (launcher_) {
+        launcher_->ApplyTheme(choice);
+    }
+    if (manager_) {
+        manager_->ApplyTheme(choice);
+    }
+}
+
 void App::ShowLauncher() {
     if (launcher_) {
         launcher_->Show();
@@ -164,7 +174,16 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
         ApplyThemeResources();
 
         /* 启动顺序：路径 → 日志 → 配置 → 服务 → 窗口 → 托盘/快捷键。 */
-        ::SpotSearching::AppServices::Instance();
+        auto& services = ::SpotSearching::AppServices::Instance();
+
+        /* 主题切换由设置页发起，外壳负责刷新所有窗口。 */
+        auto weak_self = get_weak();
+        services.SetThemeChangedHandler([weak_self]() {
+            if (auto self = weak_self.get()) {
+                self->ApplyThemeToWindows();
+            }
+        });
+
         launcher_ = winrt::make_self<::SpotSearching::LauncherWindow>();
         StartShellEvents();
     } catch (hresult_error const& error) {
@@ -180,7 +199,15 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
     }
 
     /* 首次启动直接打开设置：快捷键与托盘就绪后，Launcher 交给用户按快捷键唤起。 */
-    OpenSettings();
+    try {
+        OpenSettings();
+    } catch (hresult_error const& error) {
+        const std::string message = ToUtf8(error.message());
+        SPOT_LOG_ERROR("设置窗口载入失败（0x%08X）：%s", static_cast<unsigned>(error.code().value), message.c_str());
+        WriteStartupError(L"设置窗口载入失败: " + std::wstring{error.message().c_str()});
+    } catch (std::exception const& error) {
+        WriteStartupError(L"设置窗口载入失败: " + spot::platform::FromUtf8(error.what()));
+    }
 }
 
 } // namespace winrt::SpotSearching::implementation

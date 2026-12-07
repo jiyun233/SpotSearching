@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include "spot/services/search_coordinator.h"
 #include "spot/ui/launcher_view_model.h"
 #include "spot/ui/strings.h"
+#include "theme.h"
 
 /*
  * 进程级服务容器。启动时由 App 初始化，窗口通过 Instance() 取依赖。
@@ -62,6 +64,14 @@ class AppServices {
      */
     bool ApplyHotkey(std::wstring_view text);
 
+    /* 当前主题（来自配置，未知值按「跟随系统」处理）。 */
+    ThemeChoice theme() const noexcept;
+
+    /* 写入配置并通知外壳重刷所有窗口；窗口侧只负责把选择翻译成 ElementTheme。 */
+    bool ApplyTheme(ThemeChoice choice);
+
+    void SetThemeChangedHandler(std::function<void()> handler);
+
   private:
     AppServices();
 
@@ -83,6 +93,7 @@ class AppServices {
     std::shared_ptr<spot::interop::ThreadPool> pool_;
     std::unique_ptr<spot::services::SearchCoordinator> coordinator_;
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;
+    std::function<void()> theme_changed_;
     /* 声明在最后：析构时最先停止托盘消息线程，避免回调再触碰已销毁的服务。 */
     spot::platform::ShellEvents shell_events_;
 };

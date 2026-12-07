@@ -168,7 +168,7 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(SpotNativeLibDir);$(SpotVcpkgLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>spot_ui.lib;spot_services.lib;spot_platform.lib;spot_core.lib;$(SpotSpdlogLib);$(SpotFmtLib);yyjson.lib;sqlite3.lib;shell32.lib;ole32.lib;user32.lib;gdi32.lib;windowsapp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>spot_ui.lib;spot_services.lib;spot_platform.lib;spot_core.lib;$(SpotSpdlogLib);$(SpotFmtLib);yyjson.lib;sqlite3.lib;shell32.lib;ole32.lib;user32.lib;gdi32.lib;dwmapi.lib;windowsapp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <AdditionalManifestFiles>app.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
@@ -182,6 +182,7 @@
     <ClInclude Include="LauncherWindow.h" />
     <ClInclude Include="ManagerWindow.h" />
     <ClInclude Include="icon_provider.h" />
+    <ClInclude Include="theme.h" />
     <ClInclude Include="window_utils.h" />
     <ClInclude Include="xaml_loader.h" />
   </ItemGroup>
@@ -194,6 +195,7 @@
     <ClCompile Include="LauncherWindow.cpp" />
     <ClCompile Include="ManagerWindow.cpp" />
     <ClCompile Include="icon_provider.cpp" />
+    <ClCompile Include="theme.cpp" />
     <ClCompile Include="window_utils.cpp" />
   </ItemGroup>
 

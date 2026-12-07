@@ -9,17 +9,25 @@ Spotlight 风格：**无标题栏的浮动面板，只有一个搜索框 + 结�
 `apps/launcher/xaml/LauncherWindow.xaml`（运行时载入）：
 
 ```
-QueryBox                 TextBox，TextChanged → OnQueryTextChanged
-ResultsList / EmptyState ListView + 空态提示（仅在输入过内容时出现）
+Border                          圆角搜索表面（ControlFillColorDefaultBrush + 1px 描边）
+  FontIcon(E721)                搜索图标
+  QueryBox                      TextBox，TextChanged → OnQueryTextChanged
+ResultsList                     ListView，ItemContainerTransitions = AddDeleteThemeTransition
+EmptyState / EmptyStateText     空态（图标 + 文案，仅在输入过内容时出现）
+FooterHint                      "↵ 打开 · Esc 关闭"，有结果时显示
 ```
 
-窗口在代码里配置（`LauncherWindow::ApplyChrome`）：
+窗口在代码里配置（`LauncherWindow::ApplyChrome` / `ApplyTheme` / `BuildMotion`）：
 
-- `AppWindow.Resize(680×420)`，`OverlappedPresenter.SetBorderAndTitleBar(false, false)`，
-  关闭缩放/最大化/最小化，形成无边框面板；
-- 按主显示器工作区水平居中、位于上方约 1/4 处；
-- 面板深色（`#F01B1B1B`，强制 Dark 主题），并覆盖 `TextControl*Border*` 资源去掉
-  TextBox 自带边框与聚焦下划线，只留文字输入。
+- 尺寸按 DIP 描述，`ScaleForDpi` 换算成物理像素后 `AppWindow.Resize(680×420)`；
+  `OverlappedPresenter.SetBorderAndTitleBar(false, false)` 去掉标题栏与边框；
+- 材质：`Window.SystemBackdrop = DesktopAcrylicBackdrop`（桌面亚克力），根元素保持 `Transparent`；
+- 圆角：无边框窗口拿不到 DWM 圆角，改用 `SetWindowRgn(CreateRoundRectRgn)` 按 14 DIP 裁剪整窗；
+- 主题：`RequestedTheme` 跟随配置（跟随系统/浅色/深色），所有颜色用 WinUI 主题资源，
+  切换时无需重建界面；系统不支持材质时回退为不透明底色；
+- 动效：面板出现时整体淡入（0→1）+ 上浮（12→0），220 ms `CubicEase(EaseOut)`；
+  结果增删由 `AddDeleteThemeTransition` 负责，条目是 10 DIP 圆角胶囊（悬停/选中都是圆角高亮）；
+- 按主显示器工作区水平居中、位于上方约 1/4 处。
 
 窗口**从不销毁**：隐藏用 `AppWindow.Hide()`，唤起作用 `AppWindow.Show() + Activate() + 聚焦/全选`。
 这样应用可以在没有可见窗口时继续驻留托盘。
@@ -36,7 +44,7 @@ TextBox.TextChanged
                        → DispatcherQueue.TryEnqueue → RenderItems
 ```
 
-- 结果条目在代码里构建 `ListViewItem + StackPanel(标题/副标题·来源)`，
+- 结果条目在代码里构建 `ListViewItem + StackPanel(图标 + 标题/副标题·来源)`，
   不使用 `DataTemplate + x:Bind`，以避免引入 IDL runtimeclass（P6 再评估）。
 - 打开成功后：`OpenWithShell(target)` → `AppServices::RecordInvocation(query, item)` 写回 L0 缓存 → `Hide()`。
 
@@ -44,7 +52,7 @@ TextBox.TextChanged
 
 | 触发 | 行为 |
 | --- | --- |
-| 全局快捷键（默认 `Ctrl+Alt+Space`） | `Show()`：显示、激活、聚焦并全选输入框 |
+| 全局快捷键（默认 `Ctrl+Alt+Space`） | `Show()`：显示、激活、聚焦并全选输入框，播放入场动效 |
 | Enter | 打开当前选中项，然后 `Hide()` |
 | ↑ / ↓ | ViewModel 移动选中，同步 `SelectedIndex` |
 | Esc | `Hide()`：隐藏并清空输入、复位结果 |
@@ -54,12 +62,10 @@ TextBox.TextChanged
 
 ## 已知限制
 
-- L1 索引当前为空（F16 未实现），因此只有 L0 与空结果两种表现。
-- 外观是深色纯色面板，没有真正的毛玻璃/圆角（`DesktopAcrylicBackdrop` + DWM 圆角留待 F22）。
-- 条目无图标、无文件预览。
+- 条目已有 32×32 Shell 图标（F16），但没有文件内容预览。
+- 中文分词依赖 FTS5 `unicode61`，词中间的字命中不到（F18 再评估）。
 - 二次启动不会激活已有实例，直接退出（F15 待办）。
 
 ## 待办（F15 窗口行为）
 
 - [ ] 重复启动时激活已有窗口（枚举 + `SetForegroundWindow`，处理前台锁失败）
-- [ ] 结果条目改为模板 + 图标（F16 提供数据后）

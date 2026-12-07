@@ -41,6 +41,9 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI:
     void OpenSettings();
     void ExitApp();
 
+    /* 主题变化后重刷所有已创建窗口（launcher 常驻，manager 可能为 nullptr）。 */
+    void ApplyThemeToWindows();
+
     winrt::Microsoft::UI::Xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider metadata_provider_{nullptr};
     winrt::com_ptr<::SpotSearching::LauncherWindow> launcher_;
     winrt::com_ptr<::SpotSearching::ManagerWindow> manager_;
