@@ -13,6 +13,9 @@ namespace {
 
 /* DWM 圆角优先级在 SDK 头里可能还没定义，按文档的枚举值直接用。 */
 constexpr DWORD kDwmwaWindowCornerPreference = 33;
+constexpr DWORD kDwmwaBorderColor = 34;
+/* DWMWA_COLOR_NONE：明确告诉 DWM 不要画边框。 */
+constexpr DWORD kDwmColorNone = 0xFFFFFFFE;
 constexpr int kDwmwcpRound = 2;
 constexpr DWORD kWindows11Build = 22000;
 
@@ -73,6 +76,14 @@ void ApplyRoundedCorners(HWND window) {
     }
     const int preference = kDwmwcpRound;
     (void)DwmSetWindowAttribute(window, kDwmwaWindowCornerPreference, &preference, sizeof(preference));
+}
+
+void RemoveWindowBorder(HWND window) {
+    if (window == nullptr || !IsWindows11OrGreater()) {
+        return;
+    }
+    const DWORD color = kDwmColorNone;
+    (void)DwmSetWindowAttribute(window, kDwmwaBorderColor, &color, sizeof(color));
 }
 
 int ScaleForDpi(HWND window, int dip) {

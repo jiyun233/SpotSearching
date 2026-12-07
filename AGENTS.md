@@ -238,8 +238,9 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 - 应用发现（开始菜单 `.lnk` + App Paths）→ 后台任务异步填充 L1 与 L2 索引；
   `interop::Engine` 用 `shared_mutex` 保证索引写入与查询并发安全
 - 搜索结果 32×32 Shell 图标（`IShellItemImageFactory`，UI 线程内存缓存）
-- Fluent 外观：Launcher 用 `DesktopAcrylicController`（Thin，按主题调 Tint/Luminosity）+ 窗口区域圆角 +
-  玻璃边缘描边，设置窗口用 `MicaBackdrop` + 自定义标题栏；
+- Fluent 外观：Launcher 用 `DesktopAcrylicController`（Thin，按主题调 Tint/Luminosity）+ 窗口区域圆角，
+  不画面板描边、并用 `DWMWA_BORDER_COLOR = NONE` 去掉 Win11 的 1px 窗口边框；
+  设置窗口用 `MicaBackdrop` + 自定义标题栏；
   颜色全部走 WinUI 主题资源，`spot_config.theme`（system/light/dark）由设置页切换并即时应用到所有窗口
 - 动效：面板缩放+上浮+淡入、收起淡出后才隐藏、结果增删 `AddDeleteThemeTransition`、搜索框聚焦光晕、设置页分区切换淡入
 - WinUI 外壳源码：App、LauncherWindow、ManagerWindow（常规页含快捷键与主题，其余分区占位）、中英文资源

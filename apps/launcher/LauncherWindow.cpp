@@ -56,7 +56,7 @@ LauncherWindow::LauncherWindow() {
     window_.Title(L"SpotSearching");
     window_.Content(root_);
 
-    focus_ring_ = FindNamed<Border>(root_, L"QueryFocus");
+    query_glow_ = FindNamed<Border>(root_, L"QueryGlow");
     results_separator_ = FindNamed<Border>(root_, L"ResultsSeparator");
     query_box_ = FindNamed<TextBox>(root_, L"QueryBox");
     results_list_ = FindNamed<ListView>(root_, L"ResultsList");
@@ -110,6 +110,8 @@ void LauncherWindow::ApplyChrome() {
 
     /* 无边框窗口拿不到 DWM 圆角，改用窗口区域裁剪，保证亚克力面板也是圆角。 */
     ApplyRoundedWindowRegion(handle, kWindowCornerRadius);
+    /* 再去掉 Win11 自动加的 1px 窗口边框：它在亚克力上看起来像一圈白边。 */
+    RemoveWindowBorder(handle);
 
     /* 优先用 Thin 亚克力（更透）；失败再退回 XAML 内置的 Base 亚克力。 */
     has_backdrop_ = TryApplyThinAcrylic();
@@ -363,16 +365,17 @@ void LauncherWindow::Hide() {
     PlayHideAnimation();
 }
 
-void LauncherWindow::AnimateFocusRing(bool focused) {
-    if (!focus_ring_) {
+void LauncherWindow::AnimateFocusGlow(bool focused) {
+    if (!query_glow_) {
         return;
     }
 
+    /* 只动画填充亮度，不画描边：Spotlight 的搜索框没有可见边框。 */
     DoubleAnimation fade;
-    fade.To(focused ? 0.55 : 0.0);
+    fade.To(focused ? 0.45 : 0.0);
     fade.Duration(Milliseconds(focused ? 160 : 240));
     fade.EasingFunction(EaseOut());
-    Storyboard::SetTarget(fade, focus_ring_);
+    Storyboard::SetTarget(fade, query_glow_);
     Storyboard::SetTargetProperty(fade, L"Opacity");
 
     Storyboard board;
@@ -399,11 +402,11 @@ void LauncherWindow::AnimateEmptyState() {
 }
 
 void LauncherWindow::OnQueryGotFocus(IInspectable const&, RoutedEventArgs const&) {
-    AnimateFocusRing(true);
+    AnimateFocusGlow(true);
 }
 
 void LauncherWindow::OnQueryLostFocus(IInspectable const&, RoutedEventArgs const&) {
-    AnimateFocusRing(false);
+    AnimateFocusGlow(false);
 }
 
 void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& items) {

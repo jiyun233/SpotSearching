@@ -31,6 +31,12 @@ int ScaleForDpi(HWND window, int dip);
 void ApplyRoundedWindowRegion(HWND window, int radius_dip);
 
 /*
+ * 去掉 Win11 给顶层窗口自动加的 1px 边框（DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE）。
+ * 亚克力面板上这条线会呈现为"白边"，Spotlight 风格的浮层不需要它。
+ */
+void RemoveWindowBorder(HWND window);
+
+/*
  * 给窗口挂系统材质：acrylic=true 用桌面亚克力（搜索面板），false 用 Mica（设置窗口）。
  * 系统不支持或材质初始化失败时返回 false，调用方需要改回不透明底色。
  */

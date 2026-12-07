@@ -23,14 +23,10 @@
         <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="Transparent" />
     </Grid.Resources>
 
-    <!-- 玻璃边缘：贴着窗口轮廓的 1px 内描边，让亚克力面板有"实体玻璃"的边界 -->
-    <Border
-        x:Name="PanelRim"
-        BorderBrush="#16FFFFFF"
-        BorderThickness="1"
-        CornerRadius="14"
-        IsHitTestVisible="False" />
-
+    <!--
+      面板不画任何描边：Spotlight 的边界完全由亚克力材质和窗口圆角决定，
+      额外的 1px 亮线在浅色/深色下都会显得像"白边"。
+    -->
     <Grid Padding="16,16,16,12" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -39,17 +35,16 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 搜索表面：58 高、15 圆角；聚焦时叠一层强调色描边（代码里做淡入淡出） -->
+        <!-- 搜索表面：58 高、15 圆角，只有填充没有描边；聚焦时叠一层更亮的填充（无边框） -->
         <Grid>
             <Border
                 Height="58"
                 Background="{ThemeResource ControlFillColorSecondaryBrush}"
                 CornerRadius="15" />
             <Border
-                x:Name="QueryFocus"
+                x:Name="QueryGlow"
                 Height="58"
-                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                BorderThickness="1.5"
+                Background="{ThemeResource ControlFillColorTertiaryBrush}"
                 CornerRadius="15"
                 IsHitTestVisible="False"
                 Opacity="0" />

@@ -9,9 +9,8 @@ Spotlight 风格：**无标题栏的浮动面板，只有一个搜索框 + 结�
 `apps/launcher/xaml/LauncherWindow.xaml`（运行时载入）：
 
 ```
-PanelRim                        贴窗口轮廓的 1px 内描边（玻璃边缘）
-搜索行                          Border(58 高, 15 圆角, ControlFillColorSecondaryBrush)
-  QueryFocus                    聚焦时淡入的强调色描边（Opacity 0↔0.55）
+搜索行                          Border(58 高, 15 圆角, ControlFillColorSecondaryBrush)，无描边
+  QueryGlow                     聚焦时淡入的填充高光（Opacity 0↔0.45，同样无描边）
   FontIcon(E721) + QueryBox     TextChanged → OnQueryTextChanged
 ResultsSeparator                搜索框与结果之间的发丝分隔线（有结果才出现）
 ResultsList                     ListView，ItemContainerTransitions = AddDeleteThemeTransition
@@ -27,6 +26,8 @@ FooterHint                      "↵ 打开 · Esc 关闭"，有结果时显示
   TintColor 按主题调（深色 0.45/0.72，浅色 0.55/0.85），比内置 `DesktopAcrylicBackdrop` 更透；
   控制器不可用时退回 XAML 内置亚克力，再不行退不透明底色；
 - 圆角：无边框窗口拿不到 DWM 圆角，改用 `SetWindowRgn(CreateRoundRectRgn)` 按 14 DIP 裁剪整窗；
+  再用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` 去掉 Win11 自动加的 1px 窗口边框
+  （那条线压在亚克力上会呈现为"白边"）；面板本身不画任何描边；
 - 主题：`RequestedTheme` 跟随配置；亚克力控制器的 `SystemBackdropConfiguration.Theme` 同步更新；
 - 行布局对齐 Spotlight：左 32×32 图标、中间标题 + 副标题、右侧来源标签（"快速"/"索引"）；
 - 输入/失焦时 `acrylic_config_.IsInputActive()` 跟着变，窗口不活跃时着色更淡；
@@ -39,7 +40,7 @@ FooterHint                      "↵ 打开 · Esc 关闭"，有结果时显示
 | 面板出现 | `TransformGroup(ScaleTransform + TranslateTransform)`：缩放 0.965→1、上移 10→0、透明度 0→1，190 ms `CubicEase(EaseOut)`，锚点 (0.5, 0.3) |
 | 面板收起 | 透明度 1→0、缩放 1→0.98，120 ms；`Storyboard.Completed` 里才真正 `AppWindow.Hide()` |
 | 结果增删 | `AddDeleteThemeTransition`（ListView `ItemContainerTransitions`） |
-| 搜索框聚焦 | `QueryFocus` 描边 0→0.55（160 ms），失焦 0.55→0（240 ms） |
+| 搜索框聚焦 | `QueryGlow` 填充高光 0→0.45（160 ms），失焦 0.45→0（240 ms），不画描边 |
 | 空态出现 | 空态面板 0→1 淡入（160 ms） |
 
 `visible_` 标记保证隐藏动画期间再次唤起不会卡在"半透明空窗"，重复 `Hide()` 也不会重复播放。

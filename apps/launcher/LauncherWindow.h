@@ -52,7 +52,7 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     void ActuallyHide();
     void SetVisible(bool visible);
     void RenderItems(std::vector<spot::ui::LauncherItem> const& items);
-    void AnimateFocusRing(bool focused);
+    void AnimateFocusGlow(bool focused);
     void AnimateEmptyState();
     void InvokeSelection(int index);
 
@@ -71,7 +71,7 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
 
     winrt::Microsoft::UI::Xaml::Window window_{nullptr};
     winrt::Microsoft::UI::Xaml::FrameworkElement root_{nullptr};
-    winrt::Microsoft::UI::Xaml::Controls::Border focus_ring_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Border query_glow_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Border results_separator_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox query_box_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ListView results_list_{nullptr};
