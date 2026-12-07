@@ -21,26 +21,32 @@ WinUI 外壳不进 CMake：`apps/launcher/SpotSearching.vcxproj` 直接链接上
 
 ## IDE 索引（CLion）
 
-WinUI 外壳由 MSBuild 构建，CMake 侧看不到它，CLion 会对这些文件提示
-"This file does not belong to any project target"。为此 `apps/CMakeLists.txt` 注册了一个
-**纯索引目标** `spot_shell_ide`：
+WinUI 外壳由 MSBuild 构建，CMake 侧看不到它，CLion 会把这些文件当成"无归属文件"。
+为此 `apps/CMakeLists.txt` 注册了一个**纯索引目标** `spot_shell_ide`：
 
-- `add_library(... OBJECT EXCLUDE_FROM_ALL)`：不参与任何构建；
-- 所有源文件设为 `HEADER_FILE_ONLY`：CMake 不编译，但会写进 File API 的 target 模型；
-- 同时给出与 `.vcxproj` 一致的 include 目录，便于跳转与补全。
+- `add_library(... OBJECT EXCLUDE_FROM_ALL)`：`cmake --build`（含 `build.ps1`、CI）永不编译它；
+- 源文件**不再**标记 `HEADER_FILE_ONLY`：否则 CLion 拿不到编译参数，会满屏
+  `Cannot find file 'vector'`、`Cannot find directory 'spot' / 'winrt'` 之类的告警；
+  现在它有一份与 `.vcxproj` 对齐的编译命令（宏、include、`/utf-8`），索引与补全按 MSVC 语义工作；
+- 只有布局/资源/工程文件（`.xaml`、`.resw`、`.manifest`、`.vcxproj`）仍是 `HEADER_FILE_ONLY`。
 
 另外各库通过 `target_sources(... PUBLIC ...)` 登记公开头文件，解决"未被任何 .cpp 引用的接口头"
 （如 `plugin_host.h`）同样不属于任何 target 的问题。
 
-注意：CMake 侧解析不到 `winrt/*` 头属于预期（只有 MSBuild + WindowsAppSDK 才有），
-在 CLion 中这些文件仅作导航用途。
-
-为减少 IDE 红线，`apps/CMakeLists.txt` 还会在存在时自动挂上两条索引路径：
+索引路径（均按存在性自动挂载）：
 
 | 路径 | 覆盖范围 | 来源 |
 | --- | --- | --- |
-| `…\Windows Kits\10\Include\<ver>\cppwinrt` | `winrt/Windows.*` | Windows SDK |
-| `apps/launcher/obj/x64/<cfg>/Generated Files` | `winrt/Microsoft.UI.*` | cppwinrt 生成物（需跑过一次 MSBuild） |
+| `apps/launcher/obj/x64/<cfg>/Generated Files` | `winrt/Windows.*` 与 `winrt/Microsoft.UI.*` | cppwinrt 生成物（需跑过一次 MSBuild） |
+| `…\Windows Kits\10\Include\<ver>\cppwinrt` | `winrt/Windows.*` | Windows SDK；**仅在上一条缺失时兜底** |
+| `%USERPROFILE%\.nuget\packages\microsoft.windowsappsdk\*\include` | WinUI interop 头 | NuGet |
+| `out/vcpkg_installed/x64-windows/include` | spdlog / yyjson / sqlite3 | vcpkg |
+
+两条 `winrt` 路径不能同时使用：SDK 与 cppwinrt 生成物的 `base.h` 版本不同，混用会触发
+`Mismatched C++/WinRT headers` 的 static_assert，所以生成目录优先、存在时不再挂 SDK 路径。
+
+首次使用：先跑一次 `scripts/build.ps1 -Config Debug` 生成投影，再在 CLion 里
+**Reload CMake Project**，告警才会全部消失。
 
 ## CLion 配置
 
