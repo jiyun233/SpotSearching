@@ -31,12 +31,15 @@
 
 | 项 | 实现 |
 | --- | --- |
-| 入口 | `apps/launcher/icon_provider.h` 的 `IconProvider::Get(target)`，只在 UI 线程调用 |
+| 入口 | `apps/launcher/icon_provider.h` 的 `IconProvider::Update(requests)`，UI 线程更新当前目标集合 |
 | 主路径 | `SHCreateItemFromParsingName` → `IShellItemImageFactory::GetImage(SIZE{32,32}, SIIGBF_ICONONLY, &hbmp)` |
 | 兜底 | `SHGetFileInfoW(SHGFI_ICON | SHGFI_SMALLICON)` + `GetIconInfo` |
-| 转位图 | `GetDIBits`（32bpp、`biHeight = -height` 顶行优先）→ `WriteableBitmap` → `PixelBuffer().data()` memcpy |
-| 缓存 | `std::unordered_map<std::wstring, ImageSource>`，按目标路径缓存，命中后不再碰 Shell |
-| 失败处理 | 取不到图标时返回空 `ImageSource`，行仍然显示文本 |
+| 线程 | 独立固定池 2 worker，各任务初始化 STA COM；Shell/GDI 只在 worker 执行，与搜索池隔离 |
+| 转位图 | worker 内 `GetDIBits`（32bpp、顶行优先）→ 自有 BGRA 像素 → DispatcherQueue → UI 创建 `WriteableBitmap` |
+| 缓存 | 路径忽略大小写，UI `ImageSource` 缓存最多 256 项（含失败结果）；命中后不再碰 Shell |
+| 背压 | 提取与待回填任务合计最多 2 个，UI 回填后继续下一项；当前目标按路径去重，新集合替换排队项 |
+| 生命周期 | 跨线程仅传像素/弱引用；回填按当前路径寻找控件；销毁时丢弃排队项并等待在途提取结束 |
+| 失败处理 | 取不到图标时保留空 `ImageSource`，文本结果仍可选择和打开 |
 
 ## 目标数据流
 

@@ -44,10 +44,10 @@
 | --- | --- | --- |
 | `core/`（C17） | ✅ 完成 | 匹配、评分、排序、引擎、缓存、线程池、配置、SQLite FTS5 索引（L2）全部实现并有测试 |
 | `platform/windows` | ✅ 完成 | 路径、UTF、日志、Shell、快捷键、托盘 |
-| `services/` | 🟡 进行中 | Coordinator（L0→L1→L2）、ConfigurationManager、应用发现可用；AI/插件仅接口 |
-| `ui/` | ✅ 完成 | Strings、LauncherViewModel 有测试；无 XAML 依赖 |
-| `apps/launcher` | 🟡 可用 | 两个窗口、Spotlight 面板（亚克力/圆角/动效）、图标、快捷键与托盘已接；Fluent 主题切换已通 |
-| `tests/` | ✅ 完成 | 82 个用例，MSVC 下全部通过 |
+| `services/` | 🟡 进行中 | Coordinator（L0→L1→L2，待查询合并、非阻塞提交、析构等待）、ConfigurationManager、应用发现可用；AI/插件仅接口 |
+| `ui/` | ✅ 完成 | ViewModel 输入代次隔离、锁外文案转换、总结果数限制有测试；无 XAML 依赖 |
+| `apps/launcher` | 🟡 可用 | Spotlight 面板、独立后台图标池、合并刷新与结果行复用、快捷键与托盘、Fluent 主题切换 |
+| `tests/` | ✅ 完成 | 88 个用例，MSVC 下全部通过 |
 | `scripts/` | ✅ 完成 | build.ps1 / test.ps1 |
 | `docs/` | ✅ 完成 | 架构边界 + 规划 + 功能细节 |
 
@@ -56,7 +56,7 @@
 | 验证项 | 结果 | 证据 |
 | --- | --- | --- |
 | MSVC 编译核心与测试 | ✅ | MSVC 19.52.37029 / Ninja / Debug，零警告 |
-| CTest 全部用例 | ✅ 82/82 | `ctest --test-dir out/build/debug` |
+| CTest 全部用例 | ✅ 88/88 | `scripts/test.ps1 -NoBuild`；新增连续输入、满队列、析构等待、取消、结果数限制、在途旧批次隔离测试 |
 | MinGW 交叉编译（C 核心） | ✅ | 早期用 gcc 16.2 验证，243 项断言 |
 | vcpkg manifest 安装 | ✅ | yyjson / spdlog / sqlite3（含 fts5 特性）/ gtest |
 | Release 配置构建 | ⬜ 未执行 | 待跑 `-Config Release` |
@@ -67,6 +67,16 @@
 | L2 索引（F17） | ✅ | 库 `%LOCALAPPDATA%\SpotSearching\data\spotsearching.db`：schema_version=1、journal_mode=wal、205 条；FTS5 前缀查询 `"chrome"*` 命中 |
 | Fluent 外观（F22） | ✅ | 截图确认：Launcher 亚克力 + 圆角 + 入场动效；设置窗口 Mica + 自定义标题栏 + 卡片；下拉框切「深色」后两窗口即时换肤且 `settings.json` 写入 `"theme": "dark"`（已复位为 system） |
 | Spotlight 化（F13/F22） | ✅ | Thin 亚克力 + 无描边圆角窗口（清理 Win32 边框与 DWM 描边，截图确认白边消失）；160 ms 入场 / 90 ms 收起；搜索 `chrome`、重复唤起保留查询、Esc 收起后清空并再次唤起均已验证 |
+| 多线程调度（F10/F13/F16） | ✅ | 门闩控制 worker，连续 1000 次提交仍只有一个排队回调；拒绝提交不内联；共享池下安全析构；Reset/新输入不等待锁外资源查找 |
+| 短词搜索交互（F13/F16） | ✅ | 最新 Debug 实际运行：`c → co`、Esc 隐藏再唤起清空、重开搜索 `a → chrome` 均正常；图标与结果匹配、列表维持 20 项上限 |
+
+### 本次输入卡顿排查（2026-12-07，本机 Debug 采样）
+
+- Shell 图标单次提取曾测到 6–99 ms；现由独立两个 worker 执行，UI 只回填像素。
+- 空闲预热前，首次 20 行 `RenderItems` 为 49.329 ms；逐行预热后本次首次为 21.616 ms。
+- 本次输入提交为 0.087–0.393 ms；后续 20 行更新为 0.613–5.568 ms，收起重开后首批为 1.473 ms。
+- 数值来自 Debug 日志，只统计输入处理/结果控件更新函数，不包含布局、动画或输入到屏幕显示的完整延迟；
+  尚未进行 Release、不同机器和大规模文件索引下的性能基准。首次控件更新仍有约 22 ms 的成本。
 
 ## 5. 下次开工建议顺序
 

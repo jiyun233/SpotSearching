@@ -158,6 +158,9 @@ void App::OpenSettings() {
 
 void App::ExitApp() {
     ::SpotSearching::AppServices::Instance().shell_events().Stop();
+    if (launcher_) {
+        launcher_->Shutdown();
+    }
     ::SpotSearching::AppServices::Teardown();
     if (auto app = Application::Current()) {
         app.Exit();

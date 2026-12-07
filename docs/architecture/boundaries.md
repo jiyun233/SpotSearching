@@ -112,13 +112,19 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 - **UI 线程不执行任何可能阻塞的工作**：搜索、索引、AI、网络全部在 worker 上。
 - `SearchCoordinator::Submit` 只允许单一线程调用（UI 线程）；`sink` 可能在 worker 线程触发，
   UI 层必须通过 `DispatcherQueue.TryEnqueue` 切回 UI 线程后再触碰 XAML。
-- 线程池固定大小（当前 2 个 worker，队列 64），**不为每次键盘输入创建线程**。
+- 搜索线程池固定大小（当前 2 个 worker，队列 64），**不为每次键盘输入创建线程**。
+- Shell 图标提取使用独立固定池（2 worker），后台加载与待 UI 回填的任务合计最多 2 个；
+  只跨线程传递自有像素，XAML 对象在 UI 线程创建，缓存上限 256 项。
 - 队列满时 `spot_thread_pool_submit` 返回 `SPOT_ERR_BUFFER_TOO_SMALL`，
-  `SearchCoordinator` 的既定策略是记录警告并**内联执行**，而不是丢弃结果或扩张线程数。
+  `SearchCoordinator` 记录警告并返回 0，禁止在 UI 线程内联搜索。
+  每个 coordinator 最多排一个 worker 回调，尚未开始的查询由新查询替换。
+  仅显式传入空线程池的测试/无 UI 调用方使用同步模式。
 - 取消语义：
   - 每次 `Submit` 都会取消上一次查询的 `CancelSource`；
   - 任务在出队时以及执行过程中都必须检查取消；
-  - `Query ID` 是唯一的结果有效性判据，旧批次必须被上层丢弃（`ViewModel` 已按 id 过滤）。
+  - `Query ID` 标识结果所属查询；取消与代次校验共同决定有效性，旧批次必须被上层丢弃。
+  - ViewModel 的输入/重置代次阻止已在途回调回填旧查询；UI 刷新合并后读取最新快照。
+- coordinator 析构必须等待其已提交的回调结束；调度回调不交给线程池跳过，确保取消后也完成清理。
 - 已退出/关闭后的提交返回 `SPOT_ERR_CANCELLED`；`Submit` 在 coordinator 关闭后返回 `0`。
 
 ---

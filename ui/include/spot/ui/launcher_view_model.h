@@ -61,7 +61,7 @@ class LauncherViewModel : public std::enable_shared_from_this<LauncherViewModel>
   private:
     LauncherViewModel(services::SearchCoordinator& coordinator, Strings strings);
 
-    void ApplyBatch(const services::SearchBatch& batch);
+    void ApplyBatch(const services::SearchBatch& batch, std::uint64_t generation);
     std::wstring SourceBadge(spot_source source) const;
 
     services::SearchCoordinator& coordinator_;
@@ -71,6 +71,7 @@ class LauncherViewModel : public std::enable_shared_from_this<LauncherViewModel>
     UpdateHandler handler_;
     std::vector<LauncherItem> items_;
     std::uint64_t applied_query_id_ = 0;
+    std::uint64_t generation_ = 0;
     int selected_index_ = 0;
 };
 

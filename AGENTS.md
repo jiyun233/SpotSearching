@@ -45,6 +45,7 @@ Windows 桌面搜索启动器（类 macOS Spotlight），渐进式搜索 + 应�
 | 构建 | CMake(Ninja+MSVC) 编原生库；MSBuild 编 XAML 外壳；PowerShell 编排 | `CMakePresets.json`、`scripts/build.ps1` |
 | 依赖管理 | vcpkg manifest，仓库内 `.vcpkg/`，安装到 `out/vcpkg_installed/` | `vcpkg.json`、`CMakePresets.json` |
 | 测试 | CTest + GoogleTest | `tests/` |
+| 搜索与图标调度 | 搜索池固定 2 worker/队列 64，待执行查询只保留最新一次；拒绝提交时不在 UI 内联搜索；Shell 图标独立 2 worker，最多 2 个加载/回填任务 | `SearchCoordinator`、`apps/launcher/icon_provider` |
 | JSON | yyjson（core 私有依赖） | `core/src/config/config.c` |
 | 日志 | spdlog，只在 platform 层引用；core 通过 sink 回调 | `platform/windows/src/logging.cpp` |
 | 搜索引擎 | 自研匹配/评分 + SQLite FTS5（L2） | `core/src/search/`、P5 |
@@ -225,7 +226,7 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 ## 8. 当前状态与已知缺口
 
-已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Windows SDK 10.0.26100 / Ninja，零警告，CTest 82/82）：
+已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Windows SDK 10.0.26100 / Ninja，零警告，CTest 88/88）：
 
 - L1 匹配（exact / prefix / word-prefix / acronym / substring / fuzzy，UTF-8 码点安全）
 - 评分（匹配、新鲜度、频次、来源、固定项）与稳定排序、去重
@@ -233,11 +234,11 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 - L2 SQLite + FTS5 索引（schema v1、WAL、单写连接 + 读连接池、批量事务、前缀检索、可取消）
 - 线程池（固定大小、有界队列、取消源）
 - JSON 配置读写（yyjson），配置往返与损坏文件处理有测试
-- `SearchCoordinator`（Query ID 隔离、L0→L1→L2 渐进批次、内联降级）
+- `SearchCoordinator`（Query ID 隔离、L0→L1→L2 渐进批次、待执行查询合并、退出等待回调）
 - `LauncherViewModel`（批次合并、排序、选中项钳制）、`Strings`（占位符格式化）
 - 应用发现（开始菜单 `.lnk` + App Paths）→ 后台任务异步填充 L1 与 L2 索引；
   `interop::Engine` 用 `shared_mutex` 保证索引写入与查询并发安全
-- 搜索结果 32×32 Shell 图标（`IShellItemImageFactory`，UI 线程内存缓存）
+- 搜索结果 32×32 Shell 图标（独立后台池提取像素，UI 线程位图缓存最多 256 项）
 - Fluent 外观：Launcher 用 `DesktopAcrylicController`（Thin，按主题调 Tint/Luminosity）+ 窗口区域圆角，
   不画面板描边、并用 `DWMWA_BORDER_COLOR = NONE` 去掉 Win11 的 1px 窗口边框；
   设置窗口用 `MicaBackdrop` + 自定义标题栏；

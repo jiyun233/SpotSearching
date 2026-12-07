@@ -1,9 +1,14 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <chrono>
+#include <future>
+#include <latch>
 #include <memory>
 #include <string>
 #include <system_error>
+#include <semaphore>
+#include <thread>
 #include <vector>
 
 #include "spot/services/search_coordinator.h"
@@ -28,6 +33,18 @@ spot_item MakeItem(std::uint64_t id, const char* title, const char* target) {
     item.pinned = 0;
     return item;
 }
+
+struct WorkerGate {
+    std::latch started{1};
+    std::binary_semaphore release{0};
+
+    static void Block(void* user, const spot_cancel_source*) {
+        auto& gate = *static_cast<WorkerGate*>(user);
+        gate.started.count_down();
+        /* 失败断言提前退出时也不会永久挂住测试进程。 */
+        (void)gate.release.try_acquire_for(std::chrono::seconds(5));
+    }
+};
 
 } // namespace
 
@@ -136,6 +153,89 @@ TEST_F(SearchCoordinatorTest, SubmitAfterShutdownReturnsZero) {
     coordinator.Shutdown();
 
     EXPECT_EQ(coordinator.Submit("code", [](const SearchBatch&) {}), 0u);
+}
+
+TEST_F(SearchCoordinatorTest, RapidInputKeepsOnlyLatestPendingQuery) {
+    WorkerGate gate;
+    auto pool = std::make_shared<spot::interop::ThreadPool>(1, 1);
+    ASSERT_EQ(pool->submit(&WorkerGate::Block, &gate, nullptr), SPOT_OK);
+    gate.started.wait();
+    auto coordinator = std::make_unique<SearchCoordinator>(*engine, *cache, pool);
+    std::vector<SearchBatch> batches;
+    const auto sink = [&batches](const SearchBatch& batch) { batches.push_back(batch); };
+    for (int i = 0; i < 1000; ++i) {
+        EXPECT_NE(coordinator->Submit("code", sink), 0u);
+    }
+    const auto latest = coordinator->Submit("notepad", sink);
+    EXPECT_EQ(pool->pending(), 1u);
+    std::promise<void> complete;
+    const auto final_id = coordinator->Submit("notepad", [&batches, &complete](const SearchBatch& batch) {
+        batches.push_back(batch);
+        if (batch.is_final) {
+            complete.set_value();
+        }
+    });
+    EXPECT_GT(final_id, latest);
+    gate.release.release();
+    EXPECT_EQ(complete.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    coordinator.reset();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_EQ(batches[0].query_id, final_id);
+    ASSERT_EQ(batches[0].items.size(), 1u);
+    EXPECT_EQ(batches[0].items[0].title, "Notepad");
+}
+
+TEST_F(SearchCoordinatorTest, FullQueueRejectsSearchWithoutInlineExecution) {
+    WorkerGate gate;
+    auto pool = std::make_shared<spot::interop::ThreadPool>(1, 1);
+    ASSERT_EQ(pool->submit(&WorkerGate::Block, &gate, nullptr), SPOT_OK);
+    gate.started.wait();
+    ASSERT_EQ(pool->submit([](void*, const spot_cancel_source*) {}, nullptr, nullptr), SPOT_OK);
+    SearchCoordinator coordinator(*engine, *cache, pool);
+    bool called = false;
+    EXPECT_EQ(coordinator.Submit("code", [&called](const SearchBatch&) { called = true; }), 0u);
+    EXPECT_FALSE(called);
+    gate.release.release();
+}
+
+TEST_F(SearchCoordinatorTest, DestructionWaitsForQueuedCallbackWhilePoolStaysAlive) {
+    WorkerGate gate;
+    auto pool = std::make_shared<spot::interop::ThreadPool>(1, 1);
+    ASSERT_EQ(pool->submit(&WorkerGate::Block, &gate, nullptr), SPOT_OK);
+    gate.started.wait();
+    auto coordinator = std::make_unique<SearchCoordinator>(*engine, *cache, pool);
+    bool called = false;
+    ASSERT_NE(coordinator->Submit("code", [&called](const SearchBatch&) { called = true; }), 0u);
+    std::promise<void> destroying;
+    auto destroyed = std::async(std::launch::async, [&coordinator, &destroying] {
+        coordinator->Shutdown();
+        destroying.set_value();
+        coordinator.reset();
+    });
+    destroying.get_future().wait();
+    EXPECT_EQ(destroyed.wait_for(std::chrono::milliseconds(0)), std::future_status::timeout);
+    gate.release.release();
+    EXPECT_EQ(destroyed.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    destroyed.get();
+    EXPECT_FALSE(called);
+}
+
+TEST_F(SearchCoordinatorTest, CancelFromSinkSuppressesLaterBatches) {
+    spot_cache_hit hit{};
+    hit.id = 1;
+    hit.title = spot_str_from_cstr("Cached Code");
+    hit.target = spot_str_from_cstr("C:/Tools/Code.exe");
+    ASSERT_EQ(cache->record("code", hit, 1'700'000'000ull), SPOT_OK);
+    SearchCoordinator coordinator(*engine, *cache, nullptr);
+    std::vector<SearchBatch> batches;
+    coordinator.Submit("code", [&coordinator, &batches](const SearchBatch& batch) {
+        batches.push_back(batch);
+        coordinator.Cancel(batch.query_id);
+    });
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_EQ(batches[0].source, SPOT_SOURCE_CACHE);
+    EXPECT_FALSE(batches[0].is_final);
+    EXPECT_EQ(coordinator.Submit("notepad", [](const SearchBatch&) {}), 2u);
 }
 
 TEST_F(SearchCoordinatorTest, IndexSourceEmitsSecondFinalBatch) {

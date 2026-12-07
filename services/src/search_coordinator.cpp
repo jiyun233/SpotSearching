@@ -1,6 +1,7 @@
 #include "spot/services/search_coordinator.h"
 
 #include <chrono>
+#include <exception>
 #include <utility>
 
 #include "spot/common/log.h"
@@ -16,7 +17,6 @@ std::uint64_t NowUnixSeconds() {
 } // namespace
 
 struct SearchCoordinator::Job {
-    SearchCoordinator* coordinator = nullptr;
     std::string query;
     std::uint64_t query_id = 0;
     std::shared_ptr<interop::CancelSource> cancel;
@@ -28,6 +28,9 @@ SearchCoordinator::SearchCoordinator(interop::Engine& engine, interop::QueryCach
 
 SearchCoordinator::~SearchCoordinator() {
     Shutdown();
+    /* 队列回调仍会执行并清理，等待它不再访问 this 后才释放服务。 */
+    std::unique_lock lock(mutex_);
+    idle_.wait(lock, [this] { return !worker_scheduled_; });
 }
 
 void SearchCoordinator::SetMaxResults(std::size_t max_results) noexcept {
@@ -98,43 +101,74 @@ std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink) {
         }
     }
 
-    /* L1：走线程池，结果回推后由 UI 增量追加。 */
+    /* 每个 coordinator 最多排一个回调；快速输入只替换尚未执行的查询。 */
     auto job = std::make_unique<Job>();
-    job->coordinator = this;
     job->query.assign(query);
     job->query_id = query_id;
     job->cancel = cancel;
 
     if (pool_ == nullptr) {
-        RunJob(job.release(), cancel->raw());
+        /* 显式同步模式只供测试/无 UI 的调用方使用。 */
+        Search(*job);
         return query_id;
     }
 
-    const spot_status submitted = pool_->submit(&SearchCoordinator::RunJob, job.get(), cancel.get());
+    {
+        std::lock_guard lock(mutex_);
+        pending_ = std::move(job);
+        if (worker_scheduled_) {
+            return query_id;
+        }
+        worker_scheduled_ = true;
+    }
+    /* 不把 cancel 交给线程池：被取消的查询也必须进入回调完成生命周期清理。 */
+    const spot_status submitted = pool_->submit(&SearchCoordinator::RunJob, this, nullptr);
     if (spot_status_ok(submitted)) {
-        job.release();
         return query_id;
     }
 
-    SPOT_LOG_WARN("search task submit failed (%s), falling back to inline execution", spot_status_name(submitted));
-    RunJob(job.release(), cancel->raw());
-    return query_id;
+    {
+        std::lock_guard lock(mutex_);
+        pending_.reset();
+        worker_scheduled_ = false;
+        active_cancel_->cancel();
+        active_sink_ = nullptr;
+        idle_.notify_all();
+    }
+    SPOT_LOG_WARN("search task submit failed (%s)", spot_status_name(submitted));
+    return 0;
 }
 
-void SearchCoordinator::RunJob(void* user, const spot_cancel_source* cancel) {
-    std::unique_ptr<Job> job(static_cast<Job*>(user));
-    if (!job || job->coordinator == nullptr) {
-        return;
+void SearchCoordinator::RunJob(void* user, const spot_cancel_source*) {
+    auto* self = static_cast<SearchCoordinator*>(user);
+    for (;;) {
+        std::unique_ptr<Job> job;
+        {
+            std::lock_guard lock(self->mutex_);
+            if (!self->pending_) {
+                self->worker_scheduled_ = false;
+                self->idle_.notify_all();
+                return;
+            }
+            job = std::move(self->pending_);
+        }
+        try {
+            self->Search(*job);
+        } catch (const std::exception& error) {
+            SPOT_LOG_ERROR("search task failed: %s", error.what());
+        } catch (...) {
+            SPOT_LOG_ERROR("search task failed");
+        }
     }
+}
 
-    SearchCoordinator* self = job->coordinator;
-    if (self->shutting_down_.load(std::memory_order_acquire) || !self->IsCurrent(job->query_id)) {
+void SearchCoordinator::Search(const Job& job) {
+    if (shutting_down_.load(std::memory_order_acquire) || job.cancel->cancelled() || !IsCurrent(job.query_id)) {
         return;
     }
 
     interop::ResultList results;
-    const spot_status status =
-        self->engine_.search(job->query, NowUnixSeconds(), self->max_results(), job->cancel.get(), results);
+    const spot_status status = engine_.search(job.query, NowUnixSeconds(), max_results(), job.cancel.get(), results);
     if (status == SPOT_ERR_CANCELLED) {
         return;
     }
@@ -144,31 +178,29 @@ void SearchCoordinator::RunJob(void* user, const spot_cancel_source* cancel) {
     }
 
     /* 二次校验：任务执行期间可能已有新查询到达。 */
-    if (!self->IsCurrent(job->query_id)) {
+    if (!IsCurrent(job.query_id)) {
         return;
     }
-    (void)cancel;
-
-    interop::SqliteIndex* index = self->index_source();
+    interop::SqliteIndex* index = index_source();
     /* 有 L2 时 L1 只是第一批：最终结果等索引层补齐后再标记。 */
-    self->Emit(job->query_id, SPOT_SOURCE_FAST, index == nullptr, results);
+    Emit(job.query_id, SPOT_SOURCE_FAST, index == nullptr, results);
     if (index == nullptr) {
         return;
     }
 
     interop::ResultList indexed;
     const spot_status index_status =
-        index->search(job->query, NowUnixSeconds(), self->max_results(), job->cancel.get(), indexed);
+        index->search(job.query, NowUnixSeconds(), max_results(), job.cancel.get(), indexed);
     if (index_status == SPOT_ERR_CANCELLED) {
         return;
     }
     if (!spot_status_ok(index_status)) {
         SPOT_LOG_WARN("索引检索失败（%s）", spot_status_name(index_status));
     }
-    if (!self->IsCurrent(job->query_id)) {
+    if (!IsCurrent(job.query_id)) {
         return;
     }
-    self->Emit(job->query_id, SPOT_SOURCE_INDEX, true, indexed);
+    Emit(job.query_id, SPOT_SOURCE_INDEX, true, indexed);
 }
 
 void SearchCoordinator::Emit(std::uint64_t query_id, spot_source source, bool is_final,
@@ -196,7 +228,8 @@ void SearchCoordinator::Emit(std::uint64_t query_id, spot_source source, bool is
     Sink sink;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (shutting_down_.load(std::memory_order_acquire) || query_id != last_query_id_) {
+        if (shutting_down_.load(std::memory_order_acquire) || query_id != last_query_id_ ||
+            (active_cancel_ && active_cancel_->cancelled())) {
             return;
         }
         sink = active_sink_;
@@ -221,6 +254,7 @@ void SearchCoordinator::Shutdown() {
     if (active_cancel_) {
         active_cancel_->cancel();
     }
+    pending_.reset();
     active_sink_ = nullptr;
 }
 

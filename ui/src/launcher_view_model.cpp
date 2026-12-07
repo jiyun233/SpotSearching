@@ -42,29 +42,64 @@ void LauncherViewModel::SetUpdateHandler(UpdateHandler handler) {
 }
 
 void LauncherViewModel::OnQueryChanged(std::wstring_view query) {
+    std::uint64_t generation = 0;
+    {
+        std::lock_guard lock(mutex_);
+        generation = ++generation_;
+        items_.clear();
+        selected_index_ = 0;
+    }
     std::weak_ptr<LauncherViewModel> weak = weak_from_this();
-    coordinator_.Submit(platform::ToUtf8(query), [weak](const services::SearchBatch& batch) {
-        if (auto self = weak.lock()) {
-            self->ApplyBatch(batch);
-        }
-    });
+    const auto id =
+        coordinator_.Submit(platform::ToUtf8(query), [weak, generation](const services::SearchBatch& batch) {
+            if (auto self = weak.lock()) {
+                self->ApplyBatch(batch, generation);
+            }
+        });
+    if (id == 0) {
+        services::SearchBatch empty;
+        empty.query_id = coordinator_.last_query_id();
+        empty.is_final = true;
+        ApplyBatch(empty, generation);
+    }
 }
 
 void LauncherViewModel::Reset() {
     coordinator_.Cancel(coordinator_.last_query_id());
 
     std::lock_guard<std::mutex> lock(mutex_);
+    ++generation_;
     items_.clear();
     selected_index_ = 0;
     applied_query_id_ = 0;
 }
 
-void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch) {
+void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch, std::uint64_t generation) {
     UpdateHandler handler;
     std::vector<LauncherItem> snapshot;
+    const std::size_t limit = coordinator_.max_results();
+    /* UTF 转换和资源查找在锁外完成，输入/重置不等待 worker 的文案加载。 */
+    std::vector<LauncherItem> converted;
+    converted.reserve(batch.items.size());
+    for (const services::SearchItem& incoming : batch.items) {
+        LauncherItem item;
+        item.id = incoming.id;
+        item.kind = incoming.kind;
+        item.source = incoming.source;
+        item.score = incoming.score;
+        item.title = platform::FromUtf8(incoming.title);
+        item.subtitle = platform::FromUtf8(incoming.subtitle);
+        item.target = platform::FromUtf8(incoming.target);
+        item.badge = SourceBadge(incoming.source);
+        converted.push_back(std::move(item));
+    }
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
+
+        if (generation != generation_) {
+            return;
+        }
 
         if (batch.query_id != applied_query_id_) {
             /* 旧查询批次直接丢弃；新查询到来时先清空上一轮结果。 */
@@ -76,20 +111,10 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch) {
             selected_index_ = 0;
         }
 
-        for (const services::SearchItem& incoming : batch.items) {
-            LauncherItem item;
-            item.id = incoming.id;
-            item.kind = incoming.kind;
-            item.source = incoming.source;
-            item.score = incoming.score;
-            item.title = platform::FromUtf8(incoming.title);
-            item.subtitle = platform::FromUtf8(incoming.subtitle);
-            item.target = platform::FromUtf8(incoming.target);
-            item.badge = SourceBadge(incoming.source);
-
-            const auto existing =
-                std::find_if(items_.begin(), items_.end(),
-                             [&incoming](const LauncherItem& candidate) { return candidate.id == incoming.id; });
+        for (LauncherItem& item : converted) {
+            const auto existing = std::find_if(items_.begin(), items_.end(), [&item](const LauncherItem& candidate) {
+                return candidate.id == item.id;
+            });
             if (existing == items_.end()) {
                 items_.push_back(std::move(item));
             } else if (item.score >= existing->score) {
@@ -104,6 +129,10 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch) {
             }
             return left.id < right.id;
         });
+
+        if (items_.size() > limit) {
+            items_.resize(limit);
+        }
 
         if (!items_.empty() && selected_index_ >= static_cast<int>(items_.size())) {
             selected_index_ = static_cast<int>(items_.size()) - 1;

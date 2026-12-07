@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -74,7 +75,7 @@ class SearchCoordinator {
     void SetIndexSource(interop::SqliteIndex* index) noexcept;
     interop::SqliteIndex* index_source() const noexcept;
 
-    /* 返回 Query ID；返回 0 表示已停止服务。 */
+    /* 返回 Query ID；返回 0 表示已停止服务或线程池拒绝提交。 */
     std::uint64_t Submit(std::string_view query, Sink sink);
 
     void Cancel(std::uint64_t query_id);
@@ -88,6 +89,7 @@ class SearchCoordinator {
     struct Job;
 
     static void RunJob(void* user, const spot_cancel_source* cancel);
+    void Search(const Job& job);
     void Emit(std::uint64_t query_id, spot_source source, bool is_final, const interop::ResultList& results);
     bool IsCurrent(std::uint64_t query_id) const;
 
@@ -97,6 +99,9 @@ class SearchCoordinator {
     interop::SqliteIndex* index_ = nullptr;
 
     mutable std::mutex mutex_;
+    std::condition_variable idle_;
+    std::unique_ptr<Job> pending_;
+    bool worker_scheduled_ = false;
     std::uint64_t last_query_id_ = 0;
     std::shared_ptr<interop::CancelSource> active_cancel_;
     Sink active_sink_;

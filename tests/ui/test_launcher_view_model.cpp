@@ -1,6 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <latch>
+#include <semaphore>
 #include <string>
 #include <vector>
 
@@ -84,6 +89,60 @@ TEST_F(LauncherViewModelTest, ResetClearsResults) {
 
     view_model->Reset();
     EXPECT_EQ(view_model->size(), 0u);
+}
+
+TEST_F(LauncherViewModelTest, MergedProgressiveBatchesRespectResultLimit) {
+    coordinator->SetMaxResults(1);
+    spot_cache_hit hit{};
+    hit.id = 99;
+    hit.kind = SPOT_ITEM_APP;
+    hit.title = spot_str_from_cstr("Cached Code");
+    hit.target = spot_str_from_cstr("C:/Tools/CachedCode.exe");
+    ASSERT_EQ(cache->record("code", hit, 1'700'000'000ull), SPOT_OK);
+
+    view_model->OnQueryChanged(L"code");
+
+    EXPECT_EQ(update_count, 2);
+    EXPECT_TRUE(final);
+    EXPECT_EQ(latest.size(), 1u);
+    EXPECT_EQ(view_model->size(), 1u);
+}
+
+TEST_F(LauncherViewModelTest, ResetAndNewInputRejectInFlightBatchWithoutWaitingForLocalization) {
+    std::latch converting{1};
+    std::binary_semaphore resume{0};
+    std::atomic<bool> first{true};
+    auto pool = std::make_shared<spot::interop::ThreadPool>(1, 4);
+    std::vector<LauncherItem> received;
+    int updates = 0;
+    std::promise<void> complete;
+    {
+        spot::services::SearchCoordinator async(*engine, *cache, pool);
+        const Strings strings{[&](std::wstring_view key) {
+            if (first.exchange(false)) {
+                converting.count_down();
+                (void)resume.try_acquire_for(std::chrono::seconds(5));
+            }
+            return std::wstring{key};
+        }};
+        auto model = LauncherViewModel::Create(async, strings);
+        model->SetUpdateHandler([&](const std::vector<LauncherItem>& items, bool is_final) {
+            received = items;
+            ++updates;
+            if (is_final && items.empty()) {
+                complete.set_value();
+            }
+        });
+        model->OnQueryChanged(L"code");
+        converting.wait();
+        /* 旧回调正在做资源查找；Reset/输入必须能推进代次，使它返回后被丢弃。 */
+        model->Reset();
+        model->OnQueryChanged(L"zzzz");
+        resume.release();
+        EXPECT_EQ(complete.get_future().wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    }
+    EXPECT_EQ(updates, 1);
+    EXPECT_TRUE(received.empty());
 }
 
 TEST(StringsTest, MissingKeysFallBackToKey) {

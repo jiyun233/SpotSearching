@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
@@ -35,6 +36,9 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     /* 隐藏并清空查询，下次打开是干净状态。 */
     void Hide();
 
+    /* 退出前停止回填与图标线程，早于服务和日志释放。 */
+    void Shutdown();
+
     /* 主题只作用于本窗口的根元素，系统材质不可用时同时切换兜底底色。 */
     void ApplyTheme(ThemeChoice choice);
 
@@ -53,6 +57,15 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     void PlayHideAnimation();
     void ActuallyHide();
     void SetVisible(bool visible);
+    struct ResultRow {
+        winrt::Microsoft::UI::Xaml::Controls::ListViewItem container;
+        winrt::Microsoft::UI::Xaml::Controls::Image icon;
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock title;
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock subtitle;
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock badge;
+    };
+    static ResultRow CreateResultRow();
+    void WarmResultRows();
     void RenderItems(std::vector<spot::ui::LauncherItem> const& items);
     void AnimateFocusGlow(bool focused);
     void AnimateEmptyState();
@@ -93,7 +106,11 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     bool hiding_ = false;
 
     std::shared_ptr<spot::ui::LauncherViewModel> view_model_;
-    IconProvider icons_;
+    winrt::com_ptr<IconProvider> icons_;
+    std::unordered_map<std::uint64_t, ResultRow> rows_;
+    std::vector<ResultRow> spare_rows_;
+    std::vector<spot::ui::LauncherItem> rendered_items_;
+    winrt::hstring rendered_query_;
 };
 
 } // namespace SpotSearching

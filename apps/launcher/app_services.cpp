@@ -18,6 +18,12 @@ namespace {
 
 std::unique_ptr<SpotSearching::AppServices> g_services;
 
+#ifdef _DEBUG
+constexpr auto kLogLevel = SPOT_LOG_LEVEL_DEBUG;
+#else
+constexpr auto kLogLevel = SPOT_LOG_LEVEL_INFO;
+#endif
+
 /* 用 .resw + ResourceLoader 注入文案；取不到资源时回退为 key。 */
 spot::ui::Strings BuildStrings() {
     using winrt::Windows::ApplicationModel::Resources::ResourceLoader;
@@ -68,7 +74,7 @@ AppServices::AppServices() : strings_(BuildStrings()) {
         SPOT_LOG_WARN("部分应用目录创建失败，日志或缓存可能不可用");
     }
 
-    spot::platform::InitLogging(paths_->LogFile(), SPOT_LOG_LEVEL_INFO);
+    spot::platform::InitLogging(paths_->LogFile(), kLogLevel);
     SPOT_LOG_INFO("SpotSearching 启动");
 
     configuration_ = std::make_unique<spot::services::ConfigurationManager>(paths_->ConfigFile());

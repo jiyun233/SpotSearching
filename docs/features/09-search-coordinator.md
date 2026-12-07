@@ -15,7 +15,8 @@ Submit(query, sink)
  ├─ query_id = ++last_query_id
  ├─ 取消上一个 CancelSource
  ├─ L0 cache.lookup ──► sink(batch{CACHE, final=false})
- └─ pool.submit(job) ───────────► engine.search(...)
+ └─ 替换 pending query ─────────► 唯一调度回调取最新查询
+     （仅首次排入池）               └─ engine.search(...)
                                    ├─ 取消? 丢弃
                                    ├─ query_id != last? 丢弃
                                    ├─ sink(batch{FAST, final = 无 L2})
@@ -29,17 +30,20 @@ Submit(query, sink)
 | 不变量 | 实现位置 |
 | --- | --- |
 | 每个查询有唯一递增 `query_id` | `Submit` 内 `last_query_id_` 自增（持锁） |
-| 旧批次一律丢弃 | `Emit` 与 `RunJob` 双重校验 `IsCurrent` |
+| 旧批次一律丢弃 | `Search` 与 `Emit` 校验 Query ID/取消状态，ViewModel 校验输入代次 |
 | 新查询取消旧查询 | `Submit` 里 `active_cancel_->cancel()` |
-| 队列满不丢结果 | `submit` 失败 → 同线程 `RunJob` 内联执行 |
+| 不积压过期查询 | 一个 coordinator 最多排一个回调，未执行查询只保留最新一次 |
+| 队列满不阻塞 UI | `submit` 失败记录警告并返回 0，禁止内联搜索 |
 | sink 可能在 worker 线程 | 由 UI 层 `DispatcherQueue` 负责切线程 |
 
 ## 生命周期与依赖
 
 - 不拥有 `Engine` / `QueryCache` / `SqliteIndex`，调用方保证其生命周期更长。
 - 索引源通过 `SetIndexSource()` 注入（可为空），未注入时行为与 F10 完全一致。
-- 线程池为 `shared_ptr`，可为 `nullptr`（测试与降级路径：全部内联同步执行）。
+- 线程池为 `shared_ptr`，仅测试/无 UI 调用方可显式传 `nullptr` 使用同步模式。
 - 析构会调用 `Shutdown()`：置关闭标志、取消当前查询、清空 sink。关闭后 `Submit` 返回 0。
+- 析构还会等待已排入的调度回调结束；回调不向线程池传取消源，避免池跳过回调后遗留状态。
+  取消只作用于实际查询，已排队回调仍会执行清理。原始 Job 不再逐次分配给池，避免取消造成载荷泄漏。
 
 ## 批次语义
 
@@ -60,4 +64,7 @@ Submit(query, sink)
 
 `tests/services/test_search_coordinator.cpp`：内联批次、空查询、缓存批次先于 L1、
 新查询使旧 id 失效、结果上限、关闭后提交返回 0、L2 批次 final 且与 L1 分离。
-`tests/ui/test_launcher_view_model.cpp`：批次合并、新查询清空、选中钳制、重置。
+另有固定 worker 门闩测试：连续 1000 次输入仅保留一个排队回调、满队列拒绝而不内联、
+共享池存活时 coordinator 析构等待已排队回调、缓存回调中取消可阻止后续批次。
+`tests/ui/test_launcher_view_model.cpp`：批次合并、新查询清空、选中钳制、重置、总结果数限制，
+以及旧回调资源查找被阻塞时 Reset/新输入仍能推进并丢弃旧批次。
