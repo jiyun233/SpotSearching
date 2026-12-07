@@ -38,3 +38,30 @@ target_include_directories(spot_shell_ide PRIVATE
     ${CMAKE_SOURCE_DIR}/ui/include
     ${CMAKE_CURRENT_SOURCE_DIR}/launcher
 )
+
+# 让 IDE 能解析 winrt/* 头（CMake 不参与编译，仅提供索引路径）：
+#   1. Windows SDK 的 C++/WinRT 投影，覆盖 winrt/Windows.*
+#   2. cppwinrt 为 WinUI 生成的投影，覆盖 winrt/Microsoft.UI.*（需先跑过一次 MSBuild）
+file(GLOB _spot_cppwinrt_dirs LIST_DIRECTORIES true
+    "C:/Program Files (x86)/Windows Kits/10/Include/*/cppwinrt")
+list(SORT _spot_cppwinrt_dirs)
+list(REVERSE _spot_cppwinrt_dirs)
+if(_spot_cppwinrt_dirs)
+    list(GET _spot_cppwinrt_dirs 0 _spot_cppwinrt_dir)
+    if(EXISTS "${_spot_cppwinrt_dir}/winrt/Windows.Foundation.h")
+        target_include_directories(spot_shell_ide PRIVATE "${_spot_cppwinrt_dir}")
+        message(STATUS "IDE 索引：C++/WinRT 投影 ${_spot_cppwinrt_dir}")
+    endif()
+endif()
+
+file(GLOB _spot_generated_dirs LIST_DIRECTORIES true
+    "${CMAKE_CURRENT_SOURCE_DIR}/launcher/obj/x64/*/Generated Files")
+list(SORT _spot_generated_dirs)
+list(REVERSE _spot_generated_dirs)
+if(_spot_generated_dirs)
+    list(GET _spot_generated_dirs 0 _spot_generated_dir)
+    if(EXISTS "${_spot_generated_dir}/winrt/Microsoft.UI.Xaml.h")
+        target_include_directories(spot_shell_ide PRIVATE "${_spot_generated_dir}")
+        message(STATUS "IDE 索引：WinUI 投影 ${_spot_generated_dir}")
+    endif()
+endif()
