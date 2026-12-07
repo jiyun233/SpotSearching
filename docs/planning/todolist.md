@@ -30,7 +30,7 @@
 - [x] `docs/architecture/boundaries.md`（硬约束）
 - [x] 改动自动入库约束：`AGENTS.md` 第 9 节 + `scripts/sync.ps1`（拦截构建产物）
 - [x] 规划文档：本清单 + 进度表 + 功能细节
-- [ ] `README.md`（面向外部使用者，待产品名与截图确定）
+- [x] `README.md`（对外介绍；截图待补）
 
 ---
 

@@ -8,6 +8,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [README.md](README.md) | 项目介绍、快速开始、技术栈 |
 | [docs/planning/todolist.md](docs/planning/todolist.md) | 全部功能条目与勾选状态（唯一明细来源） |
 | [docs/planning/progress.md](docs/planning/progress.md) | 进度统计、验证状态、风险 |
 | [docs/features/](docs/features/) | 每个功能的实现细节 |
