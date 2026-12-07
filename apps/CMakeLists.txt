@@ -5,19 +5,20 @@
 # 才能构建，CMake 侧解析不到 winrt/* 头属于预期现象。
 
 set(SPOT_SHELL_SOURCES
-    launcher/App.xaml
-    launcher/App.xaml.h
-    launcher/App.xaml.cpp
-    launcher/LauncherWindow.xaml
-    launcher/LauncherWindow.xaml.h
-    launcher/LauncherWindow.xaml.cpp
-    launcher/ManagerWindow.xaml
-    launcher/ManagerWindow.xaml.h
-    launcher/ManagerWindow.xaml.cpp
+    launcher/main.cpp
+    launcher/App.h
+    launcher/App.cpp
+    launcher/LauncherWindow.h
+    launcher/LauncherWindow.cpp
+    launcher/ManagerWindow.h
+    launcher/ManagerWindow.cpp
+    launcher/xaml_loader.h
+    launcher/xaml_loader.cpp
+    launcher/xaml/LauncherWindow.xaml
+    launcher/xaml/ManagerWindow.xaml
     launcher/app_services.h
     launcher/app_services.cpp
-    launcher/pch.h
-    launcher/pch.cpp
+    launcher/shell_common.h
     launcher/app.manifest
     launcher/SpotSearching.vcxproj
     launcher/Strings/en-US/Resources.resw

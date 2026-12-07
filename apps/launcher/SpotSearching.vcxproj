@@ -27,18 +27,11 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <!--
-      WinUI 3 的 XAML 代码生成依赖 Windows 应用（UWP/WinUI）生成工具。
-      缺少该工作负载时 MSBuild 会报 MSB8020；此时请用 -SkipUi 构建原生层，
-      或在 Visual Studio Installer 中安装「Windows 应用程序开发」工作负载。
+      界面使用「运行时 XAML」：.xaml 文件不参与 XAML 编译，构建后复制到 exe 同目录，
+      启动时由 XamlReader::Load 载入。因此不需要 ApplicationType=Windows Store，
+      也就不再依赖 UAP 平台工具与 UAP 版 NuGet 资产（VS Build Tools 可独立构建）。
+      约束与背景见 docs/features/01-build-system.md。
     -->
-    <!--
-      unpackaged 桌面应用。注意：XAML 页面代码生成需要 ApplicationType=Windows Store，
-      但该设置会让构建期要求 NuGet 提供 UAP 资产；纯 Build Tools 环境下 NuGet 的
-      C++ 还原固定写 native 资产，两者无法自洽（详见 docs/features/01-build-system.md）。
-      因此 WinUI 外壳目前需要在完整 Visual Studio 中构建。
-    -->
-    <ApplicationType>Windows Store</ApplicationType>
-    <ApplicationTypeRevision>10.0</ApplicationTypeRevision>
     <!-- SDK 版本需为已安装的具体版本；build.ps1 会按本机检测结果覆盖 -->
     <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
     <WindowsTargetPlatformMinVersion>10.0.17763.0</WindowsTargetPlatformMinVersion>
@@ -65,6 +58,28 @@
     <SpotPresetName Condition="'$(Configuration)' == 'Release'">release</SpotPresetName>
     <SpotPresetName Condition="'$(Configuration)' == 'RelWithDebInfo'">relwithdebinfo</SpotPresetName>
     <SpotNativeLibDir Condition="'$(SpotNativeLibDir)' == ''">$(SpotRoot)out\build\$(SpotPresetName)\lib</SpotNativeLibDir>
+  </PropertyGroup>
+
+  <!--
+    vcpkg 的 x64-windows 同时产出 Release（lib/bin）与 Debug（debug/lib、debug/bin）两套。
+    Debug 配置必须用 Debug 版（spdlogd.lib / fmtd.lib / *d.dll），否则会混用
+    /MD 与 /MDd 两套 CRT 堆，表现为启动期 0xC0000374 堆损坏。
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <SpotVcpkgLibDir>$(SpotVcpkgInstalled)\debug\lib</SpotVcpkgLibDir>
+    <SpotVcpkgBinDir>$(SpotVcpkgInstalled)\debug\bin</SpotVcpkgBinDir>
+    <SpotSpdlogLib>spdlogd.lib</SpotSpdlogLib>
+    <SpotFmtLib>fmtd.lib</SpotFmtLib>
+    <SpotSpdlogDll>spdlogd.dll</SpotSpdlogDll>
+    <SpotFmtDll>fmtd.dll</SpotFmtDll>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <SpotVcpkgLibDir>$(SpotVcpkgInstalled)\lib</SpotVcpkgLibDir>
+    <SpotVcpkgBinDir>$(SpotVcpkgInstalled)\bin</SpotVcpkgBinDir>
+    <SpotSpdlogLib>spdlog.lib</SpotSpdlogLib>
+    <SpotFmtLib>fmt.lib</SpotFmtLib>
+    <SpotSpdlogDll>spdlog.dll</SpotSpdlogDll>
+    <SpotFmtDll>fmt.dll</SpotFmtDll>
   </PropertyGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -125,11 +140,21 @@
 
   <ItemDefinitionGroup>
     <ClCompile>
-      <PrecompiledHeader>Use</PrecompiledHeader>
-      <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
+      <!--
+        不启用预编译头：WinUI 的 cppwinrt 投影会让 PCH 膨胀到 ~1 GB，且 MSBuild 下
+        pch.cpp 与普通编译单元的宏表不一致会触发 C1853（表现为 cl 长时间无输出、
+        CPU 接近 0）。共用头改由各 .cpp 首行 include "shell_common.h"。
+      -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <WarningLevel>Level4</WarningLevel>
       <ConformanceMode>true</ConformanceMode>
+      <!--
+        调试信息用 ProgramDatabase（/Zi）而不是默认的 EditAndContinue（/ZI）：
+        /ZI 配合 WinUI 头文件会显著拖慢编译，且对开发无实际收益。
+      -->
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <SupportJustMyCode>false</SupportJustMyCode>
       <AdditionalIncludeDirectories>$(SpotRoot)core\include;$(SpotRoot)core\cpp\include;$(SpotRoot)platform\windows\include;$(SpotRoot)services\include;$(SpotRoot)ui\include;$(SpotVcpkgInstalled)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32;_WINDOWS;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;WINRT_LEAN_AND_MEAN;_WIN32_WINNT=0x0A00;SPDLOG_COMPILED_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
@@ -137,8 +162,8 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(SpotNativeLibDir);$(SpotVcpkgInstalled)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>spot_ui.lib;spot_services.lib;spot_platform.lib;spot_core.lib;spdlog.lib;yyjson.lib;shell32.lib;ole32.lib;windowsapp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(SpotNativeLibDir);$(SpotVcpkgLibDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>spot_ui.lib;spot_services.lib;spot_platform.lib;spot_core.lib;$(SpotSpdlogLib);$(SpotFmtLib);yyjson.lib;sqlite3.lib;shell32.lib;ole32.lib;windowsapp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <AdditionalManifestFiles>app.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
@@ -146,27 +171,30 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
-    <ClInclude Include="pch.h" />
+    <ClInclude Include="shell_common.h" />
     <ClInclude Include="app_services.h" />
-    <ClInclude Include="App.xaml.h" />
-    <ClInclude Include="LauncherWindow.xaml.h" />
-    <ClInclude Include="ManagerWindow.xaml.h" />
+    <ClInclude Include="App.h" />
+    <ClInclude Include="LauncherWindow.h" />
+    <ClInclude Include="ManagerWindow.h" />
+    <ClInclude Include="xaml_loader.h" />
   </ItemGroup>
 
   <ItemGroup>
-    <ClCompile Include="pch.cpp">
-      <PrecompiledHeader>Create</PrecompiledHeader>
-    </ClCompile>
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="xaml_loader.cpp" />
     <ClCompile Include="app_services.cpp" />
-    <ClCompile Include="App.xaml.cpp" />
-    <ClCompile Include="LauncherWindow.xaml.cpp" />
-    <ClCompile Include="ManagerWindow.xaml.cpp" />
+    <ClCompile Include="App.cpp" />
+    <ClCompile Include="LauncherWindow.cpp" />
+    <ClCompile Include="ManagerWindow.cpp" />
   </ItemGroup>
 
+  <!--
+    布局文件只作为运行时资源：不登记为 Page/ApplicationDefinition，
+    避免触发 XAML 编译器；构建后复制到 $(OutDir)xaml\。
+  -->
   <ItemGroup>
-    <ApplicationDefinition Include="App.xaml" />
-    <Page Include="LauncherWindow.xaml" />
-    <Page Include="ManagerWindow.xaml" />
+    <SpotXamlLayout Include="xaml\*.xaml" />
+    <None Include="xaml\*.xaml" />
   </ItemGroup>
 
   <ItemGroup>
@@ -176,6 +204,25 @@
   <ItemGroup>
     <None Include="app.manifest" />
   </ItemGroup>
+
+  <Target Name="CopyXamlLayout" AfterTargets="Build">
+    <Copy SourceFiles="@(SpotXamlLayout)" DestinationFolder="$(OutDir)xaml" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!--
+    vcpkg 使用动态 CRT（x64-windows）：这些 DLL 必须与 exe 同目录，否则启动会直接报
+    “找不到 xxx.dll”。测试库（gtest/gmock）不复制。
+  -->
+  <ItemGroup>
+    <SpotRuntimeDll Include="$(SpotVcpkgBinDir)\yyjson.dll" />
+    <SpotRuntimeDll Include="$(SpotVcpkgBinDir)\sqlite3.dll" />
+    <SpotRuntimeDll Include="$(SpotVcpkgBinDir)\$(SpotSpdlogDll)" />
+    <SpotRuntimeDll Include="$(SpotVcpkgBinDir)\$(SpotFmtDll)" />
+  </ItemGroup>
+
+  <Target Name="CopyRuntimeDlls" AfterTargets="Build">
+    <Copy SourceFiles="@(SpotRuntimeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.240923002" />

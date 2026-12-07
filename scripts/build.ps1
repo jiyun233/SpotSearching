@@ -27,10 +27,7 @@ param(
     [switch]$Clean,
 
     # 警告视为错误（CI 使用）
-    [switch]$WarningsAsErrors,
-
-    # WinUI 外壳需要 Windows 应用（UWP/WinUI）生成工具；缺失时默认跳过并给出提示。
-    [switch]$RequireUi
+    [switch]$WarningsAsErrors
 )
 
 $ErrorActionPreference = 'Stop'
@@ -126,18 +123,6 @@ function Get-PlatformToolset {
     return ($toolsets | Sort-Object { [int]($_.TrimStart('v')) } -Descending | Select-Object -First 1)
 }
 
-function Test-WindowsAppTooling {
-    param([Parameter(Mandatory = $true)][string]$VsPath)
-
-    $roots = Get-ChildItem (Join-Path $VsPath 'MSBuild\Microsoft\VC') -Directory -ErrorAction SilentlyContinue
-    foreach ($root in $roots) {
-        if (Test-Path (Join-Path $root.FullName 'Platforms\UAP')) {
-            return $true
-        }
-    }
-    return $false
-}
-
 function Ensure-Vcpkg {
     $vcpkgRoot = Join-Path $root '.vcpkg'
     $vcpkgExe = Join-Path $vcpkgRoot 'vcpkg.exe'
@@ -193,32 +178,17 @@ if (-not $SkipUi) {
         throw "未找到原生静态库（$libDir）。请先执行不带 -SkipNative 的构建。"
     }
 
-    if (-not (Test-WindowsAppTooling -VsPath $vsPath)) {
-        $message = @'
-WinUI 3 外壳需要「Windows 应用程序开发」工作负载（提供 UAP 平台与 Windows Store 应用类型工具）。
-当前安装缺少该组件，MSBuild 会报 MSB8020。
+    $msbuild = Join-Path $vsPath 'MSBuild\Current\Bin\MSBuild.exe'
+    if (-not (Test-Path $msbuild)) {
+        throw "未找到 MSBuild：$msbuild"
+    }
 
-  - 只想验证原生层：加 -SkipUi
-  - 需要构建 UI：在 Visual Studio Installer 中为该实例安装「Windows 应用程序开发」工作负载后重试
-'@
-        if ($RequireUi) {
-            throw $message
-        }
-        Write-Warning $message
-        Write-Host "已跳过 WinUI 外壳构建（原生库与测试已构建）。" -ForegroundColor Yellow
-    } else {
-        $msbuild = Join-Path $vsPath 'MSBuild\Current\Bin\MSBuild.exe'
-        if (-not (Test-Path $msbuild)) {
-            throw "未找到 MSBuild：$msbuild"
-        }
-
-        Write-Host "==> MSBuild 构建 WinUI 3 外壳（$Config）" -ForegroundColor Cyan
-        $toolset = Get-PlatformToolset -VsPath $vsPath
-        & $msbuild (Join-Path $root 'apps\launcher\SpotSearching.vcxproj') /restore /m `
-            "/p:Configuration=$Config" '/p:Platform=x64' "/p:PlatformToolset=$toolset" /v:minimal
-        if ($LASTEXITCODE -ne 0) {
-            throw 'WinUI 3 外壳构建失败。'
-        }
+    Write-Host "==> MSBuild 构建 WinUI 3 外壳（$Config）" -ForegroundColor Cyan
+    $toolset = Get-PlatformToolset -VsPath $vsPath
+    & $msbuild (Join-Path $root 'apps\launcher\SpotSearching.vcxproj') /restore /m `
+        "/p:Configuration=$Config" '/p:Platform=x64' "/p:PlatformToolset=$toolset" /v:minimal
+    if ($LASTEXITCODE -ne 0) {
+        throw 'WinUI 3 外壳构建失败。查看上方 MSBuild 输出；只想构建原生层请加 -SkipUi。'
     }
 }
 

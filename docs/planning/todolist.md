@@ -18,7 +18,7 @@
 - [x] `scripts/test.ps1`（构建 + ctest）
 - [x] `scripts/run.ps1` + CLion 运行按钮（`.idea/runConfigurations`：Run / Build / Test）
 - [x] MSVC 2026 / Windows SDK 26100 实机编译通过
-- [ ] MSBuild 构建 WinUI 外壳（NuGet 还原与 cppwinrt 已跑通；缺少「Windows 应用程序开发」工作负载，MSB8020）
+- [x] MSBuild 构建 WinUI 外壳（运行时 XAML：Build Tools 直接构建，无需完整 VS IDE）
 - [ ] CI 流水线（并入 F28）
 
 细节：[01-build-system.md](../features/01-build-system.md)

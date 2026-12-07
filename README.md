@@ -64,12 +64,12 @@ Windows 桌面搜索启动器（类 macOS Spotlight），渐进式搜索 + 应�
 
 前置条件：
 
-1. Visual Studio 2022/2026 Build Tools，「使用 C++ 的桌面开发」工作负载
+1. Visual Studio 2022/2026 Build Tools，「使用 C++ 的桌面开发」工作负载（无需完整 VS IDE）
 2. CMake ≥ 3.28、git
-3. 仅构建 UI 时额外需要「Windows 应用程序开发」工作负载
+3. 构建 UI 不需要额外的「Windows 应用程序开发」工作负载：外壳使用运行时 XAML
 
 ```powershell
-./scripts/build.ps1 -Config Debug      # 构建原生库（缺少 UI 工作负载时自动跳过外壳）
+./scripts/build.ps1 -Config Debug      # 构建原生库 + WinUI 外壳
 ./scripts/test.ps1                     # 构建 Debug 并运行 ctest
 ./scripts/check.ps1                    # 编译警告检查 + 代码格式检查（-Tidy 追加 clang-tidy）
 ./scripts/run.ps1                      # 构建并启动应用

@@ -1,67 +1,90 @@
-#include "pch.h"
+#include "shell_common.h"
 
-#include "LauncherWindow.xaml.h"
+#include "LauncherWindow.h"
 
 #include <filesystem>
 #include <string>
 #include <utility>
 
-#include "ManagerWindow.xaml.h"
+#include "ManagerWindow.h"
 #include "app_services.h"
 #include "spot/common/log.h"
 #include "spot/platform/shell.h"
 #include "spot/platform/utf.h"
-
-#if __has_include("LauncherWindow.g.cpp")
-#include "LauncherWindow.g.cpp"
-#endif
+#include "xaml_loader.h"
 
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
 using namespace Microsoft::UI::Xaml::Controls;
 
-namespace winrt::SpotSearching::implementation {
+namespace SpotSearching {
 
 LauncherWindow::LauncherWindow() {
-    InitializeComponent();
-    Title(L"SpotSearching");
-    AppWindow().Resize({720, 480});
+    root_ = LoadXamlLayout(L"LauncherWindow.xaml");
+
+    window_ = Window{};
+    window_.Title(L"SpotSearching");
+    window_.Content(root_);
+    window_.AppWindow().Resize({720, 480});
+
+    headline_ = FindNamed<TextBlock>(root_, L"Headline");
+    query_box_ = FindNamed<TextBox>(root_, L"QueryBox");
+    results_list_ = FindNamed<ListView>(root_, L"ResultsList");
+    empty_state_ = FindNamed<TextBlock>(root_, L"EmptyState");
+    status_text_ = FindNamed<TextBlock>(root_, L"StatusText");
+    manage_button_ = FindNamed<Button>(root_, L"ManageButton");
 
     auto& services = ::SpotSearching::AppServices::Instance();
     view_model_ = services.launcher();
 
-    auto const& strings = services.strings();
-    Headline().Text(strings.Get(L"Launcher.Headline"));
-    QueryBox().PlaceholderText(strings.Get(L"Launcher.Placeholder"));
-    EmptyState().Text(strings.Get(L"Launcher.EmptyState"));
-    ManageButton().Content(box_value(strings.Get(L"Launcher.Manage")));
-    StatusText().Text(strings.Get(L"Launcher.Status.Hint"));
+    ApplyLocalizedText();
+    BindEvents();
 
-    auto dispatcher = DispatcherQueue();
-    auto weak_window = get_weak();
+    auto dispatcher = window_.DispatcherQueue();
+    auto weak_self = get_weak();
     view_model_->SetUpdateHandler(
-        [dispatcher, weak_window](std::vector<spot::ui::LauncherItem> const& items, bool is_final) {
+        [dispatcher, weak_self](std::vector<spot::ui::LauncherItem> const& items, bool is_final) {
             if (!dispatcher) {
                 return;
             }
             std::vector<spot::ui::LauncherItem> snapshot = items;
-            const bool final = is_final;
             /* 结果在 worker 线程产生，必须切回 UI 线程再碰 XAML。 */
-            dispatcher.TryEnqueue([weak_window, snapshot = std::move(snapshot), final]() {
-                if (auto window = weak_window.get()) {
-                    window->RenderItems(snapshot);
-                    if (final) {
-                        window->UpdateStatus(snapshot.size());
+            dispatcher.TryEnqueue([weak_self, snapshot = std::move(snapshot), is_final]() {
+                if (auto self = weak_self.get()) {
+                    self->RenderItems(snapshot);
+                    if (is_final) {
+                        self->UpdateStatus(snapshot.size());
                     }
                 }
             });
         });
 
-    QueryBox().Focus(FocusState::Programmatic);
+    query_box_.Focus(FocusState::Programmatic);
+}
+
+void LauncherWindow::Activate() {
+    window_.Activate();
+}
+
+void LauncherWindow::BindEvents() {
+    query_box_.TextChanged({this, &LauncherWindow::OnQueryTextChanged});
+    query_box_.KeyDown({this, &LauncherWindow::OnQueryKeyDown});
+    results_list_.ItemClick({this, &LauncherWindow::OnResultClicked});
+    manage_button_.Click({this, &LauncherWindow::OnManageClicked});
+    window_.Closed({this, &LauncherWindow::OnClosed});
+}
+
+void LauncherWindow::ApplyLocalizedText() {
+    auto const& strings = ::SpotSearching::AppServices::Instance().strings();
+    headline_.Text(hstring{strings.Get(L"Launcher.Headline")});
+    query_box_.PlaceholderText(hstring{strings.Get(L"Launcher.Placeholder")});
+    empty_state_.Text(hstring{strings.Get(L"Launcher.EmptyState")});
+    manage_button_.Content(box_value(strings.Get(L"Launcher.Manage")));
+    status_text_.Text(hstring{strings.Get(L"Launcher.Status.Hint")});
 }
 
 void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& items) {
-    auto list = ResultsList();
+    auto list = results_list_;
     list.Items().Clear();
 
     for (auto const& item : items) {
@@ -99,20 +122,20 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
     if (!items.empty()) {
         list.SelectedIndex(0);
     }
-    EmptyState().Visibility(items.empty() ? Visibility::Visible : Visibility::Collapsed);
+    empty_state_.Visibility(items.empty() ? Visibility::Visible : Visibility::Collapsed);
 }
 
 void LauncherWindow::UpdateStatus(std::size_t count) {
     auto const& strings = ::SpotSearching::AppServices::Instance().strings();
     const std::wstring count_text = std::to_wstring(count);
-    StatusText().Text(hstring{strings.Format(L"Launcher.Status.Results", {count_text})});
+    status_text_.Text(hstring{strings.Format(L"Launcher.Status.Results", {count_text})});
 }
 
 void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArgs const&) {
     if (!view_model_) {
         return;
     }
-    auto const text = QueryBox().Text();
+    auto const text = query_box_.Text();
     view_model_->OnQueryChanged(std::wstring_view{text.c_str(), text.size()});
 }
 
@@ -123,21 +146,21 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventAr
 
     switch (args.Key()) {
     case winrt::Windows::System::VirtualKey::Enter:
-        InvokeSelection(ResultsList().SelectedIndex());
+        InvokeSelection(results_list_.SelectedIndex());
         args.Handled(true);
         break;
     case winrt::Windows::System::VirtualKey::Down:
         view_model_->MoveSelection(1);
-        ResultsList().SelectedIndex(view_model_->selected_index());
+        results_list_.SelectedIndex(view_model_->selected_index());
         args.Handled(true);
         break;
     case winrt::Windows::System::VirtualKey::Up:
         view_model_->MoveSelection(-1);
-        ResultsList().SelectedIndex(view_model_->selected_index());
+        results_list_.SelectedIndex(view_model_->selected_index());
         args.Handled(true);
         break;
     case winrt::Windows::System::VirtualKey::Escape:
-        Close();
+        window_.Close();
         args.Handled(true);
         break;
     default:
@@ -147,22 +170,29 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventAr
 
 void LauncherWindow::OnResultClicked(IInspectable const&, ItemClickEventArgs const& args) {
     std::uint32_t index = 0;
-    if (ResultsList().Items().IndexOf(args.ClickedItem(), index)) {
+    if (results_list_.Items().IndexOf(args.ClickedItem(), index)) {
         InvokeSelection(static_cast<int>(index));
     }
 }
 
 void LauncherWindow::OnManageClicked(IInspectable const&, RoutedEventArgs const&) {
-    if (!manager_window_) {
-        manager_window_ = make<ManagerWindow>();
-        auto weak_window = get_weak();
-        manager_window_.Closed([weak_window](Window const&, WindowEventArgs const&) {
-            if (auto window = weak_window.get()) {
-                window->manager_window_ = nullptr;
+    if (!manager_) {
+        manager_ = winrt::make_self<ManagerWindow>();
+        auto weak_self = get_weak();
+        manager_->window().Closed([weak_self](IInspectable const&, WindowEventArgs const&) {
+            if (auto self = weak_self.get()) {
+                self->manager_ = nullptr;
             }
         });
     }
-    manager_window_.Activate();
+    manager_->Activate();
+}
+
+void LauncherWindow::OnClosed(IInspectable const&, WindowEventArgs const&) {
+    ::SpotSearching::AppServices::Teardown();
+    if (auto app = Application::Current()) {
+        app.Exit();
+    }
 }
 
 void LauncherWindow::InvokeSelection(int index) {
@@ -186,9 +216,9 @@ void LauncherWindow::InvokeSelection(int index) {
         return;
     }
 
-    auto const query = QueryBox().Text();
+    auto const query = query_box_.Text();
     ::SpotSearching::AppServices::Instance().RecordInvocation(std::wstring_view{query.c_str(), query.size()}, item);
-    Close();
+    window_.Close();
 }
 
-} // namespace winrt::SpotSearching::implementation
+} // namespace SpotSearching

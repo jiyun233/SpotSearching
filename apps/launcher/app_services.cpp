@@ -1,4 +1,4 @@
-#include "pch.h"
+#include "shell_common.h"
 
 #include "app_services.h"
 
@@ -25,8 +25,11 @@ spot::ui::Strings BuildStrings() {
     }
 
     return spot::ui::Strings{[loader](std::wstring_view key) -> std::wstring {
+        /* PRI 里 resw 的 "A.B" 键会展开成 A/B 子路径，这里做同样的映射。 */
+        std::wstring path{key};
+        std::replace(path.begin(), path.end(), L'.', L'/');
         try {
-            const winrt::hstring value = loader.GetString(winrt::hstring{key});
+            const winrt::hstring value = loader.GetString(winrt::hstring{path});
             return std::wstring{value.c_str(), value.size()};
         } catch (...) {
             return {};

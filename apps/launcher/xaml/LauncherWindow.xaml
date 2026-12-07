@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Launcher 布局：运行时由 XamlReader 载入，不参与 XAML 编译。
+  约定：
+    * 根元素必须是 UIElement；Window 由 C++ 侧创建，本文件作为其 Content；
+    * 事件不写在 XAML 里，统一在 LauncherWindow.cpp 用 C++ 绑定；
+    * C++ 需要的控件用 x:Name 暴露。
+-->
+<Grid
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Padding="20"
+    RowSpacing="12">
+
+    <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <TextBlock x:Name="Headline" FontSize="12" Opacity="0.6" />
+
+    <TextBox x:Name="QueryBox" Grid.Row="1" FontSize="20" />
+
+    <Grid Grid.Row="2">
+        <ListView
+            x:Name="ResultsList"
+            SelectionMode="Single"
+            IsItemClickEnabled="True" />
+        <TextBlock
+            x:Name="EmptyState"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            FontSize="13"
+            Opacity="0.5" />
+    </Grid>
+
+    <Grid Grid.Row="3">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock
+            x:Name="StatusText"
+            VerticalAlignment="Center"
+            FontSize="12"
+            Opacity="0.6" />
+        <Button x:Name="ManageButton" Grid.Column="1" />
+    </Grid>
+</Grid>

@@ -60,8 +60,8 @@
 | MinGW 交叉编译（C 核心） | ✅ | 早期用 gcc 16.2 验证，243 项断言 |
 | vcpkg manifest 安装 | ✅ | yyjson / spdlog / sqlite3 / gtest |
 | Release 配置构建 | ⬜ 未执行 | 待跑 `-Config Release` |
-| WinUI 3 外壳 MSBuild | ⛔ 需完整 VS IDE | 已装 UniversalBuildTools，MSB8020 消失；但 Build Tools 下 NuGet 固定还原 native 资产，与 UAP 工程要求冲突 |
-| 实际运行 Launcher | ⛔ 依赖上一条 | 在完整 Visual Studio 中构建后验证 |
+| WinUI 3 外壳 MSBuild | ✅ | 运行时 XAML；Build Tools（MSVC 14.52）直接构建出 `SpotSearching.exe` |
+| 实际运行 Launcher | ✅ | 启动后窗口正常，中英文文案、主题样式、设置窗口导航均验证通过 |
 
 ## 5. 下次开工建议顺序
 
@@ -74,8 +74,9 @@
 
 | 风险 | 影响 | 缓解 |
 | --- | --- | --- |
-| 缺少「Windows 应用程序开发」工作负载 | WinUI 外壳无法构建（MSB8020） | 在 VS Installer 安装该工作负载；在此之前用 `build.ps1` 默认跳过 UI |
+| 运行时 XAML 无编译期校验 | 布局写错在启动时才暴露 | 启动失败会写 `%TEMP%\SpotSearching.startup.log`，按 `x:Name` 逐项核对 |
+| 无预编译头导致外壳编译较慢 | 单编译单元约 20–30 秒 | 只改窗口代码时增量编译；全量重建约 3 分钟 |
 | WinAppSDK 版本与 VS 18 工具集兼容性 | UI 无法构建 | `.vcxproj` 已适配：工具集 v145、`CppWinRTPackage=true`、显式 OutDir、SDK 兜底 |
-| vcpkg 动态库分发 | 打包体积与 DLL 缺失 | F28 统一处理，或改 `x64-windows-static-md` |
+| vcpkg 动态库分发 | 打包体积与 DLL 缺失 | 构建期 `CopyRuntimeDlls` 已覆盖 Debug；F28 统一处理发布包 |
 | Windows Search 与自建索引去重 | 结果重复 | 统一路径规范化规则（F17 设计前提） |
 | llama.cpp sidecar 协议未定 | AI 阶段返工 | P10 前写入 `boundaries.md` |

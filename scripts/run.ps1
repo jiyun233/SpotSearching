@@ -4,8 +4,7 @@
 
 .DESCRIPTION
     先调用 scripts/build.ps1 完成原生库 + WinUI 外壳构建，再启动 exe。
-    WinUI 外壳需要 Visual Studio 的「Windows 应用程序开发」工作负载；
-    缺少时 build.ps1 会跳过外壳，本脚本会给出明确提示并返回非零退出码。
+    外壳使用运行时 XAML，VS Build Tools 即可构建，无需完整 Visual Studio。
 
 .PARAMETER Config
     Debug / Release / RelWithDebInfo。
@@ -40,9 +39,9 @@ if (-not $NoBuild) {
 if (-not (Test-Path $exe)) {
     Write-Host ''
     Write-Warning "未找到可执行文件：$exe"
-    Write-Host '  WinUI 外壳需要 Visual Studio 的「Windows 应用程序开发」工作负载' -ForegroundColor Yellow
-    Write-Host '  （提供 UAP 平台与 Windows Store 应用类型工具）。' -ForegroundColor Yellow
-    Write-Host '  安装后重新运行本配置；只验证原生库请使用 Test 配置。' -ForegroundColor Yellow
+    Write-Host '  请先执行 scripts/build.ps1 -Config ' -NoNewline -ForegroundColor Yellow
+    Write-Host $Config -NoNewline -ForegroundColor Yellow
+    Write-Host ' 完成外壳构建' -ForegroundColor Yellow
     exit 1
 }
 

@@ -102,21 +102,50 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 | 组件 | 是否必需 | 说明 |
 | --- | --- | --- |
 | VS 2022/2026 Build Tools + 「使用 C++ 的桌面开发」 | 必需 | MSVC、Windows SDK、CMake、Ninja |
-| 「Windows 应用程序开发」工作负载 | 仅 UI 外壳需要 | 提供 UAP 平台与 Windows Store 应用类型工具；缺失时报 MSB8020，`build.ps1` 会跳过 UI |
+| 「Windows 应用程序开发」工作负载 | 不需要 | 外壳使用运行时 XAML，不触发 XAML 代码生成 |
 | CMake ≥ 3.28 | 必需 | 已用 4.4 验证 |
 | git | 首次 bootstrap vcpkg | 之后可离线 configure（依赖已缓存） |
 
+## 运行时 XAML 方案
+
+外壳不再是「XAML 编译 + `.g.h` 代码隐藏」模型，而是：
+
+1. `.xaml` 作为普通布局源放在 `apps/launcher/xaml/`，`SpotSearching.vcxproj` 里登记为 `None`
+   （不是 `Page`/`ApplicationDefinition`），构建后由 `CopyXamlLayout` 目标复制到 `$(OutDir)xaml\`；
+2. `main.cpp` 提供 `wWinMain`：`init_apartment(single_threaded)` → `Application::Start`；
+3. `App` 继承 `ApplicationT<App, IXamlMetadataProvider>`，并把三个方法委托给
+   `XamlControlsXamlMetaDataProvider`；【必须】否则 WinUI 解析不到自身控件类型与主题资源，
+   `XamlControlsResources` 会抛
+   `Cannot find a resource with the given key: AcrylicBackgroundFillColorDefaultBrush`；
+4. 主题字典在 `OnLaunched` 里合并进 `Application.Resources`：构造期给 `Resources` 赋值会抛
+   `E_UNEXPECTED`（0x8000FFFF）；
+5. 窗口用 `XamlReader::Load` 解析布局，`FindName` 取控件，事件在构造函数里用 C++ 绑定；
+6. `App.xaml` 已删除：应用级资源就是 `XamlControlsResources`，在 `App::OnLaunched` 中合并。
+
+代价与约束：
+
+- 布局无编译期检查：`x:Name` 写错会在启动时抛 `hresult_error` 并被 `App::OnLaunched` 记入日志，
+  同时把原因追加到 `%TEMP%\SpotSearching.startup.log`（日志系统未就绪时的唯一线索）；
+- `.xaml` 里不能写 `x:Class` 与事件属性（没有代码隐藏类可绑定）；
+- 修改布局后无需重编译，重新运行即可生效（复制的文件按 `SkipUnchangedFiles` 增量更新）。
+
+## 外壳工程的三个硬约束（实测得到）
+
+| 约束 | 不遵守的后果 |
+| --- | --- |
+| 不启用预编译头（`PrecompiledHeader=NotUsing`，公共前置头是 `shell_common.h`） | WinUI 投影让 PCH 涨到 ~1 GB；MSBuild 下 pch.cpp 与普通编译单元宏表不一致会触发 C1853，现象是 cl 长时间无输出、CPU 接近 0（看起来像死锁） |
+| Debug 链接 vcpkg 的 `debug\lib`（`spdlogd.lib`/`fmtd.lib`），并复制 `debug\bin` 的 DLL | 混用 Release 版 vcpkg 库会同时存在 `/MD` 与 `/MDd` 两套 CRT 堆，启动期 `InitLogging` 报 `0xC0000374` 堆损坏 |
+| 构建后把 vcpkg 运行库 DLL 复制到 exe 同目录（`CopyRuntimeDlls` 目标） | 启动直接弹「找不到 yyjson.dll」 |
+
+另外 `DebugInformationFormat` 固定为 `ProgramDatabase`（`/Zi`）：`/ZI`（Edit and Continue）
+配合 WinUI 头文件会显著拖慢编译。
+
 ## 已知问题
 
-- **WinUI 外壳无法在纯 Build Tools 下构建**（已实测到具体环节）：
-  - `ApplicationType=Windows Store` 是 XAML 生成页面 `.g.h` 的前提；
-  - 但该设置会让构建期 `ResolveNuGetPackageAssets` 要求 `UAP,Version=v10.0` 资产；
-  - Build Tools 下 NuGet 的 C++ 还原固定写入 `native,Version=v0.0`（`TargetFrameworkMoniker` 为空时由
-    `Microsoft.Cpp.targets` 兜底），显式声明 `TargetFrameworks` / `TargetFrameworkMoniker` 均无法改变资产框架。
-  - 结论：**WinUI 外壳需在完整 Visual Studio（IDE，含 Windows 应用开发工作负载）中构建**；
-    Build Tools 仅覆盖原生层与测试。`build.ps1` 因检测不到 UAP 平台会跳过外壳。
-- 缺少「Windows 应用程序开发」工作负载时 WinUI 外壳同样无法构建（MSB8020）。`build.ps1` 默认
-  检测并跳过 UI（退出码 0），加 `-RequireUi` 则改为硬失败。
+- NuGet 的 C++ 还原固定写入 `native,Version=v0.0` 资产框架，因此项目**不能**设置
+  `ApplicationType=Windows Store`（那会让构建要求 `UAP,Version=v10.0` 资产，与 Build Tools 冲突）；
+  这也正是采用运行时 XAML 的直接原因。
 - `.vcxproj` 依赖 NuGet 拉取 `Microsoft.WindowsAppSDK` / `CppWinRT` / `SDK.BuildTools`，离线环境会失败。
 - 首次 configure 会下载并编译 vcpkg 依赖；本机实测约 2.5 分钟，之后增量不足 1 秒。
+- 无预编译头时单个编译单元约 20–30 秒（WinUI 投影很大），外壳全量重建约 3 分钟。
 - Release 下 vcpkg 为动态 CRT，打包时必须带上 `spdlog`/`sqlite3`/`yyjson` 的 DLL（F28）。

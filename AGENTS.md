@@ -38,6 +38,7 @@ Windows 桌面搜索启动器（类 macOS Spotlight），渐进式搜索 + 应�
 | 核心语言 | C17 | `core/` |
 | UI 语言 | C++20 | `platform/`、`services/`、`ui/`、`apps/` |
 | UI 框架 | WinUI 3 + C++/WinRT + XAML | `apps/launcher/` |
+| XAML 装配 | **运行时 XAML**：`.xaml` 不参与 XAML 编译，启动时 `XamlReader::Load` 载入，事件与 `x:Name` 在 C++ 侧绑定 | `apps/launcher/xaml/`、`xaml_loader.h` |
 | 进程模型 | 单进程 + Launcher / Manager 两个窗口，一个 exe | `AppServices`、`LauncherWindow`、`ManagerWindow` |
 | WinUI 项目切分 | 单个 exe 项目承载全部 XAML | `apps/launcher/SpotSearching.vcxproj` |
 | 部署模式 | Unpackaged + `WindowsAppSDKSelfContained` | `.vcxproj` 的 `WindowsPackageType=None` |
@@ -74,7 +75,9 @@ platform/windows/        C++20 平台层（spot_platform）：路径、UTF 转�
 services/                C++20 应用服务（spot_services）：SearchCoordinator、ConfigurationManager、
                          AI/索引/插件接口
 ui/                      与 WinUI 无关的 UI 逻辑（spot_ui）：Strings、LauncherViewModel
-apps/launcher/           WinUI 3 外壳（MSBuild），含全部 XAML 与 .resw
+apps/launcher/           WinUI 3 外壳（MSBuild）：main.cpp / App / 两个窗口 / xaml_loader
+  xaml/                  运行时载入的布局（不参与 XAML 编译，构建后复制到输出目录）
+  Strings/               en-US / zh-CN 的 .resw
 tests/                   GoogleTest 用例（core / services / ui 三组）
 scripts/                 build.ps1、run.ps1、test.ps1、sync.ps1
 .idea/runConfigurations/ CLion 运行按钮（其余 .idea 状态不入库）
@@ -85,8 +88,8 @@ LICENSE                  Apache-2.0
 ```
 
 **与原始规划的偏差（有意为之，勿"修正"）：**
-`ui/` 只放非 XAML 逻辑；XAML 全部位于 `apps/launcher/` 根目录下。
-原因：WinUI 3 的 XAML 编译产物与目录结构耦合，跨目录 Link 会引入 XamlTypeInfo/PRI 问题。
+`ui/` 只放非 XAML 逻辑；XAML 全部位于 `apps/launcher/xaml/`。
+原因：运行时载入的布局需要与 exe 的相对路径固定（构建后复制到 `xaml\`），放别处会打乱部署。
 `apps/` 下没有 `manager/` 独立工程，因为已确认单进程双窗口、单 exe。
 
 ---
@@ -98,7 +101,8 @@ LICENSE                  Apache-2.0
 1. Visual Studio 2022/2026 Build Tools，勾选「使用 C++ 的桌面开发」（含 MSVC、Windows SDK、CMake/Vcpkg 组件）
 2. CMake ≥ 3.28
 3. git（用于 bootstrap vcpkg）
-4. 仅构建 WinUI 外壳时：「Windows 应用程序开发」工作负载（提供 UAP 平台）；缺失时 `build.ps1` 会跳过 UI 并给出提示
+
+WinUI 3 外壳使用运行时 XAML，不需要「Windows 应用程序开发」工作负载，Build Tools 即可构建。
 
 ```powershell
 ./scripts/build.ps1 -Config Debug          # CMake 原生库 + MSBuild WinUI 外壳
@@ -248,10 +252,16 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 - 工具链已齐备：VS 2026 Build Tools（MSVC 14.52）+ Windows SDK 10.0.26100 + CMake 4.4 + Ninja + vcpkg
 - 原生层（`spot_core` / `spot_platform` / `spot_services` / `spot_ui` / 测试）已实际构建并通过测试
-- WinUI 外壳：`.vcxproj` 已按 VS 18 适配（工具集 v145、`CppWinRTPackage=true`、显式 OutDir、
-  SDK 兜底解析）。已安装 Windows 应用开发工作负载后 MSB8020 消失，但 Build Tools 下 NuGet 的
-  C++ 还原固定写 `native` 资产，而 UAP 工程要求 `UAP,Version=v10.0`，两者无法自洽
-  （详见 `docs/features/01-build-system.md`）。**结论：WinUI 外壳需在完整 Visual Studio 中构建**。
+- WinUI 外壳**已在纯 Build Tools 下构建并运行**（无需完整 VS IDE、无需 UAP 工作负载）：
+  - 界面走运行时 XAML，`.xaml` 不参与编译，构建后复制到 `xaml\`；
+  - `App` 实现 `IXamlMetadataProvider`（委托 `XamlControlsXamlMetaDataProvider`），否则
+    `XamlControlsResources` 会因找不到 `AcrylicBackgroundFillColorDefaultBrush` 抛错；
+  - 主题字典在 `OnLaunched` 里合并（构造期赋值会抛 `E_UNEXPECTED`）；
+  - 不启用预编译头（C1853 + 大 PCH 会让 cl 长时间无输出）；
+  - Debug 必须链接 vcpkg 的 `debug\lib`（`spdlogd.lib`/`fmtd.lib`），混用 Release 版会因
+    两套 CRT 堆在启动期报 `0xC0000374`；
+  - 构建期把 vcpkg 运行库 DLL 复制到 exe 同目录，否则启动报「找不到 yyjson.dll」。
+  细节与踩坑记录见 `docs/features/01-build-system.md`。
 - 首次在新机器构建时优先排查：`PlatformToolset`、`WindowsTargetPlatformVersion`、vcpkg 目录
 
 ---

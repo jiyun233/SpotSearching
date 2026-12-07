@@ -1,0 +1,25 @@
+#include "shell_common.h"
+
+#include "App.h"
+
+/*
+ * 进程入口：WinUI 3 桌面应用要求先初始化单线程套间，再交给 Application::Start 跑消息循环。
+ * 没有 XAML 代码生成，所以入口由本文件提供（原 App.g.cpp 里的 wWinMain）。
+ */
+int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    try {
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        winrt::Microsoft::UI::Xaml::Application::Start(
+            [](auto&&) { winrt::make<winrt::SpotSearching::implementation::App>(); });
+    } catch (winrt::hresult_error const& error) {
+        /* 尚未建立日志，只能输出到调试器；0x8007xxxx 多与 WindowsAppSDK 运行库部署有关。 */
+        const std::wstring text = L"SpotSearching 启动失败（0x" + std::to_wstring(error.code().value) + L"）：" +
+                                  error.message().c_str() + L"\n";
+        OutputDebugStringW(text.c_str());
+        return 1;
+    } catch (...) {
+        OutputDebugStringW(L"SpotSearching 启动失败：未知异常\n");
+        return 1;
+    }
+    return 0;
+}

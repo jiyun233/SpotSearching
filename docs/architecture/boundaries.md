@@ -203,9 +203,20 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
   与 `out/vcpkg_installed/x64-windows/{include,lib}`。`.vcxproj` 通过 `SpotNativeLibDir` 引用，
   改动任一约定必须同时改两处。
 - 不尝试把 XAML 编译迁移到 CMake；不使用 CMake 生成 `.vcxproj`。
-- 所有 XAML 必须位于 exe 项目目录内（WinUI 的 `.g.h/.g.cpp` 与 `resources.pri` 依赖目录相对路径）。
-- XAML 代码生成依赖 Visual Studio 的「Windows 应用程序开发」工作负载（UAP 平台与
-  Windows Store 应用类型工具）。缺失该组件时只允许构建原生层，不允许为此把 XAML 迁出 MSBuild。
+- XAML 采用**运行时载入**：`.xaml` 只是布局源，构建后复制到 `apps/launcher/x64/<Configuration>/xaml/`，
+  启动时由 `XamlReader::Load` 解析；不登记为 `Page`/`ApplicationDefinition`，不启用 XAML 编译器。
+  原因：XAML 代码生成要求 `ApplicationType=Windows Store`，进而在纯 Build Tools 下引发 UAP 版
+  NuGet 资产要求，与 NuGet 固定写入的 `native` 资产冲突。
+- 因此布局文件里不得出现 `x:Class` 与事件属性：事件一律在窗口类的构造函数里用 C++ 绑定，
+  控件通过 `x:Name` + `FindName` 取回。缺少命名元素视为布局与代码不同步，启动期直接报错。
+- 所有 XAML 必须位于 exe 项目目录内（`apps/launcher/xaml/`），保证复制路径与项目相对路径一致。
+- 不再要求「Windows 应用程序开发」工作负载；`SpotSearching.pri` 由 WindowsAppSDK 的 MrtCore 目标生成。
+- 外壳**不启用预编译头**：公共前置头是 `shell_common.h`。WinUI 投影会让 PCH 涨到 ~1 GB，
+  且 MSBuild 下 pch.cpp 与普通编译单元的宏表不一致会触发 C1853（cl 长时间无输出）。
+- 外壳的 Debug 配置必须链接 vcpkg `debug\lib`（`spdlogd.lib`/`fmtd.lib`）并复制 `debug\bin` 的 DLL；
+  混用 Release 版会同时存在两套 CRT 堆，启动期报 `0xC0000374`。
+- `App` 必须实现 `IXamlMetadataProvider`（委托 `XamlControlsXamlMetaDataProvider`），
+  且主题字典只能在应用初始化完成后合并：缺失或时机错误都会让 `XamlControlsResources` 失败。
 - 依赖固定走 vcpkg manifest；禁止手工拷贝第三方源码到 `third_party/`。
 
 ### 质量门禁
