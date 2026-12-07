@@ -66,7 +66,7 @@
 | 结果图标（F16） | ✅ | 搜索结果每行显示 32×32 Shell 图标（截图确认 Chrome 图标正常） |
 | L2 索引（F17） | ✅ | 库 `%LOCALAPPDATA%\SpotSearching\data\spotsearching.db`：schema_version=1、journal_mode=wal、205 条；FTS5 前缀查询 `"chrome"*` 命中 |
 | Fluent 外观（F22） | ✅ | 截图确认：Launcher 亚克力 + 圆角 + 入场动效；设置窗口 Mica + 自定义标题栏 + 卡片；下拉框切「深色」后两窗口即时换肤且 `settings.json` 写入 `"theme": "dark"`（已复位为 system） |
-| Spotlight 化（F13/F22） | ✅ | Thin 亚克力（TintOpacity 0.45 / Luminosity 0.72）+ 玻璃描边 + 发丝分隔线 + 右侧来源标签；Esc 收起后再次唤起仍正常（截图对比） |
+| Spotlight 化（F13/F22） | ✅ | Thin 亚克力 + 无描边圆角窗口（清理 Win32 边框与 DWM 描边，截图确认白边消失）；160 ms 入场 / 90 ms 收起；搜索 `chrome`、重复唤起保留查询、Esc 收起后清空并再次唤起均已验证 |
 
 ## 5. 下次开工建议顺序
 

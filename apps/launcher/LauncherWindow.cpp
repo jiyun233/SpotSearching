@@ -10,6 +10,7 @@
 #include <winrt/Microsoft.UI.Composition.h>
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include "app_services.h"
 #include "spot/common/log.h"
@@ -33,9 +34,15 @@ constexpr int kItemCornerRadius = 10;
 /* 无边框窗口只能靠窗口区域做圆角，半径与 XAML 里的视觉圆角保持一致。 */
 constexpr int kWindowCornerRadius = 14;
 
-/* Spotlight 的入场很短：太快看不清，太慢会让键盘输入等界面。 */
-constexpr int kEnterMillis = 190;
-constexpr int kExitMillis = 120;
+/* 小幅位移与缩放，避免文字明显伸缩；退场比入场更快。 */
+constexpr int kEnterMillis = 160;
+constexpr int kExitMillis = 90;
+constexpr double kEnterScale = 0.985;
+constexpr double kEnterOffset = 6.0;
+
+bool AnimationsEnabled() {
+    return winrt::Windows::UI::ViewManagement::UISettings{}.AnimationsEnabled();
+}
 
 Duration Milliseconds(int value) {
     return DurationHelper::FromTimeSpan(winrt::Windows::Foundation::TimeSpan{std::chrono::milliseconds{value}});
@@ -108,16 +115,15 @@ void LauncherWindow::ApplyChrome() {
         presenter.IsMinimizable(false);
     }
 
-    /* 无边框窗口拿不到 DWM 圆角，改用窗口区域裁剪，保证亚克力面板也是圆角。 */
-    ApplyRoundedWindowRegion(handle, kWindowCornerRadius);
-    /* 再去掉 Win11 自动加的 1px 窗口边框：它在亚克力上看起来像一圈白边。 */
-    RemoveWindowBorder(handle);
-
     /* 优先用 Thin 亚克力（更透）；失败再退回 XAML 内置的 Base 亚克力。 */
     has_backdrop_ = TryApplyThinAcrylic();
     if (!has_backdrop_) {
         has_backdrop_ = TryApplyBackdrop(window_, /*acrylic=*/true);
     }
+
+    /* 在 Presenter 与材质初始化后清理原生边框，再按最终窗口尺寸裁剪圆角。 */
+    RemoveWindowBorder(handle);
+    ApplyRoundedWindowRegion(handle, kWindowCornerRadius);
 
     /* 水平居中、约在屏幕上方 1/4 处，接近 Spotlight 的位置。 */
     const auto area = winrt::Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(
@@ -208,51 +214,43 @@ void LauncherWindow::BindEvents() {
 void LauncherWindow::BuildMotion() {
     /* 结果增删用 WinUI 主题过渡：新条目淡入、旧条目淡出，不需要手写计时器。 */
     TransitionCollection transitions;
-    transitions.Append(AddDeleteThemeTransition{});
+    if (AnimationsEnabled()) {
+        transitions.Append(AddDeleteThemeTransition{});
+    }
     results_list_.ItemContainerTransitions(transitions);
 
-    /*
-     * 面板从"略小 + 略低 + 全透明"长到正常大小，是 Spotlight / macOS 面板的典型出场；
-     * 缩放锚点放在搜索框附近（0.5, 0.3），视觉上像从光标处展开。
-     */
-    auto scale = ScaleTransform{};
-    auto translate = TranslateTransform{};
-    TransformGroup group;
-    group.Children().Append(scale);
-    group.Children().Append(translate);
-    root_.RenderTransform(group);
-    root_.RenderTransformOrigin({0.5, 0.3});
+    /* 锚点靠近搜索行；只设置终值，让被打断的动画能从当前画面接续。 */
+    panel_transform_ = CompositeTransform{};
+    root_.RenderTransform(panel_transform_);
+    root_.RenderTransformOrigin({0.5f, 0.1f});
 
     auto const ease = EaseOut();
 
     DoubleAnimation fade_in;
-    fade_in.From(0.0);
     fade_in.To(1.0);
-    fade_in.Duration(Milliseconds(kEnterMillis));
+    fade_in.Duration(Milliseconds(110));
+    fade_in.EasingFunction(ease);
 
     DoubleAnimation scale_x;
-    scale_x.From(0.965);
     scale_x.To(1.0);
     scale_x.Duration(Milliseconds(kEnterMillis));
     scale_x.EasingFunction(ease);
-    Storyboard::SetTarget(scale_x, scale);
+    Storyboard::SetTarget(scale_x, panel_transform_);
     Storyboard::SetTargetProperty(scale_x, L"ScaleX");
 
     DoubleAnimation scale_y;
-    scale_y.From(0.965);
     scale_y.To(1.0);
     scale_y.Duration(Milliseconds(kEnterMillis));
     scale_y.EasingFunction(ease);
-    Storyboard::SetTarget(scale_y, scale);
+    Storyboard::SetTarget(scale_y, panel_transform_);
     Storyboard::SetTargetProperty(scale_y, L"ScaleY");
 
     DoubleAnimation rise;
-    rise.From(10.0);
     rise.To(0.0);
     rise.Duration(Milliseconds(kEnterMillis));
     rise.EasingFunction(ease);
-    Storyboard::SetTarget(rise, translate);
-    Storyboard::SetTargetProperty(rise, L"Y");
+    Storyboard::SetTarget(rise, panel_transform_);
+    Storyboard::SetTargetProperty(rise, L"TranslateY");
 
     Storyboard::SetTarget(fade_in, root_);
     Storyboard::SetTargetProperty(fade_in, L"Opacity");
@@ -265,7 +263,6 @@ void LauncherWindow::BuildMotion() {
 
     /* 收起：只做快速淡出 + 轻微缩回，隐藏动作由 Completed 触发。 */
     DoubleAnimation fade_out;
-    fade_out.From(1.0);
     fade_out.To(0.0);
     fade_out.Duration(Milliseconds(kExitMillis));
     fade_out.EasingFunction(ease);
@@ -273,19 +270,17 @@ void LauncherWindow::BuildMotion() {
     Storyboard::SetTargetProperty(fade_out, L"Opacity");
 
     DoubleAnimation shrink;
-    shrink.From(1.0);
-    shrink.To(0.98);
+    shrink.To(0.995);
     shrink.Duration(Milliseconds(kExitMillis));
     shrink.EasingFunction(ease);
-    Storyboard::SetTarget(shrink, scale);
+    Storyboard::SetTarget(shrink, panel_transform_);
     Storyboard::SetTargetProperty(shrink, L"ScaleX");
 
     DoubleAnimation shrink_y;
-    shrink_y.From(1.0);
-    shrink_y.To(0.98);
+    shrink_y.To(0.995);
     shrink_y.Duration(Milliseconds(kExitMillis));
     shrink_y.EasingFunction(ease);
-    Storyboard::SetTarget(shrink_y, scale);
+    Storyboard::SetTarget(shrink_y, panel_transform_);
     Storyboard::SetTargetProperty(shrink_y, L"ScaleY");
 
     hide_storyboard_ = Storyboard{};
@@ -301,32 +296,57 @@ void LauncherWindow::BuildMotion() {
     });
 }
 
+void LauncherWindow::StopPanelAnimation() {
+    /* Stop 会恢复基础值，先保存呈现值，避免反向切换时闪回完整大小/不透明。 */
+    const double opacity = root_.Opacity();
+    const double scale_x = panel_transform_.ScaleX();
+    const double scale_y = panel_transform_.ScaleY();
+    const double offset = panel_transform_.TranslateY();
+    entrance_storyboard_.Stop();
+    hide_storyboard_.Stop();
+    root_.Opacity(opacity);
+    panel_transform_.ScaleX(scale_x);
+    panel_transform_.ScaleY(scale_y);
+    panel_transform_.TranslateY(offset);
+}
+
 void LauncherWindow::PlayEntranceAnimation() {
-    if (!entrance_storyboard_) {
+    if (!AnimationsEnabled()) {
+        root_.Opacity(1.0);
+        panel_transform_.ScaleX(1.0);
+        panel_transform_.ScaleY(1.0);
+        panel_transform_.TranslateY(0.0);
         return;
     }
-    if (hide_storyboard_) {
-        hide_storyboard_.Stop();
-    }
-    entrance_storyboard_.Stop();
     entrance_storyboard_.Begin();
 }
 
 void LauncherWindow::PlayHideAnimation() {
-    if (!hide_storyboard_) {
+    StopPanelAnimation();
+    if (!AnimationsEnabled()) {
         ActuallyHide();
         return;
     }
-    hide_storyboard_.Stop();
     hide_storyboard_.Begin();
 }
 
 void LauncherWindow::ActuallyHide() {
-    if (!window_) {
+    if (!window_ || !hiding_ || visible_) {
         return;
     }
     window_.AppWindow().Hide();
+    hiding_ = false;
     SetVisible(false);
+
+    /* 退场完成后再清空，避免先闪成空面板；隐藏期间的异步批次也不会重新填入列表。 */
+    query_box_.Text(L"");
+    if (view_model_) {
+        view_model_->Reset();
+    }
+    results_list_.Items().Clear();
+    empty_state_.Visibility(Visibility::Collapsed);
+    results_separator_.Visibility(Visibility::Collapsed);
+    footer_hint_.Visibility(Visibility::Collapsed);
 }
 
 void LauncherWindow::SetVisible(bool visible) {
@@ -338,35 +358,45 @@ void LauncherWindow::SetVisible(bool visible) {
 }
 
 void LauncherWindow::Show() {
+    if (!visible_) {
+        StopPanelAnimation();
+        if (!hiding_) {
+            root_.Opacity(0.0);
+            panel_transform_.ScaleX(kEnterScale);
+            panel_transform_.ScaleY(kEnterScale);
+            panel_transform_.TranslateY(kEnterOffset);
+        }
+        hiding_ = false;
+        SetVisible(true);
+        root_.IsHitTestVisible(true);
+        /* 首帧在 Show 前准备好，重复唤起已显示窗口时不重播。 */
+        PlayEntranceAnimation();
+    }
     window_.AppWindow().Show();
     window_.Activate();
     /* 快捷键触发是异步的，Activate 往往抢不到前台，需要显式强制一次。 */
     ForceForeground(WindowHandleOf(window_));
-    SetVisible(true);
     query_box_.Focus(FocusState::Programmatic);
     query_box_.SelectAll();
-    PlayEntranceAnimation();
 }
 
 void LauncherWindow::Hide() {
     if (!visible_) {
         return;
     }
-    SetVisible(false);
-
-    query_box_.Text(L"");
-    if (view_model_) {
-        view_model_->Reset();
-    }
-    results_list_.Items().Clear();
-    empty_state_.Visibility(Visibility::Collapsed);
-    results_separator_.Visibility(Visibility::Collapsed);
-    footer_hint_.Visibility(Visibility::Collapsed);
+    visible_ = false;
+    hiding_ = true;
+    root_.IsHitTestVisible(false);
+    /* 保持退场期间的亚克力着色与内容，真正隐藏后再失活与复位。 */
     PlayHideAnimation();
 }
 
 void LauncherWindow::AnimateFocusGlow(bool focused) {
     if (!query_glow_) {
+        return;
+    }
+    if (!AnimationsEnabled()) {
+        query_glow_.Opacity(focused ? 0.45 : 0.0);
         return;
     }
 
@@ -385,6 +415,10 @@ void LauncherWindow::AnimateFocusGlow(bool focused) {
 
 void LauncherWindow::AnimateEmptyState() {
     if (!empty_state_) {
+        return;
+    }
+    if (!AnimationsEnabled()) {
+        empty_state_.Opacity(1.0);
         return;
     }
     empty_state_.Opacity(0.0);
@@ -410,6 +444,9 @@ void LauncherWindow::OnQueryLostFocus(IInspectable const&, RoutedEventArgs const
 }
 
 void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& items) {
+    if (!visible_) {
+        return;
+    }
     auto list = results_list_;
     list.Items().Clear();
 
@@ -489,14 +526,15 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
     /* 空状态只在用户输入过内容时提示，空面板保持干净（Spotlight 的样子）。 */
     const bool has_query = query_box_.Text().size() > 0;
     const bool show_empty = !has_results && has_query;
+    const bool was_empty_visible = empty_state_.Visibility() == Visibility::Visible;
     empty_state_.Visibility(show_empty ? Visibility::Visible : Visibility::Collapsed);
-    if (show_empty) {
+    if (show_empty && !was_empty_visible) {
         AnimateEmptyState();
     }
 }
 
 void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArgs const&) {
-    if (!view_model_) {
+    if (!view_model_ || !visible_) {
         return;
     }
     auto const text = query_box_.Text();

@@ -25,9 +25,9 @@ FooterHint                      "↵ 打开 · Esc 关闭"，有结果时显示
 - 材质：**`DesktopAcrylicController`（`DesktopAcrylicKind::Thin`）**，TintOpacity / LuminosityOpacity /
   TintColor 按主题调（深色 0.45/0.72，浅色 0.55/0.85），比内置 `DesktopAcrylicBackdrop` 更透；
   控制器不可用时退回 XAML 内置亚克力，再不行退不透明底色；
-- 圆角：无边框窗口拿不到 DWM 圆角，改用 `SetWindowRgn(CreateRoundRectRgn)` 按 14 DIP 裁剪整窗；
-  再用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` 去掉 Win11 自动加的 1px 窗口边框
-  （那条线压在亚克力上会呈现为"白边"）；面板本身不画任何描边；
+- 边框与圆角：在 Presenter 与材质初始化后，清理 Win32 标题栏、粗边框和扩展边缘样式，
+  并用 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE` 关闭 Win11 的 DWM 描边；
+  然后用 `SetWindowRgn(CreateRoundRectRgn)` 按 14 DIP 裁剪整窗，面板本身不画描边；
 - 主题：`RequestedTheme` 跟随配置；亚克力控制器的 `SystemBackdropConfiguration.Theme` 同步更新；
 - 行布局对齐 Spotlight：左 32×32 图标、中间标题 + 副标题、右侧来源标签（"快速"/"索引"）；
 - 输入/失焦时 `acrylic_config_.IsInputActive()` 跟着变，窗口不活跃时着色更淡；
@@ -37,13 +37,16 @@ FooterHint                      "↵ 打开 · Esc 关闭"，有结果时显示
 
 | 场景 | 实现 |
 | --- | --- |
-| 面板出现 | `TransformGroup(ScaleTransform + TranslateTransform)`：缩放 0.965→1、上移 10→0、透明度 0→1，190 ms `CubicEase(EaseOut)`，锚点 (0.5, 0.3) |
-| 面板收起 | 透明度 1→0、缩放 1→0.98，120 ms；`Storyboard.Completed` 里才真正 `AppWindow.Hide()` |
+| 面板出现 | `CompositeTransform`：缩放 0.985→1、上移 6→0，160 ms `CubicEase(EaseOut)`；透明度在 110 ms 内恢复，锚点 (0.5, 0.1)，显示前准备首帧 |
+| 面板收起 | 从当前透明度淡出、缩放至 0.995，90 ms；`Storyboard.Completed` 里才真正 `AppWindow.Hide()`，随后清空查询和结果 |
 | 结果增删 | `AddDeleteThemeTransition`（ListView `ItemContainerTransitions`） |
 | 搜索框聚焦 | `QueryGlow` 填充高光 0→0.45（160 ms），失焦 0.45→0（240 ms），不画描边 |
 | 空态出现 | 空态面板 0→1 淡入（160 ms） |
 
-`visible_` 标记保证隐藏动画期间再次唤起不会卡在"半透明空窗"，重复 `Hide()` 也不会重复播放。
+`visible_` / `hiding_` 区分显示、退场和已隐藏。打断动画前保存当前透明度、缩放与位移，
+反向切换从当前画面接续；重复唤起已显示的窗口只聚焦，不重播动画。退场期间保持内容与
+亚克力着色，暂停命中测试并忽略异步结果渲染，隐藏后再清空。关闭系统动画时立即显示/隐藏。
+窗口禁用 DWM 自动过渡，避免与自定义动效叠加。
 
 窗口**从不销毁**：隐藏用 `AppWindow.Hide()`，唤起作用 `AppWindow.Show() + Activate() + 聚焦/全选`。
 这样应用可以在没有可见窗口时继续驻留托盘。

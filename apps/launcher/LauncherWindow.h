@@ -7,6 +7,7 @@
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
+#include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Windows.Foundation.h>
 
@@ -47,6 +48,7 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     void ApplyLocalizedText();
     void BindEvents();
     void BuildMotion();
+    void StopPanelAnimation();
     void PlayEntranceAnimation();
     void PlayHideAnimation();
     void ActuallyHide();
@@ -81,12 +83,14 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
 
     winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard entrance_storyboard_{nullptr};
     winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard hide_storyboard_{nullptr};
+    winrt::Microsoft::UI::Xaml::Media::CompositeTransform panel_transform_{nullptr};
 
     /* Thin 亚克力控制器：比 XAML 内置材质更透，更接近 Spotlight 的玻璃感。 */
     winrt::Microsoft::UI::Composition::SystemBackdrops::DesktopAcrylicController acrylic_{nullptr};
     winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropConfiguration acrylic_config_{nullptr};
     bool has_backdrop_ = false;
     bool visible_ = false;
+    bool hiding_ = false;
 
     std::shared_ptr<spot::ui::LauncherViewModel> view_model_;
     IconProvider icons_;

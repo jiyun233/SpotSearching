@@ -79,11 +79,33 @@ void ApplyRoundedCorners(HWND window) {
 }
 
 void RemoveWindowBorder(HWND window) {
-    if (window == nullptr || !IsWindows11OrGreater()) {
+    if (window == nullptr) {
         return;
     }
-    const DWORD color = kDwmColorNone;
-    (void)DwmSetWindowAttribute(window, kDwmwaBorderColor, &color, sizeof(color));
+
+    /* Presenter 的不可调整大小模式仍可能留下 Win32 边框，DWM 的颜色设置管不到它。 */
+    const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    const LONG_PTR borderless_style = style & ~static_cast<LONG_PTR>(WS_CAPTION | WS_THICKFRAME);
+    const LONG_PTR extended_style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    const LONG_PTR borderless_extended_style =
+        extended_style &
+        ~static_cast<LONG_PTR>(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE);
+    if (style != borderless_style || extended_style != borderless_extended_style) {
+        SetWindowLongPtrW(window, GWL_STYLE, borderless_style);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, borderless_extended_style);
+        SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
+    if (IsWindows11OrGreater()) {
+        const DWORD color = kDwmColorNone;
+        (void)DwmSetWindowAttribute(window, kDwmwaBorderColor, &color, sizeof(color));
+    }
+
+    /* 只使用自定义入退场动效，避免系统窗口过渡与内容动画叠加。 */
+    const BOOL disable_transitions = TRUE;
+    (void)DwmSetWindowAttribute(window, DWMWA_TRANSITIONS_FORCEDISABLED, &disable_transitions,
+                                sizeof(disable_transitions));
 }
 
 int ScaleForDpi(HWND window, int dip) {

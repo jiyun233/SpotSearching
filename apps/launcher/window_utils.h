@@ -31,8 +31,8 @@ int ScaleForDpi(HWND window, int dip);
 void ApplyRoundedWindowRegion(HWND window, int radius_dip);
 
 /*
- * 去掉 Win11 给顶层窗口自动加的 1px 边框（DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE）。
- * 亚克力面板上这条线会呈现为"白边"，Spotlight 风格的浮层不需要它。
+ * 清理浮动搜索窗口的 Win32 边框样式与 Win11 DWM 描边，并禁用系统窗口过渡。
+ * 由调用方提供圆角裁剪与入退场动画。
  */
 void RemoveWindowBorder(HWND window);
 
