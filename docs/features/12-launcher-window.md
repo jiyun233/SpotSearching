@@ -9,11 +9,13 @@ Spotlight 风格：**无标题栏的浮动面板，只有一个搜索框 + 结�
 `apps/launcher/xaml/LauncherWindow.xaml`（运行时载入）：
 
 ```
-Border                          圆角搜索表面（ControlFillColorDefaultBrush + 1px 描边）
-  FontIcon(E721)                搜索图标
-  QueryBox                      TextBox，TextChanged → OnQueryTextChanged
+PanelRim                        贴窗口轮廓的 1px 内描边（玻璃边缘）
+搜索行                          Border(58 高, 15 圆角, ControlFillColorSecondaryBrush)
+  QueryFocus                    聚焦时淡入的强调色描边（Opacity 0↔0.55）
+  FontIcon(E721) + QueryBox     TextChanged → OnQueryTextChanged
+ResultsSeparator                搜索框与结果之间的发丝分隔线（有结果才出现）
 ResultsList                     ListView，ItemContainerTransitions = AddDeleteThemeTransition
-EmptyState / EmptyStateText     空态（图标 + 文案，仅在输入过内容时出现）
+EmptyState / EmptyStateText     空态（图标 + 文案，出现时淡入）
 FooterHint                      "↵ 打开 · Esc 关闭"，有结果时显示
 ```
 
@@ -21,13 +23,26 @@ FooterHint                      "↵ 打开 · Esc 关闭"，有结果时显示
 
 - 尺寸按 DIP 描述，`ScaleForDpi` 换算成物理像素后 `AppWindow.Resize(680×420)`；
   `OverlappedPresenter.SetBorderAndTitleBar(false, false)` 去掉标题栏与边框；
-- 材质：`Window.SystemBackdrop = DesktopAcrylicBackdrop`（桌面亚克力），根元素保持 `Transparent`；
+- 材质：**`DesktopAcrylicController`（`DesktopAcrylicKind::Thin`）**，TintOpacity / LuminosityOpacity /
+  TintColor 按主题调（深色 0.45/0.72，浅色 0.55/0.85），比内置 `DesktopAcrylicBackdrop` 更透；
+  控制器不可用时退回 XAML 内置亚克力，再不行退不透明底色；
 - 圆角：无边框窗口拿不到 DWM 圆角，改用 `SetWindowRgn(CreateRoundRectRgn)` 按 14 DIP 裁剪整窗；
-- 主题：`RequestedTheme` 跟随配置（跟随系统/浅色/深色），所有颜色用 WinUI 主题资源，
-  切换时无需重建界面；系统不支持材质时回退为不透明底色；
-- 动效：面板出现时整体淡入（0→1）+ 上浮（12→0），220 ms `CubicEase(EaseOut)`；
-  结果增删由 `AddDeleteThemeTransition` 负责，条目是 10 DIP 圆角胶囊（悬停/选中都是圆角高亮）；
+- 主题：`RequestedTheme` 跟随配置；亚克力控制器的 `SystemBackdropConfiguration.Theme` 同步更新；
+- 行布局对齐 Spotlight：左 32×32 图标、中间标题 + 副标题、右侧来源标签（"快速"/"索引"）；
+- 输入/失焦时 `acrylic_config_.IsInputActive()` 跟着变，窗口不活跃时着色更淡；
 - 按主显示器工作区水平居中、位于上方约 1/4 处。
+
+## 动效
+
+| 场景 | 实现 |
+| --- | --- |
+| 面板出现 | `TransformGroup(ScaleTransform + TranslateTransform)`：缩放 0.965→1、上移 10→0、透明度 0→1，190 ms `CubicEase(EaseOut)`，锚点 (0.5, 0.3) |
+| 面板收起 | 透明度 1→0、缩放 1→0.98，120 ms；`Storyboard.Completed` 里才真正 `AppWindow.Hide()` |
+| 结果增删 | `AddDeleteThemeTransition`（ListView `ItemContainerTransitions`） |
+| 搜索框聚焦 | `QueryFocus` 描边 0→0.55（160 ms），失焦 0.55→0（240 ms） |
+| 空态出现 | 空态面板 0→1 淡入（160 ms） |
+
+`visible_` 标记保证隐藏动画期间再次唤起不会卡在"半透明空窗"，重复 `Hide()` 也不会重复播放。
 
 窗口**从不销毁**：隐藏用 `AppWindow.Hide()`，唤起作用 `AppWindow.Show() + Activate() + 聚焦/全选`。
 这样应用可以在没有可见窗口时继续驻留托盘。

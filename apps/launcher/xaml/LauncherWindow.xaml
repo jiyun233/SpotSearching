@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Launcher（Spotlight 风格）：无标题栏的浮动搜索面板。
-  材质由 Window.SystemBackdrop 提供（桌面亚克力），所以根元素必须保持 Transparent；
+  材质由代码挂 DesktopAcrylicController（Thin），根元素必须保持 Transparent；
   颜色一律走 WinUI 主题资源，代码里切 RequestedTheme 就能整窗换肤。
   事件与 x:Name 在 LauncherWindow.cpp 绑定。
 -->
@@ -9,8 +9,6 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     x:Name="Root"
-    Padding="16,16,16,12"
-    RowSpacing="12"
     Background="Transparent">
 
     <Grid.Resources>
@@ -25,76 +23,104 @@
         <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="Transparent" />
     </Grid.Resources>
 
-    <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" />
-        <RowDefinition Height="Auto" />
-    </Grid.RowDefinitions>
-
-    <!-- 搜索表面：56 高、14 圆角，填充与描边全部来自主题资源 -->
+    <!-- 玻璃边缘：贴着窗口轮廓的 1px 内描边，让亚克力面板有"实体玻璃"的边界 -->
     <Border
-        Height="56"
-        Background="{ThemeResource ControlFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+        x:Name="PanelRim"
+        BorderBrush="#16FFFFFF"
         BorderThickness="1"
-        CornerRadius="14">
+        CornerRadius="14"
+        IsHitTestVisible="False" />
 
-        <Grid Padding="16,0,12,0" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+    <Grid Padding="16,16,16,12" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-            <FontIcon
-                x:Name="SearchGlyph"
-                VerticalAlignment="Center"
-                FontSize="18"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Glyph="&#xE721;" />
+        <!-- 搜索表面：58 高、15 圆角；聚焦时叠一层强调色描边（代码里做淡入淡出） -->
+        <Grid>
+            <Border
+                Height="58"
+                Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                CornerRadius="15" />
+            <Border
+                x:Name="QueryFocus"
+                Height="58"
+                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                BorderThickness="1.5"
+                CornerRadius="15"
+                IsHitTestVisible="False"
+                Opacity="0" />
 
-            <TextBox
-                x:Name="QueryBox"
-                Grid.Column="1"
-                Padding="0"
-                VerticalAlignment="Center"
-                Background="Transparent"
-                BorderThickness="0"
-                FontSize="20"
-                UseSystemFocusVisuals="False" />
+            <Grid Padding="18,0,14,0" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <FontIcon
+                    x:Name="SearchGlyph"
+                    VerticalAlignment="Center"
+                    FontSize="19"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Glyph="&#xE721;" />
+
+                <TextBox
+                    x:Name="QueryBox"
+                    Grid.Column="1"
+                    Padding="0"
+                    VerticalAlignment="Center"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    FontSize="21"
+                    UseSystemFocusVisuals="False" />
+            </Grid>
         </Grid>
-    </Border>
 
-    <Grid Grid.Row="1">
-        <ListView
-            x:Name="ResultsList"
-            Padding="0"
-            Background="Transparent"
-            IsItemClickEnabled="True"
-            SelectionMode="Single" />
+        <!-- 搜索框与结果之间的发丝分隔线（Spotlight 同款），有结果时才出现 -->
+        <Border
+            x:Name="ResultsSeparator"
+            Grid.Row="1"
+            Height="1"
+            Margin="4,0,4,0"
+            Background="{ThemeResource ControlStrokeColorDefaultBrush}"
+            Visibility="Collapsed" />
 
-        <StackPanel
-            x:Name="EmptyState"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Spacing="8"
-            Visibility="Collapsed">
-            <FontIcon
+        <Grid Grid.Row="2">
+            <ListView
+                x:Name="ResultsList"
+                Padding="0,2,0,6"
+                Background="Transparent"
+                IsItemClickEnabled="True"
+                SelectionMode="Single" />
+
+            <StackPanel
+                x:Name="EmptyState"
                 HorizontalAlignment="Center"
-                FontSize="22"
-                Glyph="&#xE946;"
-                Opacity="0.35" />
-            <TextBlock
-                x:Name="EmptyStateText"
-                FontSize="13"
-                Opacity="0.55" />
-        </StackPanel>
-    </Grid>
+                VerticalAlignment="Center"
+                Opacity="0"
+                Spacing="8"
+                Visibility="Collapsed">
+                <FontIcon
+                    HorizontalAlignment="Center"
+                    FontSize="22"
+                    Glyph="&#xE946;"
+                    Opacity="0.35" />
+                <TextBlock
+                    x:Name="EmptyStateText"
+                    FontSize="13"
+                    Opacity="0.55" />
+            </StackPanel>
+        </Grid>
 
-    <TextBlock
-        x:Name="FooterHint"
-        Grid.Row="2"
-        Margin="0,0,4,0"
-        HorizontalAlignment="Right"
-        FontSize="11"
-        Opacity="0.4" />
+        <TextBlock
+            x:Name="FooterHint"
+            Grid.Row="3"
+            Margin="0,0,4,0"
+            HorizontalAlignment="Right"
+            FontSize="11"
+            Opacity="0.4" />
+    </Grid>
 </Grid>

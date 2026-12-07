@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 
+#include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
@@ -42,17 +43,27 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
 
   private:
     void ApplyChrome();
+    bool TryApplyThinAcrylic();
     void ApplyLocalizedText();
     void BindEvents();
     void BuildMotion();
     void PlayEntranceAnimation();
+    void PlayHideAnimation();
+    void ActuallyHide();
+    void SetVisible(bool visible);
     void RenderItems(std::vector<spot::ui::LauncherItem> const& items);
+    void AnimateFocusRing(bool focused);
+    void AnimateEmptyState();
     void InvokeSelection(int index);
 
     void OnQueryTextChanged(winrt::Windows::Foundation::IInspectable const& sender,
                             winrt::Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
     void OnQueryKeyDown(winrt::Windows::Foundation::IInspectable const& sender,
                         winrt::Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const& args);
+    void OnQueryGotFocus(winrt::Windows::Foundation::IInspectable const& sender,
+                         winrt::Microsoft::UI::Xaml::RoutedEventArgs const& args);
+    void OnQueryLostFocus(winrt::Windows::Foundation::IInspectable const& sender,
+                          winrt::Microsoft::UI::Xaml::RoutedEventArgs const& args);
     void OnResultClicked(winrt::Windows::Foundation::IInspectable const& sender,
                          winrt::Microsoft::UI::Xaml::Controls::ItemClickEventArgs const& args);
     void OnActivated(winrt::Windows::Foundation::IInspectable const& sender,
@@ -60,6 +71,8 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
 
     winrt::Microsoft::UI::Xaml::Window window_{nullptr};
     winrt::Microsoft::UI::Xaml::FrameworkElement root_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Border focus_ring_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Border results_separator_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox query_box_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ListView results_list_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::StackPanel empty_state_{nullptr};
@@ -67,7 +80,13 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     winrt::Microsoft::UI::Xaml::Controls::TextBlock footer_hint_{nullptr};
 
     winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard entrance_storyboard_{nullptr};
+    winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard hide_storyboard_{nullptr};
+
+    /* Thin 亚克力控制器：比 XAML 内置材质更透，更接近 Spotlight 的玻璃感。 */
+    winrt::Microsoft::UI::Composition::SystemBackdrops::DesktopAcrylicController acrylic_{nullptr};
+    winrt::Microsoft::UI::Composition::SystemBackdrops::SystemBackdropConfiguration acrylic_config_{nullptr};
     bool has_backdrop_ = false;
+    bool visible_ = false;
 
     std::shared_ptr<spot::ui::LauncherViewModel> view_model_;
     IconProvider icons_;
