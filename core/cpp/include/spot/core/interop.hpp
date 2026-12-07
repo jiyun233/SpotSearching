@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <shared_mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -11,6 +12,7 @@
 #include "spot/cache/query_cache.h"
 #include "spot/config/config.h"
 #include "spot/index/index.h"
+#include "spot/index/file_index.h"
 #include "spot/search/engine.h"
 #include "spot/scheduler/thread_pool.h"
 
@@ -139,6 +141,59 @@ class CancelSource {
 
   private:
     spot_cancel_source* handle_ = nullptr;
+};
+
+/* Build on one background thread, then share as const FileIndex. */
+class FileIndex {
+  public:
+    FileIndex() noexcept : handle_(spot_file_index_create()) {}
+    ~FileIndex() {
+        spot_file_index_destroy(handle_);
+    }
+    FileIndex(const FileIndex&) = delete;
+    FileIndex& operator=(const FileIndex&) = delete;
+
+    bool valid() const noexcept {
+        return handle_ != nullptr;
+    }
+    spot_status add(const spot_file_entry& entry) noexcept {
+        return spot_file_index_add(handle_, &entry);
+    }
+    spot_status build(const CancelSource* cancel = nullptr) noexcept {
+        return spot_file_index_build(handle_, cancel ? cancel->raw() : nullptr);
+    }
+    std::size_t size() const noexcept {
+        return spot_file_index_count(handle_);
+    }
+    std::size_t memory_bytes() const noexcept {
+        return spot_file_index_memory_bytes(handle_);
+    }
+    spot_status entry(std::uint32_t ordinal, spot_file_entry& out) const noexcept {
+        return spot_file_index_get(handle_, ordinal, &out);
+    }
+    spot_status search(std::string_view query, std::span<spot_file_match> matches, std::size_t& count,
+                       const CancelSource* cancel = nullptr) const noexcept {
+        return spot_file_index_search(handle_, View(query), matches.size(), cancel ? cancel->raw() : nullptr,
+                                      matches.data(), &count);
+    }
+    spot_status path(std::uint32_t ordinal, std::span<char> buffer, std::size_t& required) const noexcept {
+        return spot_file_index_path(handle_, ordinal, buffer.data(), buffer.size(), &required);
+    }
+    spot_status save(const std::string& utf8_path, const CancelSource* cancel = nullptr) const noexcept {
+        return spot_file_index_save(handle_, utf8_path.c_str(), cancel ? cancel->raw() : nullptr);
+    }
+    spot_status load(const std::string& utf8_path, const CancelSource* cancel = nullptr) noexcept {
+        spot_file_index* loaded = nullptr;
+        const spot_status status = spot_file_index_load(utf8_path.c_str(), cancel ? cancel->raw() : nullptr, &loaded);
+        if (status == SPOT_OK) {
+            spot_file_index_destroy(handle_);
+            handle_ = loaded;
+        }
+        return status;
+    }
+
+  private:
+    spot_file_index* handle_ = nullptr;
 };
 
 class Engine {

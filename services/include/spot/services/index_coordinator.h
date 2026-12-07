@@ -7,12 +7,11 @@
 #include "spot/common/status.h"
 
 /*
- * 索引协调器接口。实现推迟到 P5（SQLite + 文件监控），
- * 此处只固定上层（Management Window / Search Coordinator）依赖的形状。
+ * 索引协调器接口。FileIndexService 实现后台文件名索引与目录/NTFS 采集。
  *
  * 实现约束（见 docs/architecture/boundaries.md）：
  *   - SQLite 采用 WAL + 单写线程 + 每线程读连接；
- *   - 索引任务在统一线程池中执行，支持暂停/恢复；
+ *   - 文件索引由独立固定线程执行，支持暂停/恢复；
  *   - 启动阶段不扫描全盘，只在后台增量补齐。
  */
 namespace spot::services {
@@ -22,7 +21,7 @@ class IndexCoordinator {
     virtual ~IndexCoordinator() = default;
 
     virtual spot_status RegisterDirectory(const std::filesystem::path& directory) = 0;
-    virtual spot_status RemoveDirectory(const std::filesystem::path& directory) = 0;
+    virtual spot_status UnregisterDirectory(const std::filesystem::path& directory) = 0;
 
     virtual spot_status Start() = 0;
     virtual void Pause() = 0;

@@ -41,6 +41,23 @@ std::filesystem::path AppPaths::DatabaseFile() const {
     return data_dir / L"spotsearching.db";
 }
 
+std::filesystem::path AppPaths::FileIndexFile() const {
+    return data_dir / L"files.db";
+}
+
+std::vector<std::filesystem::path> AppPaths::DefaultIndexDirectories() {
+    std::vector<std::filesystem::path> directories;
+    for (const auto* id :
+         {&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures, &FOLDERID_Videos}) {
+        PWSTR raw = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(*id, 0, nullptr, &raw))) {
+            directories.emplace_back(raw);
+            CoTaskMemFree(raw);
+        }
+    }
+    return directories;
+}
+
 std::filesystem::path AppPaths::LogFile() const {
     return log_dir / L"spotsearching.log";
 }

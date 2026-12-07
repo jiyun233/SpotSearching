@@ -10,7 +10,8 @@
 - 发现结果只来自开始菜单快捷方式与注册表 App Paths；UWP 应用、增量刷新未做。
 - `spot::interop::Engine` 用 `std::shared_mutex` 串行化写入与查询，索引与搜索可并发。
 - L2（SQLite + FTS5）schema、批量写入、前缀检索、取消均已实现，`SearchCoordinator` 会在 L1 之后补一个
-  `SPOT_SOURCE_INDEX` 终批；L2 目前的内容源仍是已发现的应用（文件扫描属于 F18）。
+  `SPOT_SOURCE_INDEX` 批次；有 L3 时最终标记延后。文件名使用 F18 专用内存索引，详见
+  [原生文件搜索](18-native-file-search.md)。
 
 ## F16 实现（已落地）
 
@@ -45,10 +46,10 @@
 
 ```
 应用发现（F16）┐
-文件扫描（F18）├─► 规范化（路径/大小写/去重 key）─► SQLite（F17）
-Windows Search（F19）┘                                   │
-                                                         ├─► FTS5 查询 → L2 批次
-                                                         └─► 热条目回填 L1 内存索引
+              └─► 规范化路径 ID ─► SQLite/FTS5（F17）─► L2 批次
+文件采集（F18）─► MFT/USN 或目录扫描/通知 ─► 内存快照 ─► L3 文件批次
+                                                   └─► SQLite 快照缓存
+Windows Search（F19，待实现）────────────────────────────► L3 补充批次
 ```
 
 ## F16 应用发现要点
@@ -109,16 +110,17 @@ idx_items_target ON items(target)
 
 - 暂停/恢复随 F18 的扫描任务一起做；当前只支持取消。
 - `unicode61` 不切分中文词，`"文件"*` 可命中以"文件"开头的词，但无法命中词中间的字。
-- 尚未做路径规范化与跨来源去重（F18）。
+- F18 已统一应用与文件的规范化路径 ID；Windows Search 具体来源仍待实现。
 
-## F18 监控选型（待实测）
+## F18 原生文件索引
 
 | 方案 | 优点 | 风险 |
 | --- | --- | --- |
 | `ReadDirectoryChangesW` | 精确、API 简单 | 句柄多、缓冲区溢出需全量重扫 |
 | USN Journal | 覆盖全卷、适合大目录 | 需要卷句柄与管理员权限边界，实现复杂 |
 
-决定前先测量目标目录规模与变更频率，写入 `boundaries.md` 的"推迟决策"表。
+已采用双采集路径，详见 [模块实施与验证](18-native-file-search.md)。目录路径已完成临时目录验证；
+MFT/USN 路径已编译、解析与失效判断有测试，特权卷集成验证和独立权限服务仍待完成。
 
 ## F19 Windows Search
 

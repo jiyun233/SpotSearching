@@ -227,12 +227,14 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 ## 8. 当前状态与已知缺口
 
-已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Windows SDK 10.0.26100 / Ninja，零警告，CTest 88/88）：
+已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Ninja，零警告，CTest 104/104，Debug + Release）：
 
 - L1 匹配（exact / prefix / word-prefix / acronym / substring / fuzzy，UTF-8 码点安全）
 - 评分（匹配、新鲜度、频次、来源、固定项）与稳定排序、去重
 - L1 内存引擎、L0 查询缓存（LRU + 剪枝）
 - L2 SQLite + FTS5 索引（schema v1、WAL、单写连接 + 读连接池、批量事务、前缀检索、可取消）
+- 原生文件名内存快照：Unicode 字符候选过滤、前缀快速通道、ASCII 优化、Top-K、多词 AND、SQLite 快照缓存；
+  独立后台目录采集/变化通知已验证，NTFS MFT/USN 代码已编译，特权卷实测和独立服务待完成
 - 线程池（固定大小、有界队列、取消源）
 - JSON 配置读写（yyjson），配置往返与损坏文件处理有测试
 - `SearchCoordinator`（Query ID 隔离、L0→L1→L2 渐进批次、待执行查询合并、退出等待回调）
@@ -253,7 +255,7 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 | --- | --- |
 | P2 | 全局快捷键（已做，默认 `Ctrl+Alt+Space`）、托盘常驻（已做）、旧实例激活（未做）、窗口激活与焦点策略 |
 | P3 | UWP 应用枚举（`shell:AppsFolder`）、索引增量刷新 |
-| P5 | 自建文件索引与变化监控（SQLite + FTS5 索引层已落地） |
+| P5 | 原生文件搜索已接入；NTFS 特权卷实测、权限服务、增量压实待完成 |
 | P6 | 管理窗口的真实控件（当前仅标题 + 描述 + 占位） |
 | P7 | 历史记录、缓存持久化、配置运行时生效 |
 | P9–P11 | AI Provider、llama.cpp sidecar、Embedding 与语义搜索 |

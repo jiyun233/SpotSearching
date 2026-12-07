@@ -1,6 +1,8 @@
 #include "spot/search/matcher.h"
+#include "matcher_internal.h"
 
 #include "spot/common/utf8.h"
+#include <string.h>
 
 /*
  * 匹配质量分带（必须单调，见 matcher.h）：
@@ -174,9 +176,8 @@ static int match_fuzzy(spot_str query, spot_str candidate, spot_match* out) {
     return 1;
 }
 
-spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match* out) {
-    size_t candidate_cp;
-    size_t query_cp;
+spot_status spot_matcher_match_counted(spot_str query, spot_str candidate, size_t query_cp, size_t candidate_cp,
+                                       spot_match* out) {
     size_t offset;
 
     if (out == NULL) {
@@ -191,9 +192,6 @@ spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match* o
     if (spot_str_is_empty(query) || spot_str_is_empty(candidate)) {
         return SPOT_OK;
     }
-
-    candidate_cp = spot_utf8_codepoint_count(candidate.data, candidate.len);
-    query_cp = spot_utf8_codepoint_count(query.data, query.len);
 
     if (spot_str_eq_ascii_ci(query, candidate)) {
         out->kind = SPOT_MATCH_EXACT;
@@ -253,6 +251,104 @@ spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match* o
     }
 
     return SPOT_OK;
+}
+
+spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match* out) {
+    return spot_matcher_match_counted(query, candidate, spot_utf8_codepoint_count(query.data, query.len),
+                                      spot_utf8_codepoint_count(candidate.data, candidate.len), out);
+}
+
+static int ascii_separator(unsigned char ch) {
+    return !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'));
+}
+
+spot_match spot_matcher_match_ascii_folded(spot_str query, spot_str candidate) {
+    spot_match result = {0};
+    if (query.len == 0 || query.len > candidate.len) {
+        return result;
+    }
+    if (memcmp(query.data, candidate.data, query.len) == 0) {
+        result.kind = query.len == candidate.len ? SPOT_MATCH_EXACT : SPOT_MATCH_PREFIX;
+        uint32_t penalty = (uint32_t)(120u * (candidate.len - query.len) / candidate.len);
+        if (penalty > 80u) {
+            penalty = 80u;
+        }
+        result.quality = query.len == candidate.len ? 1000 : (uint16_t)(880u - penalty);
+        result.length = (uint32_t)query.len;
+        return result;
+    }
+    for (size_t i = 1; i <= candidate.len - query.len; ++i) {
+        if (ascii_separator((unsigned char)candidate.data[i - 1]) &&
+            memcmp(query.data, candidate.data + i, query.len) == 0) {
+            result.kind = SPOT_MATCH_WORD_PREFIX;
+            result.quality = (uint16_t)(750u - 50u * i / candidate.len);
+            result.start = (uint32_t)i;
+            result.length = (uint32_t)query.len;
+            return result;
+        }
+    }
+    if (query.len >= 2) {
+        size_t matched = 0, skipped = 0, first = 0, last = 0;
+        for (size_t i = 0; i < candidate.len; ++i) {
+            if (ascii_separator((unsigned char)candidate.data[i]) ||
+                (i != 0 && !ascii_separator((unsigned char)candidate.data[i - 1]))) {
+                continue;
+            }
+            if (matched == 0) {
+                if (candidate.data[i] != query.data[0]) {
+                    break;
+                }
+                matched = 1;
+                first = i;
+            } else if (matched < query.len) {
+                if (candidate.data[i] == query.data[matched]) {
+                    ++matched;
+                    last = i + 1;
+                } else {
+                    ++skipped;
+                }
+            }
+        }
+        if (matched == query.len && last > first) {
+            result.kind = SPOT_MATCH_ACRONYM;
+            result.quality = (uint16_t)(640u - (skipped > 10 ? 40u : skipped * 4u));
+            result.start = (uint32_t)first;
+            result.length = (uint32_t)(last - first);
+            return result;
+        }
+    }
+    for (size_t i = 1; i <= candidate.len - query.len; ++i) {
+        if (candidate.data[i] == query.data[0] && memcmp(candidate.data + i, query.data, query.len) == 0) {
+            uint32_t penalty = (uint32_t)(50u * i / candidate.len + 20u * (candidate.len - query.len) / candidate.len);
+            if (penalty > 70u) {
+                penalty = 70u;
+            }
+            result.kind = SPOT_MATCH_SUBSTRING;
+            result.quality = (uint16_t)(520u - penalty);
+            result.start = (uint32_t)i;
+            result.length = (uint32_t)query.len;
+            return result;
+        }
+    }
+    size_t offset = 0, first = 0;
+    for (size_t q = 0; q < query.len; ++q) {
+        const char* found = (const char*)memchr(candidate.data + offset, query.data[q], candidate.len - offset);
+        if (found == NULL) {
+            return result;
+        }
+        if (q == 0) {
+            first = (size_t)(found - candidate.data);
+        }
+        offset = (size_t)(found - candidate.data) + 1;
+    }
+    const size_t span = offset - first;
+    if (query.len * 2u >= span) {
+        result.kind = SPOT_MATCH_FUZZY;
+        result.quality = (uint16_t)(200u + 200u * query.len / span);
+        result.start = (uint32_t)first;
+        result.length = (uint32_t)span;
+    }
+    return result;
 }
 
 const char* spot_match_kind_name(spot_match_kind kind) {

@@ -77,5 +77,6 @@ TEST(AppDiscoveryIdTest, StableIdIsDeterministicAndNonZero) {
     const std::uint64_t second = spot::services::StableAppId("C:\\Program Files\\App\\app.exe");
     EXPECT_EQ(first, second);
     EXPECT_NE(first, 0u);
+    EXPECT_EQ(first, spot::services::StableAppId("c:/program files/APP/app.exe"));
     EXPECT_NE(first, spot::services::StableAppId("C:\\Program Files\\App\\other.exe"));
 }

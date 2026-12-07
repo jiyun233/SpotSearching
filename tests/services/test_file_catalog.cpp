@@ -1,0 +1,130 @@
+#include <gtest/gtest.h>
+
+#include <windows.h>
+#include <winioctl.h>
+
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+#include "spot/platform/file_catalog.h"
+#include "spot/platform/utf.h"
+
+namespace {
+using namespace spot::platform;
+
+TEST(FileCatalogPaths, NormalizesCaseSeparatorsAndDirectoryBoundaries) {
+    EXPECT_EQ(StablePathId("C:/Test/子目录/../REPORT.TXT"), StablePathId("c:\\test\\report.txt"));
+    EXPECT_EQ(NormalizeSearchText("ÄBC 报告"), "äbc 报告");
+    const auto roots = NormalizeIndexDirectories({L"C:\\Test\\sub", L"c:/TEST/", L"C:\\Testing"});
+    ASSERT_EQ(roots.size(), 2u);
+    EXPECT_EQ(roots[0], std::filesystem::path(L"c:\\test"));
+    EXPECT_EQ(roots[1], std::filesystem::path(L"c:\\testing"));
+}
+
+std::vector<std::byte> Buffer(std::wstring_view name) {
+    USN_RECORD_V2 record{};
+    record.RecordLength =
+        static_cast<DWORD>((offsetof(USN_RECORD_V2, FileName) + name.size() * 2 + 7) & ~std::size_t{7});
+    record.MajorVersion = 2;
+    record.FileNameOffset = static_cast<WORD>(offsetof(USN_RECORD_V2, FileName));
+    record.FileNameLength = static_cast<WORD>(name.size() * 2);
+    record.FileReferenceNumber = 123;
+    record.ParentFileReferenceNumber = 10;
+    record.Reason = USN_REASON_RENAME_NEW_NAME;
+    std::vector<std::byte> bytes(sizeof(std::uint64_t) + record.RecordLength);
+    std::memcpy(bytes.data() + sizeof(std::uint64_t), &record, offsetof(USN_RECORD_V2, FileName));
+    std::memcpy(bytes.data() + sizeof(std::uint64_t) + record.FileNameOffset, name.data(), name.size() * 2);
+    return bytes;
+}
+
+TEST(FileCatalogUsn, ParsesReferencesNamesAndReasons) {
+    const auto bytes = Buffer(L"报告.txt");
+    std::vector<UsnRecord> records;
+    ASSERT_EQ(ParseUsnRecords(bytes, records), SPOT_OK);
+    ASSERT_EQ(records.size(), 1u);
+    EXPECT_EQ(records[0].file, 123u);
+    EXPECT_EQ(records[0].parent, 10u);
+    EXPECT_EQ(records[0].name, L"报告.txt");
+    EXPECT_EQ(records[0].reason, static_cast<std::uint32_t>(USN_REASON_RENAME_NEW_NAME));
+}
+
+TEST(FileCatalogUsn, DetectsJournalReplacementTruncationAndInvalidFutureOffsets) {
+    EXPECT_TRUE(IsUsnCheckpointValid({7, 100}, 7, 50, 60, 200));
+    EXPECT_TRUE(IsUsnCheckpointValid({7, 200}, 7, 50, 60, 200));
+    EXPECT_FALSE(IsUsnCheckpointValid({7, 100}, 8, 50, 60, 200));
+    EXPECT_FALSE(IsUsnCheckpointValid({7, 49}, 7, 50, 0, 200));
+    EXPECT_FALSE(IsUsnCheckpointValid({7, 59}, 7, 50, 60, 200));
+    EXPECT_FALSE(IsUsnCheckpointValid({7, 201}, 7, 50, 60, 200));
+}
+
+TEST(FileCatalogUsn, RejectsTruncationVersionsAndInvalidFilenameBounds) {
+    auto bytes = Buffer(L"report.txt");
+    std::vector<UsnRecord> records;
+    EXPECT_EQ(ParseUsnRecords(std::span(bytes).first(7), records), SPOT_ERR_PARSE);
+    EXPECT_EQ(ParseUsnRecords(std::span(bytes).first(bytes.size() - 1), records), SPOT_ERR_PARSE);
+    WORD bad = 3;
+    std::memcpy(bytes.data() + 8 + offsetof(USN_RECORD_V2, MajorVersion), &bad, sizeof(bad));
+    EXPECT_EQ(ParseUsnRecords(bytes, records), SPOT_ERR_UNSUPPORTED);
+    bytes = Buffer(L"report.txt");
+    bad = 65534;
+    std::memcpy(bytes.data() + 8 + offsetof(USN_RECORD_V2, FileNameLength), &bad, sizeof(bad));
+    EXPECT_EQ(ParseUsnRecords(bytes, records), SPOT_ERR_PARSE);
+    EXPECT_EQ(ParseUsnRecords(Buffer(L"bad/name"), records), SPOT_ERR_PARSE);
+}
+
+class FileCatalogTest : public testing::Test {
+  protected:
+    void SetUp() override {
+        root = std::filesystem::temp_directory_path() / (L"spot_catalog_" + std::to_wstring(GetCurrentProcessId()));
+        std::error_code error;
+        std::filesystem::remove_all(root, error);
+        std::filesystem::create_directories(root / L"sub");
+    }
+    void TearDown() override {
+        std::error_code error;
+        std::filesystem::remove_all(root, error);
+    }
+    std::filesystem::path root;
+};
+
+TEST_F(FileCatalogTest, EnumeratesOnlyConfiguredTreeAndNotifiesRenameDelete) {
+    {
+        std::ofstream file(root / L"sub" / L"报告.txt");
+        file << "sample";
+    }
+    spot::interop::CancelSource cancel;
+    FileCatalog catalog({root, root / L"sub"}, false);
+    std::vector<FileCatalogEntry> entries;
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    ASSERT_EQ(entries.size(), 3u);
+    auto index = std::make_unique<spot::interop::FileIndex>();
+    for (const auto& entry : entries) {
+        ASSERT_EQ(index->add({entry.id, entry.parent, entry.kind, spot::interop::View(entry.name),
+                              spot::interop::View(entry.search_name)}),
+                  SPOT_OK);
+    }
+    ASSERT_EQ(index->build(), SPOT_OK);
+    std::filesystem::rename(root / L"sub" / L"报告.txt", root / L"sub" / L"renamed.txt");
+    bool changed = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!changed && std::chrono::steady_clock::now() < deadline) {
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        if (!changed) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    ASSERT_TRUE(changed);
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    EXPECT_TRUE(
+        std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return entry.name == "renamed.txt"; }));
+    std::filesystem::remove(root / L"sub" / L"renamed.txt");
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    EXPECT_EQ(entries.size(), 2u);
+    cancel.cancel();
+    EXPECT_EQ(catalog.Collect(cancel, entries), SPOT_ERR_CANCELLED);
+    EXPECT_TRUE(entries.empty());
+}
+} // namespace

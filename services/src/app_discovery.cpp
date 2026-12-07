@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "spot/platform/utf.h"
+#include "spot/platform/file_catalog.h"
 
 namespace spot::services {
 namespace {
@@ -140,12 +141,7 @@ void ScanAppPaths(HKEY hive, std::vector<DiscoveredApp>& out) {
 } // namespace
 
 std::uint64_t StableAppId(std::string_view utf8_target) {
-    std::uint64_t hash = 1469598103934665603ull;
-    for (const char ch : utf8_target) {
-        hash ^= static_cast<unsigned char>(ch);
-        hash *= 1099511628211ull;
-    }
-    return hash == 0 ? 1 : hash;
+    return platform::StablePathId(utf8_target);
 }
 
 std::vector<DiscoveredApp> DiscoverInstalledApps(const AppDiscoveryOptions& options) {

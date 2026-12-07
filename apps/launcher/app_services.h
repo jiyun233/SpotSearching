@@ -11,6 +11,7 @@
 #include "spot/platform/paths.h"
 #include "spot/platform/shell_events.h"
 #include "spot/services/configuration_manager.h"
+#include "spot/services/file_index_service.h"
 #include "spot/services/search_coordinator.h"
 #include "spot/ui/launcher_view_model.h"
 #include "spot/ui/strings.h"
@@ -90,6 +91,7 @@ class AppServices {
     std::unique_ptr<spot::interop::Engine> engine_;
     std::unique_ptr<spot::interop::QueryCache> cache_;
     std::unique_ptr<spot::interop::SqliteIndex> index_;
+    std::shared_ptr<spot::services::FileIndexService> files_;
     std::shared_ptr<spot::interop::ThreadPool> pool_;
     std::unique_ptr<spot::services::SearchCoordinator> coordinator_;
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;

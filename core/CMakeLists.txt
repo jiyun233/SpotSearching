@@ -12,6 +12,7 @@ add_library(spot_core STATIC
     src/search/engine.c
     src/cache/query_cache.c
     src/index/index.c
+    src/index/file_index.c
     src/scheduler/thread_pool.c
     src/config/config.c
 )
@@ -23,11 +24,13 @@ target_sources(spot_core PRIVATE
     include/spot/common/utf8.h
     include/spot/common/log.h
     include/spot/search/matcher.h
+    src/search/matcher_internal.h
     include/spot/search/result.h
     include/spot/search/scorer.h
     include/spot/search/engine.h
     include/spot/cache/query_cache.h
     include/spot/index/index.h
+    include/spot/index/file_index.h
     include/spot/scheduler/thread_pool.h
     include/spot/config/config.h
 )

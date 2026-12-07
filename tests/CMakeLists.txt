@@ -1,5 +1,14 @@
 find_package(GTest CONFIG REQUIRED)
 
+# Test executables share one DLL directory; serialize link/post-build copies.
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS spot_test_link=1)
+
+add_executable(spot_bench_files EXCLUDE_FROM_ALL bench_file_index.cpp)
+target_link_libraries(spot_bench_files PRIVATE spot_core_cpp)
+spot_enable_warnings(spot_bench_files)
+spot_copy_runtime_dlls(spot_bench_files)
+set_property(TARGET spot_bench_files PROPERTY JOB_POOL_LINK spot_test_link)
+
 add_executable(spot_tests_core
     core/test_matcher.cpp
     core/test_scorer.cpp
@@ -8,11 +17,13 @@ add_executable(spot_tests_core
     core/test_query_cache.cpp
     core/test_config.cpp
     core/test_index.cpp
+    core/test_file_index.cpp
     core/test_thread_pool.cpp
 )
 
-target_link_libraries(spot_tests_core PRIVATE spot_core GTest::gtest_main)
+target_link_libraries(spot_tests_core PRIVATE spot_core_cpp GTest::gtest_main)
 spot_enable_warnings(spot_tests_core)
+set_property(TARGET spot_tests_core PROPERTY JOB_POOL_LINK spot_test_link)
 spot_copy_runtime_dlls(spot_tests_core)
 
 include(GoogleTest)
@@ -23,11 +34,16 @@ if(WIN32)
         services/test_search_coordinator.cpp
         services/test_configuration_manager.cpp
         services/test_app_discovery.cpp
+        services/test_file_catalog.cpp
+        services/test_file_index_service.cpp
+        services/test_deep_search.cpp
         ui/test_launcher_view_model.cpp
     )
 
-    target_link_libraries(spot_tests_services PRIVATE spot_ui spot_services GTest::gtest_main)
+    target_link_libraries(spot_tests_services PRIVATE spot_ui spot_services spot_platform GTest::gtest_main)
+    target_compile_definitions(spot_tests_services PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
     spot_enable_warnings(spot_tests_services)
+    set_property(TARGET spot_tests_services PROPERTY JOB_POOL_LINK spot_test_link)
     spot_copy_runtime_dlls(spot_tests_services)
     gtest_discover_tests(spot_tests_services)
 endif()

@@ -61,6 +61,13 @@ interop::SqliteIndex* SearchCoordinator::index_source() const noexcept {
     return index_;
 }
 
+void SearchCoordinator::AddDeepSource(std::shared_ptr<DeepSearchSource> source) {
+    if (source) {
+        std::lock_guard lock(mutex_);
+        deep_sources_.push_back(std::move(source));
+    }
+}
+
 bool SearchCoordinator::IsCurrent(std::uint64_t query_id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return query_id == last_query_id_;
@@ -182,25 +189,50 @@ void SearchCoordinator::Search(const Job& job) {
         return;
     }
     interop::SqliteIndex* index = index_source();
+    std::vector<std::shared_ptr<DeepSearchSource>> sources;
+    {
+        std::lock_guard lock(mutex_);
+        sources = deep_sources_;
+    }
     /* 有 L2 时 L1 只是第一批：最终结果等索引层补齐后再标记。 */
-    Emit(job.query_id, SPOT_SOURCE_FAST, index == nullptr, results);
-    if (index == nullptr) {
-        return;
-    }
+    Emit(job.query_id, SPOT_SOURCE_FAST, index == nullptr && sources.empty(), results);
 
-    interop::ResultList indexed;
-    const spot_status index_status =
-        index->search(job.query, NowUnixSeconds(), max_results(), job.cancel.get(), indexed);
-    if (index_status == SPOT_ERR_CANCELLED) {
-        return;
+    if (index != nullptr) {
+        interop::ResultList indexed;
+        const spot_status index_status =
+            index->search(job.query, NowUnixSeconds(), max_results(), job.cancel.get(), indexed);
+        if (index_status == SPOT_ERR_CANCELLED) {
+            return;
+        }
+        if (!spot_status_ok(index_status)) {
+            SPOT_LOG_WARN("索引检索失败（%s）", spot_status_name(index_status));
+        }
+        if (!IsCurrent(job.query_id)) {
+            return;
+        }
+        Emit(job.query_id, SPOT_SOURCE_INDEX, sources.empty(), indexed);
     }
-    if (!spot_status_ok(index_status)) {
-        SPOT_LOG_WARN("索引检索失败（%s）", spot_status_name(index_status));
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        if (job.cancel->cancelled() || !IsCurrent(job.query_id)) {
+            return;
+        }
+        SearchBatch batch;
+        batch.query_id = job.query_id;
+        batch.source = SPOT_SOURCE_DEEP;
+        batch.is_final = i + 1 == sources.size();
+        const spot_status deep_status = sources[i]->Search(job.query, max_results(), *job.cancel, batch.items);
+        if (deep_status == SPOT_ERR_CANCELLED) {
+            return;
+        }
+        if (deep_status != SPOT_OK) {
+            SPOT_LOG_WARN("deep search failed (%s)", spot_status_name(deep_status));
+            batch.items.clear();
+        }
+        if (batch.items.size() > max_results()) {
+            batch.items.resize(max_results());
+        }
+        Emit(std::move(batch));
     }
-    if (!IsCurrent(job.query_id)) {
-        return;
-    }
-    Emit(job.query_id, SPOT_SOURCE_INDEX, true, indexed);
 }
 
 void SearchCoordinator::Emit(std::uint64_t query_id, spot_source source, bool is_final,
@@ -225,10 +257,14 @@ void SearchCoordinator::Emit(std::uint64_t query_id, spot_source source, bool is
         batch.items.push_back(std::move(item));
     }
 
+    Emit(std::move(batch));
+}
+
+void SearchCoordinator::Emit(SearchBatch batch) {
     Sink sink;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (shutting_down_.load(std::memory_order_acquire) || query_id != last_query_id_ ||
+        if (shutting_down_.load(std::memory_order_acquire) || batch.query_id != last_query_id_ ||
             (active_cancel_ && active_cancel_->cancelled())) {
             return;
         }

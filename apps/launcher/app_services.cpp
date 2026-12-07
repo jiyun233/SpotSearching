@@ -11,6 +11,7 @@
 
 #include "spot/common/log.h"
 #include "spot/platform/logging.h"
+#include "spot/platform/file_catalog.h"
 #include "spot/platform/utf.h"
 #include "spot/services/app_discovery.h"
 
@@ -51,6 +52,15 @@ spot::ui::Strings BuildStrings() {
 std::uint64_t NowUnixSeconds() {
     using namespace std::chrono;
     return static_cast<std::uint64_t>(duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
+}
+
+/* Remove this target's pre-normalization cache key while refreshing old installs. */
+std::uint64_t LegacyAppId(std::string_view target) {
+    std::uint64_t hash = 1469598103934665603ull;
+    for (const unsigned char ch : target) {
+        hash = (hash ^ ch) * 1099511628211ull;
+    }
+    return hash == 0 ? 1 : hash;
 }
 
 } // namespace
@@ -104,6 +114,19 @@ AppServices::AppServices() : strings_(BuildStrings()) {
     coordinator_->SetMaxResults(static_cast<std::size_t>(configuration_->config().max_results));
     coordinator_->SetIndexSource(index_.get());
 
+    if (configuration_->config().enable_file_index) {
+        spot::services::FileIndexOptions options;
+        options.directories = spot::platform::AppPaths::DefaultIndexDirectories();
+        const auto& config = configuration_->config();
+        for (std::size_t i = 0; i < config.index_dir_count; ++i) {
+            options.directories.emplace_back(spot::platform::FromUtf8(config.index_dirs[i]));
+        }
+        options.cache_file = paths_->FileIndexFile();
+        files_ = std::make_shared<spot::services::FileIndexService>(std::move(options));
+        coordinator_->AddDeepSource(files_);
+        files_->Start();
+    }
+
     launcher_ = spot::ui::LauncherViewModel::Create(*coordinator_, strings_);
 
     SPOT_LOG_INFO("核心服务就绪，L1 索引条目数=%zu", engine_->size());
@@ -118,8 +141,12 @@ AppServices::~AppServices() {
     if (coordinator_) {
         coordinator_->Shutdown();
     }
+    if (files_) {
+        files_->Stop();
+    }
     launcher_.reset();
     coordinator_.reset();
+    files_.reset();
     /* 线程池析构会等待在途任务结束：早于 L2 索引销毁，避免搜索任务用到已释放的索引。 */
     pool_.reset();
     index_.reset();
@@ -181,7 +208,11 @@ void AppServices::IndexInstalledApps() {
         const std::string& title = index_storage_[i * 3];
         const std::string& target = index_storage_[i * 3 + 1];
         const std::string& keywords = index_storage_[i * 3 + 2];
-        const std::uint64_t id = spot::services::StableAppId(target);
+        const std::uint64_t id = spot::platform::StablePathId(target);
+        const std::uint64_t legacy_id = LegacyAppId(target);
+        if (index_ && legacy_id != id) {
+            index_->remove(legacy_id);
+        }
 
         spot_item item{};
         item.id = id;

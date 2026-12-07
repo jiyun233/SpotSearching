@@ -2,6 +2,7 @@
 #define SPOT_PLATFORM_PATHS_H
 
 #include <filesystem>
+#include <vector>
 
 /*
  * 所有应用数据的根目录只在这里解析，业务模块不得自行拼接用户目录。
@@ -23,6 +24,8 @@ struct AppPaths {
 
     std::filesystem::path ConfigFile() const;
     std::filesystem::path DatabaseFile() const;
+    std::filesystem::path FileIndexFile() const;
+    static std::vector<std::filesystem::path> DefaultIndexDirectories();
     std::filesystem::path LogFile() const;
 
     /* 幂等创建全部目录；失败返回 false。 */

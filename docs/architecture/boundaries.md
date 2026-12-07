@@ -29,7 +29,7 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 | --- | --- | --- |
 | `spot_core` | libc、kernel32、yyjson（私有） | 不含 C++ |
 | `spot_core_cpp` | `spot_core`（INTERFACE） | 只有 RAII 封装 |
-| `spot_platform` | `spot_core`、spdlog（私有）、shell32/ole32 | 唯一允许宽窄字符串转换与 WinRT 的地方 |
+| `spot_platform` | `spot_core_cpp`、spdlog（私有）、shell32/ole32 | 唯一允许宽窄字符串转换与 WinRT 的地方 |
 | `spot_services` | `spot_core_cpp`、`spot_platform` | 不得反向依赖 `spot_ui` |
 | `spot_ui` | `spot_services`、`spot_platform` | 不含 WinRT/XAML 类型 |
 | `apps/launcher` | 以上全部 | 唯一持有 XAML 与窗口 |

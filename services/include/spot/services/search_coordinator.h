@@ -52,7 +52,8 @@ class DeepSearchSource {
     virtual std::string_view Name() const noexcept = 0;
 
     /* 允许阻塞；必须周期性检查 cancel。返回的条目由调用方合并去重。 */
-    virtual void Search(std::string_view query, const interop::CancelSource& cancel, std::vector<SearchItem>& out) = 0;
+    virtual spot_status Search(std::string_view query, std::size_t limit, const interop::CancelSource& cancel,
+                               std::vector<SearchItem>& out) = 0;
 };
 
 class SearchCoordinator {
@@ -74,6 +75,7 @@ class SearchCoordinator {
      */
     void SetIndexSource(interop::SqliteIndex* index) noexcept;
     interop::SqliteIndex* index_source() const noexcept;
+    void AddDeepSource(std::shared_ptr<DeepSearchSource> source);
 
     /* 返回 Query ID；返回 0 表示已停止服务或线程池拒绝提交。 */
     std::uint64_t Submit(std::string_view query, Sink sink);
@@ -91,12 +93,14 @@ class SearchCoordinator {
     static void RunJob(void* user, const spot_cancel_source* cancel);
     void Search(const Job& job);
     void Emit(std::uint64_t query_id, spot_source source, bool is_final, const interop::ResultList& results);
+    void Emit(SearchBatch batch);
     bool IsCurrent(std::uint64_t query_id) const;
 
     interop::Engine& engine_;
     interop::QueryCache& cache_;
     std::shared_ptr<interop::ThreadPool> pool_;
     interop::SqliteIndex* index_ = nullptr;
+    std::vector<std::shared_ptr<DeepSearchSource>> deep_sources_;
 
     mutable std::mutex mutex_;
     std::condition_variable idle_;
