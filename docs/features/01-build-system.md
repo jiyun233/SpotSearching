@@ -78,7 +78,9 @@ CI 的 windows job 调用 `build.ps1 -WarningsAsErrors`，即 `SPOT_WARNINGS_AS_
 ## build.ps1 流程
 
 1. `vswhere` 定位含 `VC.Tools.x86.x64` 的 VS 安装
-2. `Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64` 激活 MSVC（不经过 `cmd.exe`）
+2. `Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64` 激活 MSVC（不经过 `cmd.exe`）；
+   调用前把 `[Console]::OutputEncoding` 临时切成 UTF-8，失败时回退到 `vcvars64.bat` 导入环境
+   （原因见“已知问题”里的 GBK 解码问题）
 3. 把 VS 自带 Ninja 目录加入 `PATH`
 4. 若 `.vcpkg/vcpkg.exe` 缺失 → `git clone --depth 1` + `bootstrap-vcpkg.bat`
 5. `cmake --preset <preset>`（触发 vcpkg manifest 安装到 `out/vcpkg_installed`）
@@ -101,7 +103,7 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 
 - `vcpkg.json` 固定 `builtin-baseline`（当前 `20cea6e1…`），依赖：yyjson、spdlog、sqlite3、gtest。
 - 新增依赖：改 `vcpkg.json` → 重新 configure（manifest 会自动同步）→ 更新本表与 `AGENTS.md`。
-- sqlite3 目前只声明不链接（P5 才用），不影响构建时间上限以外的行为。
+- sqlite3 带 `fts5` 特性（L2 索引需要），由 `spot_core` 私有链接。
 
 ## 前置条件
 
@@ -158,3 +160,8 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 - 首次 configure 会下载并编译 vcpkg 依赖；本机实测约 2.5 分钟，之后增量不足 1 秒。
 - 无预编译头时单个编译单元约 20–30 秒（WinUI 投影很大），外壳全量重建约 3 分钟。
 - Release 下 vcpkg 为动态 CRT，打包时必须带上 `spdlog`/`sqlite3`/`yyjson` 的 DLL（F28）。
+- **Windows PowerShell 5.1 + 中文系统（代码页 936）下 `Launch-VsDevShell.ps1` 会失败**：
+  它把 VS 安装清单（UTF-8 JSON）按 GBK 解码，中文描述里的破折号（`—`，UTF-8 `E2 80 94`）
+  会把后面的引号一起吃掉，报 `ConvertFrom-Json : 传入的对象无效，应为":"或"}"`。
+  `build.ps1` 现在在调用前临时设置 `[Console]::OutputEncoding = UTF8`，并在失败时改用
+  `chcp 65001 && vcvars64.bat && set` 导入环境；PowerShell 7 默认 UTF-8，不受影响。

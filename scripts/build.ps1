@@ -73,25 +73,69 @@ function Get-VsInstallationPath {
     throw '未找到 MSVC x64 工具集。请安装 Visual Studio 的“使用 C++ 的桌面开发”工作负载；若正在安装或更新 Visual Studio，请等待完成后再试。'
 }
 
+function Import-VcVarsEnvironment {
+    <#
+      Launch-VsDevShell 不可用时的兜底：直接执行 vcvars64.bat 并导入它设置的环境变量。
+      chcp 65001 保证 set 输出不因中文路径被 ANSI 截断。
+    #>
+    param([Parameter(Mandatory = $true)][string]$VsPath)
+
+    $vcvars = Join-Path $VsPath 'VC\Auxiliary\Build\vcvars64.bat'
+    if (-not (Test-Path $vcvars)) {
+        throw "未找到 vcvars64.bat：$vcvars"
+    }
+
+    Write-Host '==> 通过 vcvars64.bat 导入编译环境' -ForegroundColor Cyan
+
+    $savedEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        $lines = & cmd.exe /d /c ('chcp 65001>nul && "' + $vcvars + '" >nul && set')
+    } finally {
+        [Console]::OutputEncoding = $savedEncoding
+    }
+
+    foreach ($line in $lines) {
+        # 只接收 NAME=VALUE 形式；cmd 的 "=C:=" 之类（以 = 开头）会被跳过。
+        if ($line -match '^([^=]+)=(.*)$') {
+            Set-Item -Path ('env:' + $matches[1]) -Value $matches[2]
+        }
+    }
+}
+
 function Enter-DevShell {
     param([Parameter(Mandatory = $true)][string]$VsPath)
 
     $launcher = Join-Path $VsPath 'Common7\Tools\Launch-VsDevShell.ps1'
-    if (-not (Test-Path $launcher)) {
-        throw "未找到 Launch-VsDevShell.ps1：$launcher"
+    if (Test-Path $launcher) {
+        # VS 17 的参数名是 -VsInstallPath，VS 18 改成了 -VsInstallationPath；
+        # 显式传安装路径可以绕开 vswhere 自动探测（安装期间它会返回空）。
+        $parameterNames = (Get-Command $launcher).Parameters.Keys
+        $arguments = @{ Arch = 'amd64'; HostArch = 'amd64'; SkipAutomaticLocation = $true }
+        if ($parameterNames -contains 'VsInstallationPath') {
+            $arguments['VsInstallationPath'] = $VsPath
+        } elseif ($parameterNames -contains 'VsInstallPath') {
+            $arguments['VsInstallPath'] = $VsPath
+        }
+
+        # Windows PowerShell 5.1 按控制台代码页（中文系统是 GBK）解码子进程输出，
+        # 而 VS 的安装清单是 UTF-8：中文描述里的破折号会吃掉后面的引号，
+        # 让 Launch-VsDevShell 内部的 ConvertFrom-Json 直接失败。这里临时切成 UTF-8。
+        $savedEncoding = [Console]::OutputEncoding
+        try {
+            [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+            & $launcher @arguments | Out-Null
+        } catch {
+            Write-Warning "Launch-VsDevShell 激活失败：$($_.Exception.Message)"
+        } finally {
+            [Console]::OutputEncoding = $savedEncoding
+        }
     }
 
-    # VS 17 的参数名是 -VsInstallPath，VS 18 改成了 -VsInstallationPath；
-    # 显式传安装路径可以绕开 vswhere 自动探测（安装期间它会返回空）。
-    $parameterNames = (Get-Command $launcher).Parameters.Keys
-    $arguments = @{ Arch = 'amd64'; HostArch = 'amd64'; SkipAutomaticLocation = $true }
-    if ($parameterNames -contains 'VsInstallationPath') {
-        $arguments['VsInstallationPath'] = $VsPath
-    } elseif ($parameterNames -contains 'VsInstallPath') {
-        $arguments['VsInstallPath'] = $VsPath
+    # 激活失败（编码、安装期异常等）时退回 vcvars64.bat，保证构建仍可继续。
+    if (-not (Get-Command cl -ErrorAction SilentlyContinue)) {
+        Import-VcVarsEnvironment -VsPath $VsPath
     }
-
-    & $launcher @arguments | Out-Null
 
     # Ninja 随 VS 的 CMake 组件分发，但不在 dev shell 的 PATH 中。
     $ninjaDir = Join-Path $VsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
