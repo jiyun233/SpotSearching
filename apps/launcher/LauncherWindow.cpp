@@ -144,8 +144,19 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
         panel.Children().Append(title);
         panel.Children().Append(subtitle);
 
+        Image icon;
+        icon.Width(32);
+        icon.Height(32);
+        icon.Source(icons_.Get(item.target));
+
+        StackPanel row_content;
+        row_content.Orientation(Orientation::Horizontal);
+        row_content.Spacing(10);
+        row_content.Children().Append(icon);
+        row_content.Children().Append(panel);
+
         ListViewItem row;
-        row.Content(panel);
+        row.Content(row_content);
         row.Tag(box_value(static_cast<int64_t>(item.id)));
         list.Items().Append(row);
     }

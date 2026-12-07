@@ -8,6 +8,7 @@
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Windows.Foundation.h>
 
+#include "icon_provider.h"
 #include "spot/ui/launcher_view_model.h"
 
 namespace SpotSearching {
@@ -57,6 +58,7 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     winrt::Microsoft::UI::Xaml::Controls::TextBlock empty_state_{nullptr};
 
     std::shared_ptr<spot::ui::LauncherViewModel> view_model_;
+    IconProvider icons_;
 };
 
 } // namespace SpotSearching
