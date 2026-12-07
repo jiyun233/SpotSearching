@@ -67,6 +67,7 @@ core/                    C17 核心（静态库 spot_core）
   include/spot/common/   spot_str、错误码、UTF-8、日志接口
   include/spot/search/   matcher / scorer / result / engine
   include/spot/cache/    L0 查询缓存
+  include/spot/index/    L2 SQLite + FTS5 索引
   include/spot/scheduler/线程池与取消源
   include/spot/config/   配置模型（JSON 持久化）
   cpp/include/spot/core/interop.hpp   C++ RAII 封装（header-only，spot_core_cpp）
@@ -224,17 +225,19 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 ## 8. 当前状态与已知缺口
 
-已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Windows SDK 10.0.26100 / Ninja，零警告，CTest 65/65）：
+已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Windows SDK 10.0.26100 / Ninja，零警告，CTest 82/82）：
 
 - L1 匹配（exact / prefix / word-prefix / acronym / substring / fuzzy，UTF-8 码点安全）
 - 评分（匹配、新鲜度、频次、来源、固定项）与稳定排序、去重
 - L1 内存引擎、L0 查询缓存（LRU + 剪枝）
+- L2 SQLite + FTS5 索引（schema v1、WAL、单写连接 + 读连接池、批量事务、前缀检索、可取消）
 - 线程池（固定大小、有界队列、取消源）
 - JSON 配置读写（yyjson），配置往返与损坏文件处理有测试
-- `SearchCoordinator`（Query ID 隔离、L0→L1 渐进批次、内联降级）
+- `SearchCoordinator`（Query ID 隔离、L0→L1→L2 渐进批次、内联降级）
 - `LauncherViewModel`（批次合并、排序、选中项钳制）、`Strings`（占位符格式化）
-- 应用发现（开始菜单 `.lnk` + App Paths）→ 后台任务异步填充 L1 索引；
+- 应用发现（开始菜单 `.lnk` + App Paths）→ 后台任务异步填充 L1 与 L2 索引；
   `interop::Engine` 用 `shared_mutex` 保证索引写入与查询并发安全
+- 搜索结果 32×32 Shell 图标（`IShellItemImageFactory`，UI 线程内存缓存）
 - WinUI 外壳源码：App、LauncherWindow、ManagerWindow（9 个设置分区占位）、中英文资源
 
 尚未实现（按阶段，详见 [todolist](docs/planning/todolist.md)）：
@@ -242,8 +245,8 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 | 阶段 | 内容 |
 | --- | --- |
 | P2 | 全局快捷键（已做，默认 `Ctrl+Alt+Space`）、托盘常驻（已做）、旧实例激活（未做）、窗口激活与焦点策略 |
-| P3 | 应用发现（开始菜单/App Paths）→ 填充 L1 索引；图标 |
-| P5 | SQLite + FTS5、自建索引、文件监控 |
+| P3 | UWP 应用枚举（`shell:AppsFolder`）、索引增量刷新 |
+| P5 | 自建文件索引与变化监控（SQLite + FTS5 索引层已落地） |
 | P6 | 管理窗口的真实控件（当前仅标题 + 描述 + 占位） |
 | P7 | 历史记录、缓存持久化、配置运行时生效 |
 | P9–P11 | AI Provider、llama.cpp sidecar、Embedding 与语义搜索 |

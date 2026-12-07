@@ -111,7 +111,7 @@
 - [x] 线程池提交失败时内联执行
 - [x] 取消源随查询传递，新查询取消旧查询
 - [x] ViewModel 侧按 id 合并、排序、选中钳制
-- [ ] L2（SQLite）接入（F17）
+- [x] L2（SQLite）批次接入（F17，`SPOT_SOURCE_INDEX`，与 L1 按 id 去重）
 - [ ] L3 深搜与插件源（F19/F27）
 - [ ] 跨层结果融合重评分（F25 一并设计）
 
@@ -126,8 +126,8 @@
 - [x] UTF-8 ↔ UTF-16 转换（唯一转换点）
 - [x] 日志：spdlog 轮转（5MB×3）+ core sink 桥接
 - [x] `OpenWithShell`（ShellExecuteW）
-- [ ] 全局快捷键（F15）
-- [ ] 图标提取（F16）
+- [x] 全局快捷键（F15）
+- [x] 图标提取（F16，落地在 `apps/launcher/icon_provider`：Shell 图标工厂）
 
 细节：[10-platform-layer.md](../features/10-platform-layer.md)
 
@@ -149,8 +149,9 @@
 - [x] 结果条目在代码中构建（不依赖 IDL runtimeclass）
 - [x] 后台结果经 `DispatcherQueue` 切回 UI 线程
 - [x] 快捷键唤起、失焦隐藏、隐藏时清空输入
+- [x] 结果图标（32×32，Shell 图标工厂 + 内存缓存）
 - [ ] 应用/文件数据源（F16/F17）
-- [ ] 结果图标与文件预览
+- [ ] 文件内容预览
 - [ ] 真正的毛玻璃/圆角外观（F22）
 
 细节：[12-launcher-window.md](../features/12-launcher-window.md)
@@ -190,7 +191,7 @@
 - [x] 按目标路径去重（FNV-1a 稳定 id）
 - [x] 启动后异步填充（线程池任务，不阻塞 UI 与首帧；实测 205 项 / 16 ms）
 - [x] 引擎读写加锁（`interop::Engine` 的 shared_mutex，索引与查询可并发）
-- [ ] 图标提取与缓存（`IShellItemImageFactory`）
+- [x] 图标提取与缓存（`IShellItemImageFactory`，UI 线程 32×32 位图缓存）
 - [ ] UWP 应用枚举（`PackageManager` / `shell:AppsFolder`）
 - [ ] 增量刷新（目录时间戳或复用 F18 监控）
 
@@ -200,12 +201,17 @@
 
 ## P5 · 索引
 
-### F17 SQLite 索引层 `[ ]`
-- [ ] schema（文件元数据、FTS5 虚表、schema 版本表）
-- [ ] WAL + 单写线程 + 每线程读连接
-- [ ] 写合并/批量提交，busy_timeout 与退避重试
-- [ ] FTS5 查询与结果映射到统一 item id
-- [ ] 索引任务暂停/恢复/取消（复用 F07）
+### F17 SQLite 索引层 `[~]`
+- [x] schema（`items` 元数据表 + `items_fts` FTS5 外部内容表 + `meta` 版本表，版本 1）
+- [x] WAL + 单写连接（写锁串行化）+ 读连接池（同一连接不跨线程并发）
+- [x] 批量写入单事务提交，`busy_timeout` + FTS5 触发器保证元数据与索引一致
+- [x] FTS5 查询（逐词 `"token"*` 前缀短语）→ 统一 item id 与评分
+- [x] 检索可取消（复用 F07 的 `CancelSource`，SQLite 进度回调中断）
+- [x] `interop::SqliteIndex` RAII + 读写锁，`SearchCoordinator` 增设 L2 批次
+- [ ] 扫描任务暂停/恢复（随 F18 的索引任务一起做）
+- [ ] schema 迁移脚本（当前版本不符时重建索引）
+
+细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地)
 
 ### F18 文件索引与监控 `[ ]`
 - [ ] 默认目录：Desktop / Documents / Downloads / Pictures / Videos

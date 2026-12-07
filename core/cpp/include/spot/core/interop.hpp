@@ -10,6 +10,7 @@
 
 #include "spot/cache/query_cache.h"
 #include "spot/config/config.h"
+#include "spot/index/index.h"
 #include "spot/search/engine.h"
 #include "spot/scheduler/thread_pool.h"
 
@@ -179,6 +180,66 @@ class Engine {
   private:
     spot_fast_engine* handle_ = nullptr;
     /* C 引擎本身无锁：索引写入（后台扫描）与查询读取需要在这里串行化。 */
+    mutable std::shared_mutex mutex_;
+};
+
+/*
+ * L2（SQLite + FTS5）索引。C 层已经保证写串行与读连接隔离，
+ * 这里只需要保证析构时没有其他线程还在用句柄。
+ */
+class SqliteIndex {
+  public:
+    SqliteIndex() = default;
+    ~SqliteIndex() {
+        const std::unique_lock lock(mutex_);
+        spot_index_destroy(handle_);
+        handle_ = nullptr;
+    }
+
+    SqliteIndex(const SqliteIndex&) = delete;
+    SqliteIndex& operator=(const SqliteIndex&) = delete;
+
+    spot_status open(const std::string& utf8_path) noexcept {
+        const std::unique_lock lock(mutex_);
+        spot_index_destroy(handle_);
+        handle_ = spot_index_open(utf8_path.c_str());
+        return handle_ != nullptr ? SPOT_OK : SPOT_ERR_IO;
+    }
+
+    bool valid() const noexcept {
+        const std::shared_lock lock(mutex_);
+        return handle_ != nullptr;
+    }
+
+    spot_status upsert(const spot_index_entry* entries, std::size_t count) noexcept {
+        const std::unique_lock lock(mutex_);
+        return spot_index_upsert(handle_, entries, count);
+    }
+
+    spot_status remove(std::uint64_t id) noexcept {
+        const std::unique_lock lock(mutex_);
+        return spot_index_remove(handle_, id);
+    }
+
+    spot_status clear() noexcept {
+        const std::unique_lock lock(mutex_);
+        return spot_index_clear(handle_);
+    }
+
+    std::size_t count() const noexcept {
+        const std::shared_lock lock(mutex_);
+        return spot_index_count(handle_);
+    }
+
+    spot_status search(std::string_view query, std::uint64_t now_unix, std::size_t limit, const CancelSource* cancel,
+                       ResultList& out) const noexcept {
+        const std::shared_lock lock(mutex_);
+        return spot_index_search(handle_, View(query), now_unix, limit, cancel != nullptr ? cancel->raw() : nullptr,
+                                 out.get());
+    }
+
+  private:
+    spot_index* handle_ = nullptr;
     mutable std::shared_mutex mutex_;
 };
 

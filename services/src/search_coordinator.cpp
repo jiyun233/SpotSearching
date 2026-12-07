@@ -48,6 +48,16 @@ std::uint64_t SearchCoordinator::last_query_id() const noexcept {
     return last_query_id_;
 }
 
+void SearchCoordinator::SetIndexSource(interop::SqliteIndex* index) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    index_ = index;
+}
+
+interop::SqliteIndex* SearchCoordinator::index_source() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return index_;
+}
+
 bool SearchCoordinator::IsCurrent(std::uint64_t query_id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return query_id == last_query_id_;
@@ -138,7 +148,27 @@ void SearchCoordinator::RunJob(void* user, const spot_cancel_source* cancel) {
         return;
     }
     (void)cancel;
-    self->Emit(job->query_id, SPOT_SOURCE_FAST, true, results);
+
+    interop::SqliteIndex* index = self->index_source();
+    /* 有 L2 时 L1 只是第一批：最终结果等索引层补齐后再标记。 */
+    self->Emit(job->query_id, SPOT_SOURCE_FAST, index == nullptr, results);
+    if (index == nullptr) {
+        return;
+    }
+
+    interop::ResultList indexed;
+    const spot_status index_status =
+        index->search(job->query, NowUnixSeconds(), self->max_results(), job->cancel.get(), indexed);
+    if (index_status == SPOT_ERR_CANCELLED) {
+        return;
+    }
+    if (!spot_status_ok(index_status)) {
+        SPOT_LOG_WARN("索引检索失败（%s）", spot_status_name(index_status));
+    }
+    if (!self->IsCurrent(job->query_id)) {
+        return;
+    }
+    self->Emit(job->query_id, SPOT_SOURCE_INDEX, true, indexed);
 }
 
 void SearchCoordinator::Emit(std::uint64_t query_id, spot_source source, bool is_final,

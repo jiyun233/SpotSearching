@@ -49,6 +49,9 @@ class AppServices {
     spot::platform::ShellEvents& shell_events() noexcept {
         return shell_events_;
     }
+    spot::interop::SqliteIndex* index() noexcept {
+        return index_.get();
+    }
 
     /* L0 学习回路：用户选中某条结果后写回查询缓存。 */
     void RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item);
@@ -76,6 +79,7 @@ class AppServices {
     std::shared_ptr<std::atomic<bool>> index_alive_;
     std::unique_ptr<spot::interop::Engine> engine_;
     std::unique_ptr<spot::interop::QueryCache> cache_;
+    std::unique_ptr<spot::interop::SqliteIndex> index_;
     std::shared_ptr<spot::interop::ThreadPool> pool_;
     std::unique_ptr<spot::services::SearchCoordinator> coordinator_;
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;

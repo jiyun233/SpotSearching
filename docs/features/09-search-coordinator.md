@@ -1,6 +1,6 @@
 # F10 渐进式搜索调度
 
-**状态**：已完成（L0/L1） · 对应清单：[todolist](../planning/todolist.md#f10-渐进式搜索调度-x)
+**状态**：已完成（L0/L1/L2） · 对应清单：[todolist](../planning/todolist.md#f10-渐进式搜索调度-x)
 
 ## 职责
 
@@ -18,7 +18,10 @@ Submit(query, sink)
  └─ pool.submit(job) ───────────► engine.search(...)
                                    ├─ 取消? 丢弃
                                    ├─ query_id != last? 丢弃
-                                   └─ sink(batch{FAST, final=true})
+                                   ├─ sink(batch{FAST, final = 无 L2})
+                                   ├─ index.search(...)   ← 仅当 SetIndexSource 过
+                                   ├─ 取消 / 旧 id? 丢弃
+                                   └─ sink(batch{INDEX, final=true})
 ```
 
 ## 关键不变量
@@ -33,20 +36,21 @@ Submit(query, sink)
 
 ## 生命周期与依赖
 
-- 不拥有 `Engine` / `QueryCache`，调用方保证其生命周期更长。
+- 不拥有 `Engine` / `QueryCache` / `SqliteIndex`，调用方保证其生命周期更长。
+- 索引源通过 `SetIndexSource()` 注入（可为空），未注入时行为与 F10 完全一致。
 - 线程池为 `shared_ptr`，可为 `nullptr`（测试与降级路径：全部内联同步执行）。
 - 析构会调用 `Shutdown()`：置关闭标志、取消当前查询、清空 sink。关闭后 `Submit` 返回 0。
 
 ## 批次语义
 
-- `spot_source` 标识来源层，UI 用它显示来源徽标。
-- `is_final` 标识该查询在该层"已经出完"，目前只有 L1 批次为 true。
+- `spot_source` 标识来源层，UI 用它显示来源徽标（缓存 / 快速 / 索引）。
+- `is_final` 表示"这次查询不会再来了"：没有 L2 时 L1 批次为 true；注入 L2 后 L1 为 false，
+  L2 批次为 true。L2 检索失败只记警告，仍会补一个空的 final 批次，避免 UI 一直等。
 - 同一 `query_id` 的多个批次由 ViewModel 合并（按 id 保留高分），不允许 UI 直接覆盖。
 
 ## 扩展点
 
-- **L2**：在数据库可用后（F17）插入 `SPOT_SOURCE_INDEX` 批次，`is_final` 仍由 L1 决定，
-  或改为"最后一个完成的层"置 final——需要先统一语义再改。
+- **L2**：已接入（F17），`SPOT_SOURCE_INDEX` 批次在 L1 之后补齐，final 落在最后一层。
 - **L3**：实现 `spot::services::DeepSearchSource`（`Name` + `Search(query, cancel, out)`），
   结果并入同一批次序列；禁止直接访问 Engine/Cache 内部状态。
 - **融合重评分**：跨层去重目前靠 id，若未来同一实体来自不同层且 id 不同，需要在 Coordinator 做
@@ -55,5 +59,5 @@ Submit(query, sink)
 ## 测试
 
 `tests/services/test_search_coordinator.cpp`：内联批次、空查询、缓存批次先于 L1、
-新查询使旧 id 失效、结果上限、关闭后提交返回 0。
+新查询使旧 id 失效、结果上限、关闭后提交返回 0、L2 批次 final 且与 L1 分离。
 `tests/ui/test_launcher_view_model.cpp`：批次合并、新查询清空、选中钳制、重置。

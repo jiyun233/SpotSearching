@@ -67,6 +67,13 @@ class SearchCoordinator {
     void SetMaxResults(std::size_t max_results) noexcept;
     std::size_t max_results() const noexcept;
 
+    /*
+     * L2 索引源。不转移所有权：调用方必须保证它的生命周期长于 coordinator。
+     * 未设置时搜索只走 L0/L1；设置后 L1 批次不再是 final，L2 批次才是。
+     */
+    void SetIndexSource(interop::SqliteIndex* index) noexcept;
+    interop::SqliteIndex* index_source() const noexcept;
+
     /* 返回 Query ID；返回 0 表示已停止服务。 */
     std::uint64_t Submit(std::string_view query, Sink sink);
 
@@ -87,6 +94,7 @@ class SearchCoordinator {
     interop::Engine& engine_;
     interop::QueryCache& cache_;
     std::shared_ptr<interop::ThreadPool> pool_;
+    interop::SqliteIndex* index_ = nullptr;
 
     mutable std::mutex mutex_;
     std::uint64_t last_query_id_ = 0;

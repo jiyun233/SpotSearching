@@ -7,6 +7,7 @@ add_executable(spot_tests_core
     core/test_engine.cpp
     core/test_query_cache.cpp
     core/test_config.cpp
+    core/test_index.cpp
     core/test_thread_pool.cpp
 )
 

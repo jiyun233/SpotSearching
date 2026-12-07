@@ -1,4 +1,5 @@
 find_package(yyjson CONFIG REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 add_library(spot_core STATIC
     src/common/status.c
@@ -10,6 +11,7 @@ add_library(spot_core STATIC
     src/search/scorer.c
     src/search/engine.c
     src/cache/query_cache.c
+    src/index/index.c
     src/scheduler/thread_pool.c
     src/config/config.c
 )
@@ -25,15 +27,16 @@ target_sources(spot_core PRIVATE
     include/spot/search/scorer.h
     include/spot/search/engine.h
     include/spot/cache/query_cache.h
+    include/spot/index/index.h
     include/spot/scheduler/thread_pool.h
     include/spot/config/config.h
 )
 
 target_include_directories(spot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# yyjson 为私有实现细节，不出现在 core 的公开头文件中。
-# vcpkg 导出的目标是 yyjson::yyjson（x64-windows 下为动态库）。
-target_link_libraries(spot_core PRIVATE yyjson::yyjson)
+# yyjson / sqlite3 为私有实现细节，不出现在 core 的公开头文件中。
+# vcpkg 导出的目标是 yyjson::yyjson 与 unofficial::sqlite3::sqlite3（x64-windows 下为动态库）。
+target_link_libraries(spot_core PRIVATE yyjson::yyjson unofficial::sqlite3::sqlite3)
 
 if(WIN32)
     target_link_libraries(spot_core PRIVATE kernel32)

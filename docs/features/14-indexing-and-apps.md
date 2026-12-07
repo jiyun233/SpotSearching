@@ -1,14 +1,16 @@
 # F16/F17/F18/F19 索引与应用发现
 
-**状态**：F16 已落地（开始菜单 + App Paths） · 对应清单：[todolist](../planning/todolist.md#f16-应用发现与-l1-填充-)
+**状态**：F16 已落地（开始菜单 + App Paths + 图标） · F17 L2 索引层已落地
+对应清单：[todolist](../planning/todolist.md#f16-应用发现与-l1-填充-) ·
+[F17](../planning/todolist.md#f17-sqlite-索引层-)
 
 ## 现状
 
-- `AppServices` 启动后在线程池里跑应用发现，把结果灌入 L1 引擎；实测本机 205 项 / 16 ms。
-- 发现结果只来自开始菜单快捷方式与注册表 App Paths；图标、UWP 应用、增量刷新未做。
-- `spot::interop::Engine` 已用 `std::shared_mutex` 串行化写入与查询，索引与搜索可并发。
-- `services/include/spot/services/index_coordinator.h` 已固定接口形状，无实现。
-- `vcpkg.json` 已声明 sqlite3，CMake 尚未链接。
+- `AppServices` 启动后在线程池里跑应用发现，结果同时灌入 L1 引擎与 L2 索引；实测本机 205 项 / 70 ms。
+- 发现结果只来自开始菜单快捷方式与注册表 App Paths；UWP 应用、增量刷新未做。
+- `spot::interop::Engine` 用 `std::shared_mutex` 串行化写入与查询，索引与搜索可并发。
+- L2（SQLite + FTS5）schema、批量写入、前缀检索、取消均已实现，`SearchCoordinator` 会在 L1 之后补一个
+  `SPOT_SOURCE_INDEX` 终批；L2 目前的内容源仍是已发现的应用（文件扫描属于 F18）。
 
 ## F16 实现（已落地）
 
@@ -23,7 +25,18 @@
 | 生命周期 | `index_alive_` 原子开关 + 线程池析构等待，避免 Teardown 期间任务再触碰服务 |
 | 失败处理 | 注册表死路径直接跳过；索引任务提交失败只记警告，不影响启动 |
 
-后续补齐项：图标（`IShellItemImageFactory`）、UWP（`shell:AppsFolder`）、增量刷新。
+后续补齐项：UWP（`shell:AppsFolder`）、增量刷新。
+
+## 图标（F16 已落地）
+
+| 项 | 实现 |
+| --- | --- |
+| 入口 | `apps/launcher/icon_provider.h` 的 `IconProvider::Get(target)`，只在 UI 线程调用 |
+| 主路径 | `SHCreateItemFromParsingName` → `IShellItemImageFactory::GetImage(SIZE{32,32}, SIIGBF_ICONONLY, &hbmp)` |
+| 兜底 | `SHGetFileInfoW(SHGFI_ICON | SHGFI_SMALLICON)` + `GetIconInfo` |
+| 转位图 | `GetDIBits`（32bpp、`biHeight = -height` 顶行优先）→ `WriteableBitmap` → `PixelBuffer().data()` memcpy |
+| 缓存 | `std::unordered_map<std::wstring, ImageSource>`，按目标路径缓存，命中后不再碰 Shell |
+| 失败处理 | 取不到图标时返回空 `ImageSource`，行仍然显示文本 |
 
 ## 目标数据流
 
@@ -46,14 +59,54 @@ Windows Search（F19）┘                                   │
 | 时机 | 启动后异步填充，不阻塞首帧；完成后批量 `spot_fast_engine_add` |
 | id | 由规范化目标路径哈希生成，保证重启后稳定 |
 
-## F17 SQLite 要点
+## F17 L2 索引实现（已落地）
 
-- 已确认：WAL + 单写线程 + 每线程读连接；不得跨线程共享 `sqlite3*`。
-- 表：`files(path, name, size, mtime, kind, ...)`、`files_fts`（FTS5）、`schema_version`、
-  后续 `query_history` / `launch_history`（F21）。
-- 路径规范化是去重的前提：统一分隔符、去尾部斜杠、大小写按卷决定（NTFS 不区分）。
-- 写入批量提交（例如每 500 条或 200ms），避免每条一个事务。
-- 索引任务复用 F07 线程池，支持暂停/恢复/取消。
+### 文件与公开接口
+
+| 位置 | 内容 |
+| --- | --- |
+| `core/include/spot/index/index.h` | `spot_index` 句柄、`spot_index_entry`、`open/close/upsert/remove/clear/count/search/schema_version` |
+| `core/src/index/index.c` | SQLite + FTS5 实现（私有依赖 `unofficial::sqlite3::sqlite3`） |
+| `core/cpp/include/spot/core/interop.hpp` | `spot::interop::SqliteIndex`：RAII + `shared_mutex`（写独占、查共享） |
+| `services/src/search_coordinator.cpp` | `SetIndexSource()` 后先发 L1（`is_final=false`），再发 L2（`SPOT_SOURCE_INDEX`，final） |
+| `apps/launcher/app_services.cpp` | 打开 `%LOCALAPPDATA%\SpotSearching\data\spotsearching.db`，应用发现结果同时写 L1 与 L2 |
+
+### schema（版本 1，记录在 `meta.schema_version`）
+
+```sql
+meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID
+items(id INTEGER PRIMARY KEY, kind, title, subtitle, target, keywords, size_bytes, mtime_unix)
+items_fts  USING fts5(title, subtitle, keywords, target,
+                      content='items', content_rowid='id',
+                      tokenize='unicode61 remove_diacritics 2')
+items_after_insert / items_after_delete / items_after_update  -- 触发器维持 FTS 与元数据一致
+idx_items_target ON items(target)
+```
+
+- 版本不符时**重建**索引（当前阶段无历史数据需要迁移）；后续迁移脚本随版本号递增。
+- `PRAGMA journal_mode=WAL`、`synchronous=NORMAL`、`busy_timeout=3000`。
+
+### 并发与写入
+
+- 写连接只有一个，`SRWLOCK` 串行化，模块内部保证"只有索引模块写库"。
+- 读连接按需创建，用空闲池复用（最多 2 个空闲），**同一个 `sqlite3*` 不会被两个线程同时使用**。
+- `spot_index_upsert` 是单事务批量提交：205 条应用写入实测 70 ms（含开始菜单扫描与 L1 填充）。
+
+### 检索
+
+- 查询串按空白切词，每个词写成 FTS5 前缀短语 `"token"*`，词间隐式 AND；引号在短语内加倍转义。
+- 只用 `bm25(items_fts, 8, 3, 2, 1)` 排序（标题权重最高），再映射到 300–700 的匹配质量分带，
+  统一走 `spot_scorer_score`（`source = SPOT_SOURCE_INDEX`），因此 L2 结果不会压过 L1 的精确/前缀命中。
+- 结果 id 与 L1 共用同一套稳定 id（应用是 FNV-1a 64 的目标路径哈希），`LauncherViewModel` 按 id 去重，
+  同 id 保留分数更高的一条。
+- 取消：调用前检查一次，另外注册 `sqlite3_progress_handler`（每 512 条指令）在长扫描中中断。
+- 结果字符串借用索引内部的链式 arena（块之间不移动），下一次同线程查询或 `destroy` 后失效，调用方需在同一次调用内复制。
+
+### 已知限制
+
+- 暂停/恢复随 F18 的扫描任务一起做；当前只支持取消。
+- `unicode61` 不切分中文词，`"文件"*` 可命中以"文件"开头的词，但无法命中词中间的字。
+- 尚未做路径规范化与跨来源去重（F18）。
 
 ## F18 监控选型（待实测）
 

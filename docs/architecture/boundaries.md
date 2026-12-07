@@ -129,6 +129,7 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 
 - 写操作只允许通过索引模块的写线程串行执行，任何其他模块不得直接 `INSERT/UPDATE`。
 - 每个读线程持有自己的连接；不得跨线程共享 `sqlite3*`。
+  （落地形态：`core/src/index/index.c` 用一个写连接 + 读连接空闲池，池里的连接同一时刻只借给一个线程。）
 - 必须设置 `busy_timeout`，并处理 `SQLITE_BUSY`（退避重试，不静默失败）。
 - FTS5 只用于 L2 全文检索；元数据与 FTS 表在同一事务内更新，避免索引与元数据不一致。
 - schema 版本记录在专用表中；迁移脚本随版本号递增，禁止破坏性降级。
@@ -243,7 +244,7 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 | 项 | 现状 | 触发阶段 | 备注 |
 | --- | --- | --- | --- |
 | llama.cpp 通信协议（HTTP / stdio JSON） | 已定 sidecar 进程，协议未定 | P10 | 不得因此把 llama.cpp 链接进主进程 |
-| SQLite schema 与迁移细节 | 只有策略，无 schema | P5 | 见第 6 节约束 |
+| SQLite schema 与迁移细节 | schema 版本 1 已实现（`items` + `items_fts` + `meta`，见 [features/14](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地)）；迁移脚本未写 | F18 | 版本不符时当前策略是重建索引 |
 | 文件变化监控（ReadDirectoryChangesW / USN Journal） | 未定 | P5 | 需先做目录规模实测 |
 | 文件内容索引范围与提取器 | 未定，默认关闭 | P11 | 需考虑性能与隐私 |
 | 向量索引实现 | 未定 | P11 | 元数据表已在规划中 |

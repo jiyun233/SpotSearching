@@ -13,12 +13,12 @@
 | --- | --- |
 | 功能条目总数 | 28（F01–F28） |
 | 已完成 | 12 |
-| 部分完成 | 3 |
-| 未开始 | 13 |
-| 加权完成度 | **48%**（部分完成按 0.5 计） |
+| 部分完成 | 5（F13、F14、F15、F16、F17） |
+| 未开始 | 11 |
+| 加权完成度 | **52%**（部分完成按 0.5 计） |
 
-计算方式：`(12 + 3 × 0.5) / 28 = 48.2%` → 取整 **48%**。
-若只统计已开工范围（P0–P2，F01–F15），完成度为 `13.5 / 15 = 90%`。
+计算方式：`(12 + 5 × 0.5) / 28 = 51.8%` → 取整 **52%**。
+若只统计已开工范围（P0–P5，F01–F19），完成度为 `14.5 / 19 = 76%`。
 
 ## 2. 按阶段
 
@@ -28,8 +28,8 @@
 | P1 搜索核心 | F03–F10 | 8 | 0 | 0 | ✅ |
 | P1 平台与界面 | F11–F14 | 2 | 2 | 0 | 🟡 |
 | P2 窗口行为 | F15 | 0 | 1 | 0 | 🟡 |
-| P3 应用发现 | F16 | 0 | 0 | 1 | ⬜ |
-| P5 索引 | F17–F19 | 0 | 0 | 3 | ⬜ |
+| P3 应用发现 | F16 | 0 | 1 | 0 | 🟡 |
+| P5 索引 | F17–F19 | 0 | 1 | 2 | 🟡 |
 | P6 设置界面 | F20 | 0 | 0 | 1 | ⬜ |
 | P7 数据与运行时 | F21 | 0 | 0 | 1 | ⬜ |
 | P8 外观 | F22 | 0 | 0 | 1 | ⬜ |
@@ -42,12 +42,12 @@
 
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
-| `core/`（C17） | ✅ 完成 | 匹配、评分、排序、引擎、缓存、线程池、配置全部实现并有测试 |
-| `platform/windows` | ✅ 完成 | 路径、UTF、日志、Shell；快捷键与图标待 P2/P3 |
-| `services/` | ✅ 完成（L0/L1） | Coordinator 与 ConfigurationManager 可用；索引/AI/插件仅接口 |
+| `core/`（C17） | ✅ 完成 | 匹配、评分、排序、引擎、缓存、线程池、配置、SQLite FTS5 索引（L2）全部实现并有测试 |
+| `platform/windows` | ✅ 完成 | 路径、UTF、日志、Shell、快捷键、托盘 |
+| `services/` | 🟡 进行中 | Coordinator（L0→L1→L2）、ConfigurationManager、应用发现可用；AI/插件仅接口 |
 | `ui/` | ✅ 完成 | Strings、LauncherViewModel 有测试；无 XAML 依赖 |
-| `apps/launcher` | 🟡 骨架 | 两个窗口可用；数据源与快捷键未接 |
-| `tests/` | ✅ 完成 | 65 个用例，MSVC 下全部通过 |
+| `apps/launcher` | 🟡 可用 | 两个窗口、Spotlight 面板、图标、快捷键与托盘已接；UWP 与增量刷新未做 |
+| `tests/` | ✅ 完成 | 82 个用例，MSVC 下全部通过 |
 | `scripts/` | ✅ 完成 | build.ps1 / test.ps1 |
 | `docs/` | ✅ 完成 | 架构边界 + 规划 + 功能细节 |
 
@@ -56,20 +56,22 @@
 | 验证项 | 结果 | 证据 |
 | --- | --- | --- |
 | MSVC 编译核心与测试 | ✅ | MSVC 19.52.37029 / Ninja / Debug，零警告 |
-| CTest 全部用例 | ✅ 65/65 | `ctest --test-dir out/build/debug` |
+| CTest 全部用例 | ✅ 82/82 | `ctest --test-dir out/build/debug` |
 | MinGW 交叉编译（C 核心） | ✅ | 早期用 gcc 16.2 验证，243 项断言 |
-| vcpkg manifest 安装 | ✅ | yyjson / spdlog / sqlite3 / gtest |
+| vcpkg manifest 安装 | ✅ | yyjson / spdlog / sqlite3（含 fts5 特性）/ gtest |
 | Release 配置构建 | ⬜ 未执行 | 待跑 `-Config Release` |
 | WinUI 3 外壳 MSBuild | ✅ | 运行时 XAML；Build Tools（MSVC 14.52）直接构建出 `SpotSearching.exe` |
 | 实际运行 Launcher | ✅ | 启动后窗口正常，中英文文案、主题样式、设置窗口导航均验证通过 |
-| 应用发现（P3） | ✅ | 开始菜单 + App Paths 共 205 项，后台索引 16 ms；搜索 `chrome` 命中 Google Chrome |
+| 应用发现（P3） | ✅ | 开始菜单 + App Paths 共 205 项，后台索引 70 ms；搜索 `chrome` 命中 Google Chrome 与 chrome |
+| 结果图标（F16） | ✅ | 搜索结果每行显示 32×32 Shell 图标（截图确认 Chrome 图标正常） |
+| L2 索引（F17） | ✅ | 库 `%LOCALAPPDATA%\SpotSearching\data\spotsearching.db`：schema_version=1、journal_mode=wal、205 条；FTS5 前缀查询 `"chrome"*` 命中 |
 
 ## 5. 下次开工建议顺序
 
-1. **F13/F15 收尾**：外壳构建通过后，补全局快捷键与单实例激活，Launcher 才具备日常可用性。
-2. **F16 应用发现**：让 L1 索引有数据，是"能搜到东西"的最小闭环。
-3. **F20 + F08 联动**：设置页控制 `maxResults` 等字段，验证配置热生效。
-4. **F17/F18**：SQLite 与文件索引，工作量大，建议独立分支推进。
+1. **F18 文件索引**：默认目录扫描 + `ReadDirectoryChangesW` 增量，把 L2 的内容源从应用换成文件。
+2. **F16 收尾**：UWP 应用枚举（`shell:AppsFolder`）与索引增量刷新。
+3. **F20 + F08 联动**：设置页控制 `maxResults`、索引目录，验证配置热生效。
+4. **F19 Windows Search**：作为 L3 深搜接入，失败静默降级。
 
 ## 6. 风险与阻塞
 

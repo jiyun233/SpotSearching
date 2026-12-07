@@ -78,6 +78,7 @@ AppServices::AppServices() : strings_(BuildStrings()) {
 
     engine_ = std::make_unique<spot::interop::Engine>();
     cache_ = std::make_unique<spot::interop::QueryCache>(512);
+    index_ = std::make_unique<spot::interop::SqliteIndex>();
     pool_ = std::make_shared<spot::interop::ThreadPool>(2, 64);
     index_alive_ = std::make_shared<std::atomic<bool>>(true);
 
@@ -85,8 +86,16 @@ AppServices::AppServices() : strings_(BuildStrings()) {
         SPOT_LOG_CRITICAL("核心服务初始化失败");
     }
 
+    const std::string database_utf8 = spot::platform::ToUtf8(paths_->DatabaseFile().native());
+    const spot_status index_status = index_->open(database_utf8);
+    if (!spot_status_ok(index_status)) {
+        SPOT_LOG_WARN("索引数据库不可用（%s），本次只使用内存索引", spot_status_name(index_status));
+        index_.reset();
+    }
+
     coordinator_ = std::make_unique<spot::services::SearchCoordinator>(*engine_, *cache_, pool_);
     coordinator_->SetMaxResults(static_cast<std::size_t>(configuration_->config().max_results));
+    coordinator_->SetIndexSource(index_.get());
 
     launcher_ = spot::ui::LauncherViewModel::Create(*coordinator_, strings_);
 
@@ -104,6 +113,7 @@ AppServices::~AppServices() {
     }
     launcher_.reset();
     coordinator_.reset();
+    index_.reset();
     pool_.reset();
     cache_.reset();
     engine_.reset();
@@ -157,13 +167,16 @@ void AppServices::IndexInstalledApps() {
     }
 
     std::size_t indexed = 0;
+    std::vector<spot_index_entry> persist;
+    persist.reserve(apps.size());
     for (std::size_t i = 0; i < apps.size(); ++i) {
         const std::string& title = index_storage_[i * 3];
         const std::string& target = index_storage_[i * 3 + 1];
         const std::string& keywords = index_storage_[i * 3 + 2];
+        const std::uint64_t id = spot::services::StableAppId(target);
 
         spot_item item{};
-        item.id = spot::services::StableAppId(target);
+        item.id = id;
         item.kind = SPOT_ITEM_APP;
         item.title = spot_str_from(title.data(), title.size());
         item.subtitle = spot_str_empty();
@@ -173,12 +186,29 @@ void AppServices::IndexInstalledApps() {
         if (spot_status_ok(engine_->add(item))) {
             ++indexed;
         }
+
+        /* 同步落一份到 L2：重启后内存索引还没填满时也能立刻命中。 */
+        spot_index_entry entry{};
+        entry.id = id;
+        entry.kind = SPOT_ITEM_APP;
+        entry.title = item.title;
+        entry.subtitle = spot_str_empty();
+        entry.target = item.target;
+        entry.keywords = item.keywords;
+        persist.push_back(entry);
+    }
+
+    if (index_ && !persist.empty()) {
+        const spot_status status = index_->upsert(persist.data(), persist.size());
+        if (!spot_status_ok(status)) {
+            SPOT_LOG_WARN("写入 L2 索引失败（%s）", spot_status_name(status));
+        }
     }
 
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
-    SPOT_LOG_INFO("应用发现完成：发现 %zu 个，入索引 %zu 个，耗时 %lld ms", apps.size(), indexed,
-                  static_cast<long long>(elapsed.count()));
+    SPOT_LOG_INFO("应用发现完成：发现 %zu 个，入索引 %zu 个，L2 条目数 %zu，耗时 %lld ms", apps.size(), indexed,
+                  index_ ? index_->count() : 0u, static_cast<long long>(elapsed.count()));
 }
 
 void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item) {

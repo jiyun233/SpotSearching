@@ -1,13 +1,16 @@
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "spot/services/search_coordinator.h"
 
 using spot::interop::Engine;
 using spot::interop::QueryCache;
+using spot::interop::SqliteIndex;
 using spot::services::SearchBatch;
 using spot::services::SearchCoordinator;
 
@@ -133,4 +136,45 @@ TEST_F(SearchCoordinatorTest, SubmitAfterShutdownReturnsZero) {
     coordinator.Shutdown();
 
     EXPECT_EQ(coordinator.Submit("code", [](const SearchBatch&) {}), 0u);
+}
+
+TEST_F(SearchCoordinatorTest, IndexSourceEmitsSecondFinalBatch) {
+    const std::filesystem::path database = std::filesystem::temp_directory_path() / "spot_coordinator_index_test.db";
+    std::error_code error;
+    std::filesystem::remove(database, error);
+    std::filesystem::remove(database.string() + "-wal", error);
+    std::filesystem::remove(database.string() + "-shm", error);
+
+    SqliteIndex index;
+    ASSERT_EQ(index.open(database.string()), SPOT_OK);
+
+    spot_index_entry entry{};
+    entry.id = 99;
+    entry.kind = SPOT_ITEM_FILE;
+    entry.title = spot_str_from_cstr("quarterly-report.xlsx");
+    entry.subtitle = spot_str_from_cstr("C:/Docs");
+    entry.target = spot_str_from_cstr("C:/Docs/quarterly-report.xlsx");
+    ASSERT_EQ(index.upsert(&entry, 1), SPOT_OK);
+
+    SearchCoordinator coordinator(*engine, *cache, nullptr);
+    coordinator.SetIndexSource(&index);
+
+    std::vector<SearchBatch> batches;
+    coordinator.Submit("quarterly", [&batches](const SearchBatch& batch) { batches.push_back(batch); });
+
+    ASSERT_EQ(batches.size(), 2u);
+    EXPECT_EQ(batches[0].source, SPOT_SOURCE_FAST);
+    EXPECT_FALSE(batches[0].is_final);
+    EXPECT_TRUE(batches[0].items.empty());
+    EXPECT_EQ(batches[1].source, SPOT_SOURCE_INDEX);
+    EXPECT_TRUE(batches[1].is_final);
+    ASSERT_EQ(batches[1].items.size(), 1u);
+    EXPECT_EQ(batches[1].items[0].id, 99u);
+    EXPECT_EQ(batches[1].items[0].title, "quarterly-report.xlsx");
+    EXPECT_EQ(batches[1].items[0].target, "C:/Docs/quarterly-report.xlsx");
+
+    coordinator.SetIndexSource(nullptr);
+    std::filesystem::remove(database, error);
+    std::filesystem::remove(database.string() + "-wal", error);
+    std::filesystem::remove(database.string() + "-shm", error);
 }
