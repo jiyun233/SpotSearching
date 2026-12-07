@@ -8,6 +8,7 @@
       2. MSBuild 构建 WinUI 3 XAML 外壳（apps/launcher/SpotSearching.vcxproj）。
 
     通过 VS 自带的 Launch-VsDevShell.ps1 激活 MSVC 环境，不依赖 cmd.exe。
+    构建外壳前自动停止当前配置输出路径的运行实例，释放 exe/DLL 文件锁。
 
 .PARAMETER Config
     Debug / Release / RelWithDebInfo，与 CMakePresets.json 一一对应。
@@ -188,6 +189,27 @@ function Ensure-Vcpkg {
     return $vcpkgRoot
 }
 
+function Stop-RunningLauncher {
+    param([Parameter(Mandatory = $true)][string]$ExecutablePath)
+
+    # 只停止本次要覆盖的产物；其他检出目录、安装目录或配置的实例不受影响。
+    $running = @(Get-Process -Name 'SpotSearching' -ErrorAction SilentlyContinue |
+        Where-Object { [string]::Equals($_.Path, $ExecutablePath, [StringComparison]::OrdinalIgnoreCase) })
+    foreach ($process in $running) {
+        Write-Host "==> 停止运行中的构建产物（PID $($process.Id)）：$ExecutablePath" -ForegroundColor Cyan
+        try {
+            if (-not $process.HasExited) {
+                Stop-Process -InputObject $process -Force
+            }
+            if (-not $process.WaitForExit(5000)) {
+                throw '等待进程退出超时。'
+            }
+        } catch {
+            throw "无法停止构建产物（PID $($process.Id)），请退出该实例后重试。$($_.Exception.Message)"
+        }
+    }
+}
+
 $vsPath = Get-VsInstallationPath
 
 if ($Clean) {
@@ -226,6 +248,9 @@ if (-not $SkipUi) {
     if (-not (Test-Path $msbuild)) {
         throw "未找到 MSBuild：$msbuild"
     }
+
+    $exe = Join-Path $root "apps\launcher\x64\$Config\SpotSearching.exe"
+    Stop-RunningLauncher -ExecutablePath $exe
 
     Write-Host "==> MSBuild 构建 WinUI 3 外壳（$Config）" -ForegroundColor Cyan
     $toolset = Get-PlatformToolset -VsPath $vsPath

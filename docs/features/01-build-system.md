@@ -85,9 +85,12 @@ CI 的 windows job 调用 `build.ps1 -WarningsAsErrors`，即 `SPOT_WARNINGS_AS_
 4. 若 `.vcpkg/vcpkg.exe` 缺失 → `git clone --depth 1` + `bootstrap-vcpkg.bat`
 5. `cmake --preset <preset>`（触发 vcpkg manifest 安装到 `out/vcpkg_installed`）
 6. `cmake --build --preset <preset>`
-7. `msbuild apps\launcher\SpotSearching.vcxproj /restore /p:Configuration=... /p:Platform=x64`
+7. 停止可执行路径与当前配置输出 `apps/launcher/x64/<Configuration>/SpotSearching.exe` 相同的运行实例，
+   最多等待 5 秒释放文件锁；其他配置、其他检出目录和安装目录的实例不受影响
+8. `msbuild apps\launcher\SpotSearching.vcxproj /restore /p:Configuration=... /p:Platform=x64`
 
-`-SkipUi` 只跑 5–6，`-SkipNative` 只跑 7，`-Clean` 删除 `out/build`。
+`-SkipUi` 只跑 5–6，不停止运行实例；`-SkipNative` 只跑 7–8，`-Clean` 删除 `out/build`。
+`run.ps1` 的正常构建启动流程也会先停止同一路径的旧实例，再启动新产物。
 
 ## 路径契约（改一处必须改两处）
 
@@ -151,6 +154,8 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 
 ## 已知问题
 
+- 运行中的 exe 不能被链接器覆盖，会报 `LNK1168`（错误代码 32）；只关闭设置窗口会保留托盘进程。
+  `build.ps1` 已在外壳构建前按完整路径停止目标实例；直接调用 MSBuild 时，需要先从托盘退出应用。
 - NuGet 的 C++ 还原固定写入 `native,Version=v0.0` 资产框架，因此项目**不能**设置
   `ApplicationType=Windows Store`（那会让构建要求 `UAP,Version=v10.0` 资产，与 Build Tools 冲突）；
   这也正是采用运行时 XAML 的直接原因。
