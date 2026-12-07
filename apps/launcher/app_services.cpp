@@ -113,8 +113,9 @@ AppServices::~AppServices() {
     }
     launcher_.reset();
     coordinator_.reset();
-    index_.reset();
+    /* 线程池析构会等待在途任务结束：早于 L2 索引销毁，避免搜索任务用到已释放的索引。 */
     pool_.reset();
+    index_.reset();
     cache_.reset();
     engine_.reset();
     index_storage_.clear();
