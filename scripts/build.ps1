@@ -41,14 +41,39 @@ $preset = $presetMap[$Config]
 
 function Get-VsInstallationPath {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-    if (-not (Test-Path $vswhere)) {
-        throw '未找到 vswhere.exe。请安装 Visual Studio 2022/2026 Build Tools，并勾选“使用 C++ 的桌面开发”。'
+    if (Test-Path $vswhere) {
+        $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($path) {
+            return $path.Trim()
+        }
+        # 安装/更新 Visual Studio 期间 vswhere 可能临时返回空，退一步不加过滤器再查
+        $path = & $vswhere -latest -products * -property installationPath
+        if ($path) {
+            return $path.Trim()
+        }
     }
-    $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if (-not $path) {
-        throw '未找到 MSVC x64 工具集。请在 Visual Studio Installer 中安装“使用 C++ 的桌面开发”工作负载（含 Windows SDK 与 C++/WinRT）。若正在安装或更新 Visual Studio，请等待完成后再试。'
+
+    # 仍为空时直接扫描磁盘，避免安装期/异常状态下完全无法构建
+    $roots = @(
+        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio'),
+        (Join-Path ${env:ProgramFiles} 'Microsoft Visual Studio')
+    )
+    foreach ($root in $roots) {
+        if (-not (Test-Path $root)) {
+            continue
+        }
+        $found = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ChildItem $_.FullName -Directory -ErrorAction SilentlyContinue } |
+            Where-Object { Test-Path (Join-Path $_.FullName 'VC\Auxiliary\Build\vcvars64.bat') } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if ($found) {
+            Write-Warning "vswhere 未返回实例，回退使用：$($found.FullName)"
+            return $found.FullName
+        }
     }
-    return $path.Trim()
+
+    throw '未找到 MSVC x64 工具集。请安装 Visual Studio 的“使用 C++ 的桌面开发”工作负载；若正在安装或更新 Visual Studio，请等待完成后再试。'
 }
 
 function Enter-DevShell {
@@ -59,7 +84,17 @@ function Enter-DevShell {
         throw "未找到 Launch-VsDevShell.ps1：$launcher"
     }
 
-    & $launcher -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+    # VS 17 的参数名是 -VsInstallPath，VS 18 改成了 -VsInstallationPath；
+    # 显式传安装路径可以绕开 vswhere 自动探测（安装期间它会返回空）。
+    $parameterNames = (Get-Command $launcher).Parameters.Keys
+    $arguments = @{ Arch = 'amd64'; HostArch = 'amd64'; SkipAutomaticLocation = $true }
+    if ($parameterNames -contains 'VsInstallationPath') {
+        $arguments['VsInstallationPath'] = $VsPath
+    } elseif ($parameterNames -contains 'VsInstallPath') {
+        $arguments['VsInstallPath'] = $VsPath
+    }
+
+    & $launcher @arguments | Out-Null
 
     # Ninja 随 VS 的 CMake 组件分发，但不在 dev shell 的 PATH 中。
     $ninjaDir = Join-Path $VsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
