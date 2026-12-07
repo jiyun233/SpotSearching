@@ -28,7 +28,8 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI:
 
     void OnLaunched(winrt::Microsoft::UI::Xaml::LaunchActivatedEventArgs const& args);
 
-    winrt::Microsoft::UI::Xaml::Markup::IXamlType GetXamlType(winrt::Windows::UI::Xaml::Interop::TypeName const& type) const;
+    winrt::Microsoft::UI::Xaml::Markup::IXamlType GetXamlType(
+        winrt::Windows::UI::Xaml::Interop::TypeName const& type) const;
     winrt::Microsoft::UI::Xaml::Markup::IXamlType GetXamlType(winrt::hstring const& full_name) const;
     winrt::com_array<winrt::Microsoft::UI::Xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions();
 

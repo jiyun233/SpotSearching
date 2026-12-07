@@ -171,16 +171,37 @@ function Get-PlatformToolset {
 function Ensure-Vcpkg {
     $vcpkgRoot = Join-Path $root '.vcpkg'
     $vcpkgExe = Join-Path $vcpkgRoot 'vcpkg.exe'
-    if (Test-Path $vcpkgExe) {
-        return $vcpkgRoot
+    $manifest = Get-Content -LiteralPath (Join-Path $root 'vcpkg.json') -Raw | ConvertFrom-Json
+    $baseline = [string]$manifest.'builtin-baseline'
+    if ($baseline -notmatch '^[0-9a-fA-F]{40}$') {
+        throw 'vcpkg.json 的 builtin-baseline 必须是完整的 40 位 Git 提交哈希。'
     }
 
-    Write-Host "==> 初始化 vcpkg 到 $vcpkgRoot" -ForegroundColor Cyan
     if (-not (Test-Path $vcpkgRoot)) {
+        Write-Host "==> 初始化 vcpkg 到 $vcpkgRoot" -ForegroundColor Cyan
         & git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
         if ($LASTEXITCODE -ne 0) {
             throw 'git clone vcpkg 失败。请确认网络与 git 可用。'
         }
+    }
+
+    # 浅克隆只有最新提交；即使 vcpkg.exe 已存在，也必须确保固定 baseline 的文件可读。
+    $baselineObject = "${baseline}:versions/baseline.json"
+    $null = & git -C $vcpkgRoot rev-parse --verify --quiet $baselineObject
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "==> 获取 vcpkg 固定 baseline：$baseline" -ForegroundColor Cyan
+        & git -C $vcpkgRoot fetch --depth 1 origin $baseline
+        if ($LASTEXITCODE -ne 0) {
+            throw "获取 vcpkg baseline $baseline 失败。请确认网络与 git 可用。"
+        }
+        $null = & git -C $vcpkgRoot rev-parse --verify --quiet $baselineObject
+        if ($LASTEXITCODE -ne 0) {
+            throw "vcpkg baseline $baseline 中不存在 versions/baseline.json。"
+        }
+    }
+
+    if (Test-Path $vcpkgExe) {
+        return $vcpkgRoot
     }
     & (Join-Path $vcpkgRoot 'bootstrap-vcpkg.bat') -disableMetrics
     if ($LASTEXITCODE -ne 0) {
