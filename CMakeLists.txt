@@ -5,6 +5,29 @@ project(SpotSearching
     DESCRIPTION "Native Windows search launcher (C17 core + C++20 WinUI 3 shell)"
     LANGUAGES C CXX)
 
+# ENCODING AUTO can decode UTF-8 MSVC diagnostics through the system ANSI code page.
+# Ninja matches /showIncludes prefixes byte for byte; preserve the compiler's bytes
+# so header edits cannot silently leave objects with incompatible class layouts.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_GENERATOR MATCHES "^Ninja")
+    set(spot_probe_dir "${CMAKE_BINARY_DIR}/CMakeFiles/SpotShowIncludes")
+    file(MAKE_DIRECTORY "${spot_probe_dir}")
+    file(WRITE "${spot_probe_dir}/header.h" "\n")
+    file(WRITE "${spot_probe_dir}/main.c" "#include \"header.h\"\nint main(void) { return 0; }\n")
+    execute_process(
+        COMMAND "${CMAKE_CXX_COMPILER}" /nologo /showIncludes /c main.c
+        WORKING_DIRECTORY "${spot_probe_dir}"
+        OUTPUT_VARIABLE spot_probe_output
+        ERROR_VARIABLE spot_probe_error
+        RESULT_VARIABLE spot_probe_result
+        ENCODING NONE)
+    if(spot_probe_result EQUAL 0 AND spot_probe_output MATCHES
+       "(^|\n)([^:\n][^:\n]+:[^:\n]*[^: \n][^: \n]:?[ \t]+)([A-Za-z]:\\\\|\\./|\\.\\\\|/)")
+        set(CMAKE_CL_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_2}")
+    else()
+        message(FATAL_ERROR "Cannot detect MSVC header dependencies: ${spot_probe_output}${spot_probe_error}")
+    endif()
+endif()
+
 if(NOT WIN32)
     message(WARNING "SpotSearching 仅支持 Windows；当前平台只能构建可移植的 C 核心与测试。")
 endif()

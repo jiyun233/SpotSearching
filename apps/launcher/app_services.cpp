@@ -122,8 +122,28 @@ AppServices::AppServices() : strings_(BuildStrings()) {
             options.directories.emplace_back(spot::platform::FromUtf8(config.index_dirs[i]));
         }
         options.cache_file = paths_->FileIndexFile();
+        options.excluded_directories = {paths_->root};
         files_ = std::make_shared<spot::services::FileIndexService>(std::move(options));
         coordinator_->AddDeepSource(files_);
+        const auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+        const auto pending = std::make_shared<std::atomic<bool>>(false);
+        files_->SetChangedHandler([dispatcher, pending, alive = index_alive_, coordinator = coordinator_.get()] {
+            if (pending->exchange(true)) {
+                return;
+            }
+            try {
+                if (!dispatcher.TryEnqueue([pending, alive, coordinator] {
+                        pending->store(false);
+                        if (alive->load(std::memory_order_acquire)) {
+                            coordinator->Refresh();
+                        }
+                    })) {
+                    pending->store(false);
+                }
+            } catch (...) {
+                pending->store(false);
+            }
+        });
         files_->Start();
     }
 

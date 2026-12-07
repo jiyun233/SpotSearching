@@ -28,11 +28,14 @@ class TestSource final : public spot::services::DeepSearchSource {
         if (query == "error") {
             return SPOT_ERR_IO;
         }
-        out = {{42, SPOT_ITEM_FILE, SPOT_SOURCE_INDEX, SPOT_MATCH_EXACT, 700, std::string(query), "", "C:\\file"}};
+        if (!empty) {
+            out = {{42, SPOT_ITEM_FILE, SPOT_SOURCE_INDEX, SPOT_MATCH_EXACT, 700, std::string(query), "", "C:\\file"}};
+        }
         return SPOT_OK;
     }
     std::size_t seen_limit = 0;
     std::atomic<bool> started = false;
+    bool empty = false;
 };
 
 TEST(DeepSearch, EmitsFinalAfterSourcesAndPropagatesLimit) {
@@ -102,5 +105,36 @@ TEST(DeepSearch, ViewModelMergesApplicationAndFileWithSamePathId) {
     const auto model = spot::ui::LauncherViewModel::Create(coordinator, strings);
     model->OnQueryChanged(L"report");
     EXPECT_EQ(model->Snapshot().size(), 1u);
+}
+
+TEST(DeepSearch, SnapshotRefreshRerunsActiveQueryButDoesNotReviveCancelledOrEmptyQuery) {
+    spot::interop::Engine engine;
+    spot::interop::QueryCache cache(16);
+    spot::services::SearchCoordinator coordinator(engine, cache, nullptr);
+    coordinator.AddDeepSource(std::make_shared<TestSource>());
+    int final_batches = 0;
+    const auto first = coordinator.Submit("report", [&](const auto& batch) {
+        if (batch.is_final) {
+            ++final_batches;
+        }
+    });
+    EXPECT_GT(coordinator.Refresh(), first);
+    EXPECT_EQ(final_batches, 2);
+    coordinator.Cancel(coordinator.last_query_id());
+    EXPECT_EQ(coordinator.Refresh(), 0u);
+    coordinator.Submit("", [](const auto&) {});
+    EXPECT_EQ(coordinator.Refresh(), 0u);
+
+    auto source = std::make_shared<TestSource>();
+    spot::services::SearchCoordinator ui_coordinator(engine, cache, nullptr);
+    ui_coordinator.AddDeepSource(source);
+    const auto model = spot::ui::LauncherViewModel::Create(ui_coordinator, {});
+    model->OnQueryChanged(L"report");
+    ASSERT_EQ(model->size(), 1u);
+    source->empty = true;
+    EXPECT_NE(ui_coordinator.Refresh(), 0u);
+    EXPECT_TRUE(model->Snapshot().empty());
+    model->Reset();
+    EXPECT_EQ(ui_coordinator.Refresh(), 0u);
 }
 } // namespace

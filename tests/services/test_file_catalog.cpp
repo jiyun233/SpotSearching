@@ -127,4 +127,47 @@ TEST_F(FileCatalogTest, EnumeratesOnlyConfiguredTreeAndNotifiesRenameDelete) {
     EXPECT_EQ(catalog.Collect(cancel, entries), SPOT_ERR_CANCELLED);
     EXPECT_TRUE(entries.empty());
 }
+
+TEST_F(FileCatalogTest, ExcludesInternalTreeAndNotificationsWithoutMatchingSiblingPrefix) {
+    std::filesystem::create_directories(root / L"internal");
+    std::filesystem::create_directories(root / L"internal-other");
+    std::ofstream(root / L"internal" / L"secret.txt") << "internal";
+    std::ofstream(root / L"internal-other" / L"visible.txt") << "visible";
+    spot::interop::CancelSource cancel;
+    FileCatalog catalog({root}, false, {root / L"INTERNAL"});
+    std::vector<FileCatalogEntry> entries;
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    EXPECT_EQ(entries.size(), 4u);
+    EXPECT_FALSE(std::any_of(entries.begin(), entries.end(),
+                             [](const auto& entry) { return entry.name == "secret.txt" || entry.name == "internal"; }));
+    std::ofstream(root / L"internal" / L"cache.tmp") << "cache";
+    std::filesystem::rename(root / L"internal" / L"cache.tmp", root / L"internal" / L"cache.db");
+    for (int i = 0; i < 30; ++i) {
+        bool changed = false;
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        ASSERT_FALSE(changed);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::ofstream(root / L"internal-other" / L"new.txt") << "visible";
+    bool changed = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!changed && std::chrono::steady_clock::now() < deadline) {
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        if (!changed) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    EXPECT_TRUE(changed);
+}
+
+TEST_F(FileCatalogTest, ExcludingAncestorSkipsConfiguredRoot) {
+    spot::interop::CancelSource cancel;
+    FileCatalog catalog({root / L"sub"}, false, {root});
+    std::vector<FileCatalogEntry> entries;
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    EXPECT_TRUE(entries.empty());
+    bool changed = false;
+    ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+    EXPECT_FALSE(changed);
+}
 } // namespace

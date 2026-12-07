@@ -156,6 +156,9 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 
 ## 已知问题
 
+- 中文 MSVC 的 `/showIncludes` 若被 CMake 按错误代码页解码，Ninja 会漏记头文件依赖，
+  增量构建可能混入旧类布局并在运行时报堆损坏。顶层 CMake 用 `ENCODING NONE` 重新探测
+  原始前缀，按编译器实际输出写入 Ninja；已有错误依赖库需完整重编译一次恢复。
 - 浅克隆的最新提交可能不含 manifest 固定的历史 baseline；仅有 `vcpkg.exe` 也不代表版本信息完整。
   `build.ps1` 在每次原生构建前检查 baseline 对象，按需补取；已具备该对象时不访问网络。
 - 运行中的 exe 不能被链接器覆盖，会报 `LNK1168`（错误代码 32）；只关闭设置窗口会保留托盘进程。

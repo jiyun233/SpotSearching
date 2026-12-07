@@ -227,7 +227,7 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 ## 8. 当前状态与已知缺口
 
-已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Ninja，零警告，CTest 104/104，Debug + Release）：
+已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Ninja，零警告，CTest 108/108，Debug + Release）：
 
 - L1 匹配（exact / prefix / word-prefix / acronym / substring / fuzzy，UTF-8 码点安全）
 - 评分（匹配、新鲜度、频次、来源、固定项）与稳定排序、去重

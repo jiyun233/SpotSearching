@@ -45,9 +45,15 @@ TEST_F(FileIndexServiceTest, PublishesIsolatedSnapshotsAndTracksFilesystemChange
         std::ofstream file(root / L"files" / L"Annual Report.txt");
         file << "sample";
     }
+    std::atomic<std::size_t> notifications{0};
     FileIndexService service({{root / L"files"}, root / L"cache.db", false});
+    service.SetChangedHandler([&] {
+        EXPECT_TRUE(service.Snapshot());
+        notifications.fetch_add(1);
+    });
     ASSERT_EQ(service.Start(), SPOT_OK);
     ASSERT_TRUE(Until([&] { return service.generation() > 0; }));
+    ASSERT_TRUE(Until([&] { return notifications.load() > 0; }));
     const auto old = service.Snapshot();
     ASSERT_TRUE(old);
     spot::interop::CancelSource cancel;
@@ -101,5 +107,39 @@ TEST_F(FileIndexServiceTest, RemovingRootReplacesResultsAndCacheRespectsScope) {
     ASSERT_EQ(other.Search("secret", 20, cancel, results), SPOT_OK);
     EXPECT_TRUE(results.empty());
     other.Stop();
+}
+
+TEST_F(FileIndexServiceTest, RejectsCacheContainingExcludedTreeAndAvoidsCacheWriteFeedback) {
+    const auto internal = root / L"files" / L"internal";
+    const auto cache = internal / L"snapshot.db";
+    std::filesystem::create_directories(internal);
+    std::ofstream(internal / L"secret.txt") << "internal";
+    {
+        FileIndexService previous({{root / L"files"}, cache, false});
+        ASSERT_EQ(previous.Start(), SPOT_OK);
+        ASSERT_TRUE(Until([&] { return std::filesystem::exists(cache); }));
+        previous.Stop();
+    }
+    std::atomic<std::size_t> notifications{0};
+    std::atomic<bool> exposed = false;
+    FileIndexService service({{root / L"files"}, cache, false, {internal}});
+    service.SetChangedHandler([&] {
+        spot::interop::CancelSource cancel;
+        std::vector<spot::services::SearchItem> results;
+        if (service.Search("secret", 20, cancel, results) != SPOT_OK || !results.empty()) {
+            exposed.store(true);
+        }
+        notifications.fetch_add(1);
+    });
+    ASSERT_EQ(service.Start(), SPOT_OK);
+    ASSERT_TRUE(Until([&] { return notifications.load() > 0; }));
+    const auto generation = service.generation();
+    for (int i = 0; i < 60; ++i) {
+        std::this_thread::sleep_for(10ms);
+        EXPECT_EQ(service.generation(), generation);
+    }
+    service.Stop();
+    EXPECT_FALSE(exposed.load());
+    EXPECT_EQ(notifications.load(), 1u);
 }
 } // namespace

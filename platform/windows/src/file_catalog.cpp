@@ -68,6 +68,20 @@ bool Within(std::wstring_view path, std::wstring_view root) {
                             (root.ends_with(L"\\") || path[root.size()] == L'\\'));
 }
 
+bool Excluded(const std::filesystem::path& path, std::span<const std::filesystem::path> excluded) {
+    if (excluded.empty()) {
+        return false;
+    }
+    const auto normalized = NormalizeFilePath(path);
+    return std::any_of(excluded.begin(), excluded.end(),
+                       [&](const auto& root) { return Within(normalized.native(), root.native()); });
+}
+
+bool ReparseDirectory(DWORD attributes) {
+    constexpr DWORD mask = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
+    return (attributes & mask) == mask;
+}
+
 std::uint64_t FileReference(const std::filesystem::path& path) {
     Handle handle{CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                               OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
@@ -86,11 +100,12 @@ struct Watch {
     OVERLAPPED overlapped{};
     alignas(DWORD) std::array<std::byte, 32768> buffer{};
     bool pending = false;
-    explicit Watch(const std::filesystem::path& path)
-        : root(path),
-          directory(CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr)) {
+    std::vector<std::filesystem::path> excluded;
+    explicit Watch(const std::filesystem::path& path, std::vector<std::filesystem::path> exclusions)
+        : root(path), directory(CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
+                                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr)),
+          excluded(std::move(exclusions)) {
         overlapped.hEvent = event.get();
         Arm();
     }
@@ -129,11 +144,37 @@ struct Watch {
             return false;
         }
         DWORD bytes = 0;
-        GetOverlappedResult(directory.get(), &overlapped, &bytes, FALSE);
+        const bool success = GetOverlappedResult(directory.get(), &overlapped, &bytes, FALSE) != FALSE;
+        bool relevant = !success || bytes == 0;
+        for (std::size_t offset = 0; !relevant && offset < bytes;) {
+            constexpr auto header_size = offsetof(FILE_NOTIFY_INFORMATION, FileName);
+            if (bytes - offset < header_size) {
+                relevant = true;
+                break;
+            }
+            FILE_NOTIFY_INFORMATION record{};
+            std::memcpy(&record, buffer.data() + offset, header_size);
+            if (record.FileNameLength % sizeof(wchar_t) != 0 || record.FileNameLength > bytes - offset - header_size) {
+                relevant = true;
+                break;
+            }
+            std::wstring name(record.FileNameLength / sizeof(wchar_t), L'\0');
+            std::memcpy(name.data(), buffer.data() + offset + header_size, record.FileNameLength);
+            relevant = !Excluded(root / name, excluded);
+            if (record.NextEntryOffset == 0) {
+                break;
+            }
+            if (record.NextEntryOffset < header_size + record.FileNameLength ||
+                record.NextEntryOffset > bytes - offset) {
+                relevant = true;
+                break;
+            }
+            offset += record.NextEntryOffset;
+        }
         pending = false;
         Arm();
         /* Zero bytes / error is also dirty: a full reconciliation handles overflow. */
-        return true;
+        return relevant;
     }
 };
 
@@ -144,9 +185,13 @@ struct Volume {
     USN next_usn = 0;
     std::unordered_map<std::uint64_t, UsnRecord> records;
     std::unordered_set<std::uint64_t> scopes;
+    std::unordered_set<std::uint64_t> excluded;
 
     bool InScope(std::uint64_t file) const {
         for (std::size_t depth = 0; depth < 4096; ++depth) {
+            if (excluded.contains(file)) {
+                return false;
+            }
             if (scopes.contains(file)) {
                 return true;
             }
@@ -271,10 +316,10 @@ std::uint64_t NameId(std::uint32_t parent, std::string_view name) {
 }
 
 spot_status ScanDirectory(const std::filesystem::path& root, const interop::CancelSource& cancel,
-                          std::vector<FileCatalogEntry>& out) {
+                          std::span<const std::filesystem::path> excluded, std::vector<FileCatalogEntry>& out) {
     const DWORD attributes = GetFileAttributesW(root.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-        (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || Excluded(root, excluded)) {
         return SPOT_OK;
     }
     const auto root_ordinal = static_cast<std::uint32_t>(out.size());
@@ -303,7 +348,8 @@ spot_status ScanDirectory(const std::filesystem::path& root, const interop::Canc
                 return SPOT_ERR_CANCELLED;
             }
             const std::wstring_view name{data.cFileName};
-            if (name == L"." || name == L".." || (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            if (name == L"." || name == L".." || ReparseDirectory(data.dwFileAttributes) ||
+                ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && Excluded(directory / name, excluded))) {
                 continue;
             }
             if (out.size() >= UINT32_MAX) {
@@ -425,6 +471,7 @@ bool IsUsnCheckpointValid(UsnCheckpoint checkpoint, std::uint64_t current_journa
 struct FileCatalog::Impl {
     using Children = std::unordered_map<std::uint64_t, std::vector<const UsnRecord*>>;
     std::vector<std::filesystem::path> directories;
+    std::vector<std::filesystem::path> excluded;
     std::map<std::wstring, std::unique_ptr<Volume>> volumes;
     std::vector<std::unique_ptr<Watch>> watches;
     bool try_ntfs = true;
@@ -435,7 +482,10 @@ struct FileCatalog::Impl {
         watches.clear();
         std::unordered_set<std::wstring> attempted;
         for (const auto& directory : directories) {
-            watches.push_back(std::make_unique<Watch>(directory));
+            if (Excluded(directory, excluded)) {
+                continue;
+            }
+            watches.push_back(std::make_unique<Watch>(directory, excluded));
             if (!try_ntfs || directory.native().starts_with(L"\\\\")) {
                 continue;
             }
@@ -460,6 +510,15 @@ struct FileCatalog::Impl {
                 found->second->scopes.insert(FileReference(directory));
             }
         }
+        for (const auto& directory : excluded) {
+            const auto found = volumes.find(directory.root_path().native());
+            if (found != volumes.end()) {
+                const auto id = FileReference(directory);
+                if (id != 0) {
+                    found->second->excluded.insert(id);
+                }
+            }
+        }
         initialized = true;
         return SPOT_OK;
     }
@@ -469,7 +528,7 @@ struct FileCatalog::Impl {
         const auto root_id = FileReference(directory);
         const DWORD attributes = GetFileAttributesW(directory.c_str());
         if (root_id == 0 || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-            (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || Excluded(directory, excluded)) {
             return SPOT_OK;
         }
         const auto root_ordinal = static_cast<std::uint32_t>(out.size());
@@ -508,10 +567,12 @@ struct FileCatalog::Impl {
     }
 };
 
-FileCatalog::FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs)
+FileCatalog::FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs,
+                         std::vector<std::filesystem::path> excluded)
     : impl_(std::make_unique<Impl>()) {
     impl_->directories = NormalizeIndexDirectories(std::move(directories));
     impl_->try_ntfs = try_ntfs;
+    impl_->excluded = NormalizeIndexDirectories(std::move(excluded));
 }
 FileCatalog::~FileCatalog() = default;
 
@@ -530,7 +591,7 @@ spot_status FileCatalog::Collect(const interop::CancelSource& cancel, std::vecto
             if (cancel.cancelled()) {
                 return SPOT_ERR_CANCELLED;
             }
-            if (id != record.parent && (record.attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+            if (id != record.parent && !ReparseDirectory(record.attributes) && !volume->excluded.contains(id)) {
                 tree[record.parent].push_back(&record);
             }
         }
@@ -542,7 +603,7 @@ spot_status FileCatalog::Collect(const interop::CancelSource& cancel, std::vecto
         }
         const auto found = impl_->volumes.find(directory.root_path().native());
         const spot_status status = found == impl_->volumes.end()
-                                       ? ScanDirectory(directory, cancel, out)
+                                       ? ScanDirectory(directory, cancel, impl_->excluded, out)
                                        : impl_->AppendNtfs(children.at(found->first), directory, cancel, out);
         if (status != SPOT_OK) {
             out.clear();

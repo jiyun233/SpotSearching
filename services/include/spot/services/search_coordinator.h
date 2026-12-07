@@ -80,6 +80,10 @@ class SearchCoordinator {
     /* 返回 Query ID；返回 0 表示已停止服务或线程池拒绝提交。 */
     std::uint64_t Submit(std::string_view query, Sink sink);
 
+    /* UI thread: rerun the active query after a data-source snapshot changes.
+     * Cancelled/reset/empty queries are never revived. */
+    std::uint64_t Refresh();
+
     void Cancel(std::uint64_t query_id);
 
     void Shutdown();
@@ -109,6 +113,7 @@ class SearchCoordinator {
     std::uint64_t last_query_id_ = 0;
     std::shared_ptr<interop::CancelSource> active_cancel_;
     Sink active_sink_;
+    std::string active_query_;
     std::size_t max_results_ = 20;
     std::atomic<bool> shutting_down_{false};
 };

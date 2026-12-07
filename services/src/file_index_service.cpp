@@ -14,7 +14,7 @@
 
 namespace spot::services {
 namespace {
-bool SameRoots(const interop::FileIndex& index, const std::vector<std::filesystem::path>& roots) {
+bool SameScope(const interop::FileIndex& index, const FileIndexOptions& options) {
     std::vector<std::filesystem::path> cached;
     for (std::size_t i = 0; i < index.size(); ++i) {
         spot_file_entry entry{};
@@ -24,16 +24,53 @@ bool SameRoots(const interop::FileIndex& index, const std::vector<std::filesyste
         if (entry.parent == SPOT_FILE_NO_PARENT) {
             cached.emplace_back(platform::FromUtf8(interop::View(entry.name)));
         }
+        if (entry.kind == SPOT_ITEM_FOLDER && !options.excluded_directories.empty()) {
+            std::size_t required = 0;
+            index.path(static_cast<std::uint32_t>(i), {}, required);
+            std::string text(required, '\0');
+            if (index.path(static_cast<std::uint32_t>(i), text, required) != SPOT_OK) {
+                return false;
+            }
+            text.resize(required - 1);
+            const auto path = platform::NormalizeFilePath(platform::FromUtf8(text));
+            for (const auto& excluded : options.excluded_directories) {
+                const auto& name = path.native();
+                const auto& root = excluded.native();
+                if (name == root || (name.size() > root.size() && name.starts_with(root) &&
+                                     (root.ends_with(L"\\") || name[root.size()] == L'\\'))) {
+                    return false;
+                }
+            }
+        }
     }
-    return platform::NormalizeIndexDirectories(std::move(cached)) == roots;
+    return platform::NormalizeIndexDirectories(std::move(cached)) == options.directories;
 }
 } // namespace
 
 FileIndexService::FileIndexService(FileIndexOptions options) : options_(std::move(options)) {
     options_.directories = platform::NormalizeIndexDirectories(std::move(options_.directories));
+    options_.excluded_directories = platform::NormalizeIndexDirectories(std::move(options_.excluded_directories));
 }
 FileIndexService::~FileIndexService() {
     Stop();
+}
+
+void FileIndexService::SetChangedHandler(std::function<void()> handler) {
+    std::lock_guard lock(mutex_);
+    changed_handler_ = std::move(handler);
+}
+
+void FileIndexService::NotifyChanged() {
+    std::function<void()> handler;
+    {
+        std::lock_guard lock(mutex_);
+        if (!stopping_) {
+            handler = changed_handler_;
+        }
+    }
+    if (handler) {
+        handler();
+    }
 }
 
 std::shared_ptr<const interop::FileIndex> FileIndexService::Snapshot() const noexcept {
@@ -209,17 +246,25 @@ void FileIndexService::Run() {
         }
         try {
             if (!catalog) {
-                catalog = std::make_unique<platform::FileCatalog>(options.directories, options.try_ntfs);
+                catalog = std::make_unique<platform::FileCatalog>(options.directories, options.try_ntfs,
+                                                                  options.excluded_directories);
             }
             if (restore && !options.cache_file.empty()) {
                 restore = false;
                 auto cached = std::make_shared<interop::FileIndex>();
                 if (cached->load(platform::ToUtf8(options.cache_file.native()), cancel.get()) == SPOT_OK &&
-                    SameRoots(*cached, options.directories)) {
-                    std::lock_guard lock(mutex_);
-                    if (!cancel->cancelled() && revision == revision_ && !paused_) {
-                        snapshot_.store(std::move(cached), std::memory_order_release);
-                        generation_.fetch_add(1);
+                    SameScope(*cached, options)) {
+                    bool published = false;
+                    {
+                        std::lock_guard lock(mutex_);
+                        if (!cancel->cancelled() && revision == revision_ && !paused_) {
+                            snapshot_.store(std::move(cached), std::memory_order_release);
+                            generation_.fetch_add(1);
+                            published = true;
+                        }
+                    }
+                    if (published) {
+                        NotifyChanged();
                     }
                 }
             }
@@ -283,6 +328,7 @@ void FileIndexService::Run() {
                 state_.store(StateCode::Idle);
             }
             dirty = false;
+            NotifyChanged();
             const auto elapsed =
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started)
                     .count();

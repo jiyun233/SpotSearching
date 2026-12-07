@@ -49,7 +49,8 @@ spot_status ParseUsnRecords(std::span<const std::byte> buffer, std::vector<UsnRe
  * between updates; destructor cancels and drains pending directory IO. */
 class FileCatalog {
   public:
-    explicit FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs = true);
+    explicit FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs = true,
+                         std::vector<std::filesystem::path> excluded = {});
     ~FileCatalog();
     FileCatalog(const FileCatalog&) = delete;
     FileCatalog& operator=(const FileCatalog&) = delete;

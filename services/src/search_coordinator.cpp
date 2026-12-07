@@ -90,6 +90,7 @@ std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink) {
         }
         active_cancel_ = cancel;
         active_sink_ = std::move(sink);
+        active_query_.assign(query);
         limit = max_results_;
     }
 
@@ -144,6 +145,21 @@ std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink) {
     }
     SPOT_LOG_WARN("search task submit failed (%s)", spot_status_name(submitted));
     return 0;
+}
+
+std::uint64_t SearchCoordinator::Refresh() {
+    std::string query;
+    Sink sink;
+    {
+        std::lock_guard lock(mutex_);
+        if (shutting_down_.load(std::memory_order_acquire) || !active_cancel_ || active_cancel_->cancelled() ||
+            active_query_.empty()) {
+            return 0;
+        }
+        query = active_query_;
+        sink = active_sink_;
+    }
+    return Submit(query, std::move(sink));
 }
 
 void SearchCoordinator::RunJob(void* user, const spot_cancel_source*) {

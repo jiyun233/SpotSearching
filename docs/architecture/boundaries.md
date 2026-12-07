@@ -261,7 +261,7 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 | --- | --- | --- | --- |
 | llama.cpp 通信协议（HTTP / stdio JSON） | 已定 sidecar 进程，协议未定 | P10 | 不得因此把 llama.cpp 链接进主进程 |
 | SQLite schema 与迁移细节 | schema 版本 1 已实现（`items` + `items_fts` + `meta`，见 [features/14](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地)）；迁移脚本未写 | F18 | 版本不符时当前策略是重建索引 |
-| 文件变化监控（ReadDirectoryChangesW / USN Journal） | 未定 | P5 | 需先做目录规模实测 |
+| 文件变化监控（ReadDirectoryChangesW / USN Journal） | 双路径已实现，目录路径已验证 | P5 | 特权 NTFS 实盘验证与高频增量压实待完成 |
 | 文件内容索引范围与提取器 | 未定，默认关闭 | P11 | 需考虑性能与隐私 |
 | 向量索引实现 | 未定 | P11 | 元数据表已在规划中 |
 | 插件权限与沙箱 | 未定，插件默认不加载 | P13 | 见第 11 节 |

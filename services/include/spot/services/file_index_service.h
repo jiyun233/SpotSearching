@@ -3,6 +3,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -17,6 +18,7 @@ struct FileIndexOptions {
     std::vector<std::filesystem::path> directories;
     std::filesystem::path cache_file;
     bool try_ntfs = true;
+    std::vector<std::filesystem::path> excluded_directories;
 };
 
 class FileIndexService final : public DeepSearchSource, public IndexCoordinator {
@@ -33,6 +35,7 @@ class FileIndexService final : public DeepSearchSource, public IndexCoordinator 
     spot_status UnregisterDirectory(const std::filesystem::path& directory) override;
     spot_status Start() override;
     void Stop();
+    void SetChangedHandler(std::function<void()> handler);
     void Pause() override;
     void Resume() override;
     spot_status Rebuild() override;
@@ -48,12 +51,14 @@ class FileIndexService final : public DeepSearchSource, public IndexCoordinator 
     void Run();
     void Invalidate();
     void SetWorkerState(StateCode state, std::uint64_t revision);
+    void NotifyChanged();
 
     FileIndexOptions options_;
     mutable std::mutex mutex_;
     std::condition_variable wake_;
     std::thread worker_;
     std::shared_ptr<interop::CancelSource> active_cancel_;
+    std::function<void()> changed_handler_;
     std::uint64_t revision_ = 1;
     bool stopping_ = false;
     bool paused_ = false;
