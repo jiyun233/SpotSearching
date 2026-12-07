@@ -52,11 +52,11 @@ App::App() {
     }
 }
 
-Markup::IXamlType App::GetXamlType(winrt::Windows::UI::Xaml::Interop::TypeName const& type) {
+Markup::IXamlType App::GetXamlType(Windows::UI::Xaml::Interop::TypeName const& type) const {
     return metadata_provider_.GetXamlType(type);
 }
 
-Markup::IXamlType App::GetXamlType(hstring const& full_name) {
+Markup::IXamlType App::GetXamlType(hstring const& full_name) const {
     return metadata_provider_.GetXamlType(full_name);
 }
 

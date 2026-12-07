@@ -75,9 +75,9 @@ LauncherWindow::LauncherWindow() {
     ApplyLocalizedText();
     BindEvents();
     BuildMotion();
-    ApplyTheme(::SpotSearching::AppServices::Instance().theme());
+    ApplyTheme(AppServices::Instance().theme());
 
-    auto& services = ::SpotSearching::AppServices::Instance();
+    const auto& services = AppServices::Instance();
     view_model_ = services.launcher();
 
     auto dispatcher = window_.DispatcherQueue();
@@ -89,9 +89,8 @@ LauncherWindow::LauncherWindow() {
             }
             (void)is_final;
             std::vector<spot::ui::LauncherItem> snapshot = items;
-            /* 结果在 worker 线程产生，必须切回 UI 线程再碰 XAML。 */
             dispatcher.TryEnqueue([weak_self, snapshot = std::move(snapshot)]() {
-                if (auto self = weak_self.get()) {
+                if (const auto self = weak_self.get()) {
                     self->RenderItems(snapshot);
                 }
             });
