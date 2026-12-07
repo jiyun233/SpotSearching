@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="RelWithDebInfo|x64">
+      <Configuration>RelWithDebInfo</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{6C1A7D42-3F8B-4E59-A0C7-9B2D5E4F8A13}</ProjectGuid>
+    <RootNamespace>SpotSearching</RootNamespace>
+    <ProjectName>SpotSearching</ProjectName>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <MinimumVisualStudioVersion>16.0</MinimumVisualStudioVersion>
+    <AppContainerApplication>false</AppContainerApplication>
+    <AppxPackage>false</AppxPackage>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!--
+      WinUI 3 的 XAML 代码生成依赖 Windows 应用（UWP/WinUI）生成工具。
+      缺少该工作负载时 MSBuild 会报 MSB8020；此时请用 -SkipUi 构建原生层，
+      或在 Visual Studio Installer 中安装「Windows 应用程序开发」工作负载。
+    -->
+    <ApplicationType>Windows Store</ApplicationType>
+    <ApplicationTypeRevision>10.0</ApplicationTypeRevision>
+    <!-- SDK 版本需为已安装的具体版本；build.ps1 会按本机检测结果覆盖 -->
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <WindowsTargetPlatformMinVersion>10.0.17763.0</WindowsTargetPlatformMinVersion>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>false</EnableMsixTooling>
+    <CppWinRTEnabled>true</CppWinRTEnabled>
+    <!-- 使用 NuGet 包内的 cppwinrt.exe（包根下的 bin\）；否则目标会去 build\native\ 找 -->
+    <CppWinRTPackage>true</CppWinRTPackage>
+    <CppWinRTOptimized>true</CppWinRTOptimized>
+    <CppWinRTRootNamespaceAutoMerge>true</CppWinRTRootNamespaceAutoMerge>
+    <MinimalCoreWin>true</MinimalCoreWin>
+  </PropertyGroup>
+
+  <!--
+    原生静态库由 CMake 构建（scripts/build.ps1 会先跑 CMake 再跑 MSBuild）。
+    下面的路径约定见 docs/architecture/boundaries.md「构建边界」。
+    PlatformToolset 默认 v145（VS 2026）；build.ps1 会按实际安装的版本覆盖。
+  -->
+  <PropertyGroup>
+    <SpotRoot>$(MSBuildThisFileDirectory)..\..\</SpotRoot>
+    <SpotVcpkgTriplet Condition="'$(SpotVcpkgTriplet)' == ''">x64-windows</SpotVcpkgTriplet>
+    <SpotVcpkgInstalled>$(SpotRoot)out\vcpkg_installed\$(SpotVcpkgTriplet)</SpotVcpkgInstalled>
+    <SpotPresetName Condition="'$(Configuration)' == 'Debug'">debug</SpotPresetName>
+    <SpotPresetName Condition="'$(Configuration)' == 'Release'">release</SpotPresetName>
+    <SpotPresetName Condition="'$(Configuration)' == 'RelWithDebInfo'">relwithdebinfo</SpotPresetName>
+    <SpotNativeLibDir Condition="'$(SpotNativeLibDir)' == ''">$(SpotRoot)out\build\$(SpotPresetName)\lib</SpotNativeLibDir>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'RelWithDebInfo'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+
+  <!--
+    部分 Build Tools 安装下 MSBuild 无法自动定位 Windows SDK（WindowsSdkDir 为空），
+    导致 CppWinRT 目标报 MSB8036。这里在导入 Cpp.props 之前做一次兜底解析。
+  -->
+  <PropertyGroup>
+    <WindowsSdkDir Condition="'$(WindowsSdkDir)' == ''">$(Registry:HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Kits\Installed Roots@KitsRoot10)</WindowsSdkDir>
+    <UniversalCRTSdkDir Condition="'$(UniversalCRTSdkDir)' == ''">$(WindowsSdkDir)</UniversalCRTSdkDir>
+    <WindowsSDKVersion Condition="'$(WindowsSDKVersion)' == ''">$(WindowsTargetPlatformVersion)\</WindowsSDKVersion>
+    <UCRTVersion Condition="'$(UCRTVersion)' == ''">$(WindowsTargetPlatformVersion)</UCRTVersion>
+    <TargetPlatformVersion>$(WindowsTargetPlatformVersion)</TargetPlatformVersion>
+    <TargetPlatformMinVersion>$(WindowsTargetPlatformMinVersion)</TargetPlatformMinVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)' == 'Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)' == 'RelWithDebInfo|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+
+  <!--
+    不通过解决方案（.sln）直接构建 .vcxproj 时，VC 目标要求显式给出 OutDir/IntDir，
+    否则会报 "没有为项目设置 BaseOutputPath/OutputPath"。
+  -->
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)x64\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)obj\x64\$(Configuration)\</IntDir>
+    <OutDirWasSpecified>true</OutDirWasSpecified>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <WarningLevel>Level4</WarningLevel>
+      <ConformanceMode>true</ConformanceMode>
+      <AdditionalIncludeDirectories>$(SpotRoot)core\include;$(SpotRoot)core\cpp\include;$(SpotRoot)platform\windows\include;$(SpotRoot)services\include;$(SpotRoot)ui\include;$(SpotVcpkgInstalled)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32;_WINDOWS;UNICODE;_UNICODE;NOMINMAX;WIN32_LEAN_AND_MEAN;WINRT_LEAN_AND_MEAN;_WIN32_WINNT=0x0A00;SPDLOG_COMPILED_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/utf-8 /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(SpotNativeLibDir);$(SpotVcpkgInstalled)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>spot_ui.lib;spot_services.lib;spot_platform.lib;spot_core.lib;spdlog.lib;yyjson.lib;shell32.lib;ole32.lib;windowsapp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <Manifest>
+      <AdditionalManifestFiles>app.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
+    </Manifest>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ClInclude Include="pch.h" />
+    <ClInclude Include="app_services.h" />
+    <ClInclude Include="App.xaml.h" />
+    <ClInclude Include="LauncherWindow.xaml.h" />
+    <ClInclude Include="ManagerWindow.xaml.h" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ClCompile Include="pch.cpp">
+      <PrecompiledHeader>Create</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="app_services.cpp" />
+    <ClCompile Include="App.xaml.cpp" />
+    <ClCompile Include="LauncherWindow.xaml.cpp" />
+    <ClCompile Include="ManagerWindow.xaml.cpp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ApplicationDefinition Include="App.xaml" />
+    <Page Include="LauncherWindow.xaml" />
+    <Page Include="ManagerWindow.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PRIResource Include="Strings\**\*.resw" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="app.manifest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.240923002" />
+    <PackageReference Include="Microsoft.Windows.CppWinRT" Version="2.0.240111.5" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
+  </ItemGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+
+</Project>

@@ -1,0 +1,309 @@
+# TODO 清单
+
+> 状态约定：`[x]` 已完成并验证 · `[~]` 部分完成 · `[ ]` 未开始
+> 功能编号 `Fxx` 全局唯一；"细节"列指向 `docs/features/` 下的实现说明。
+> 进度汇总见 [progress.md](progress.md)。新增条目必须同时更新进度表。
+
+---
+
+## P0 · 工程与基础设施
+
+### F01 构建系统与依赖管理 `[x]`
+- [x] CMake 目标划分：`spot_core` / `spot_core_cpp` / `spot_platform` / `spot_services` / `spot_ui`
+- [x] `CMakePresets.json`：debug / release / relwithdebinfo / test
+- [x] 产物路径契约：`out/build/<preset>/lib`
+- [x] vcpkg manifest + 固定 `builtin-baseline`
+- [x] 本地 `.vcpkg/` bootstrap，依赖装到 `out/vcpkg_installed/`
+- [x] `scripts/build.ps1`（Launch-VsDevShell 激活 + CMake + MSBuild）
+- [x] `scripts/test.ps1`（构建 + ctest）
+- [x] `scripts/run.ps1` + CLion 运行按钮（`.idea/runConfigurations`：Run / Build / Test）
+- [x] MSVC 2026 / Windows SDK 26100 实机编译通过
+- [ ] MSBuild 构建 WinUI 外壳（NuGet 还原与 cppwinrt 已跑通；缺少「Windows 应用程序开发」工作负载，MSB8020）
+- [ ] CI 流水线（并入 F28）
+
+细节：[01-build-system.md](../features/01-build-system.md)
+
+### F02 仓库规范与文档 `[x]`
+- [x] `.gitignore`、`git init`（main 分支）
+- [x] `LICENSE`（Apache-2.0）
+- [x] `AGENTS.md`（现状与改动指引）
+- [x] `docs/architecture/boundaries.md`（硬约束）
+- [x] 规划文档：本清单 + 进度表 + 功能细节
+- [ ] `README.md`（面向外部使用者，待产品名与截图确定）
+
+---
+
+## P1 · 搜索核心
+
+### F03 匹配算法 `[x]`
+- [x] exact / prefix / word-prefix / acronym / substring / fuzzy 六种规则
+- [x] 质量分带单调（1000 / 800-880 / 700-750 / 600-640 / 450-520 / 300-400）
+- [x] UTF-8 码点边界安全，不切进多字节字符
+- [x] 模糊匹配密度阈值（≥ 0.5）
+- [x] 单元测试覆盖各规则与边界
+- [ ] 非 ASCII 大小写折叠（设计为索引侧预归一，随 F16/F17 落地）
+- [ ] 拼音/首字母（不在 v1 范围，插件或 AI 层扩展）
+
+细节：[03-matching.md](../features/03-matching.md)
+
+### F04 评分与排序 `[x]`
+- [x] 权重：匹配 700 / 新鲜度 150 / 频次 120 / 来源 30
+- [x] 频次在 50 次饱和；`pinned` 额外 +1100 保证置顶
+- [x] 稳定排序（score 降序，同分 id 升序），归并实现
+- [x] 按 id 去重保留最高分且保持相对顺序
+- [x] 截断到结果上限
+- [x] 单元测试（分量、饱和、置顶、空输入）
+
+细节：[04-scoring.md](../features/04-scoring.md)
+
+### F05 L1 内存引擎 `[x]`
+- [x] 条目增删，id 唯一（重复返回 `ALREADY_EXISTS`）
+- [x] 四字段探测：标题 100% / 别名 95% / 副标题 90% / 路径 85%
+- [x] 查询未命中即丢弃，结果排序 + 去重 + 截断
+- [x] 搜索过程检查取消源
+- [ ] 倒排/前缀索引（条目数超过实测阈值后再引入）
+
+细节：[05-l1-engine.md](../features/05-l1-engine.md)
+
+### F06 L0 查询缓存 `[x]`
+- [x] 查询 → 条目列表，重复记录累加使用次数
+- [x] LRU 淘汰（容量上限）+ 按时间剪枝
+- [x] ASCII 大小写不敏感键，缓存自持字符串副本
+- [x] 命中批次标记为 `SPOT_SOURCE_CACHE`
+- [ ] 持久化到磁盘（F21）
+
+细节：[06-l0-cache.md](../features/06-l0-cache.md)
+
+### F07 线程池与取消 `[x]`
+- [x] 固定线程数（1..64），有界队列
+- [x] 取消源：引用计数 + `Interlocked`，可跨任务共享
+- [x] 出队与执行前双重取消检查
+- [x] 队列满返回 `BUFFER_TOO_SMALL`，上层内联降级
+- [x] 单元测试（全部执行、取消跳过、非法配置）
+- [ ] 任务超时控制（F17 索引任务需要时补）
+
+细节：[07-scheduler.md](../features/07-scheduler.md)
+
+### F08 配置持久化 `[x]`
+- [x] JSON 读写（yyjson），UTF-8 路径经 `_wfopen`
+- [x] 默认值、越界钳制（结果数 1..200、日志等级 0..5）
+- [x] 未知字段忽略，向前兼容
+- [x] 索引目录增删与去重
+- [x] round-trip / 损坏文件 / 缺失文件测试
+- [ ] 原子写（临时文件 + rename，F21）
+- [ ] 运行时热生效（F21）
+
+细节：[08-configuration.md](../features/08-configuration.md)
+
+### F09 C ABI 与 RAII 封装 `[x]`
+- [x] 全部句柄 opaque，`spot_status` 表达失败
+- [x] `spot_str` 借用语义与所有权规则
+- [x] `interop.hpp`：Engine / QueryCache / Config / ThreadPool / CancelSource / ResultList
+- [x] 无异常穿越 C 边界，包装层 `noexcept`
+- [ ] ABI 兼容性检查脚本（F27 插件前）
+
+细节：[02-c-abi.md](../features/02-c-abi.md)
+
+### F10 渐进式搜索调度 `[x]`
+- [x] Query ID 单调递增，旧批次一律丢弃
+- [x] L0 同步命中 → L1 异步批次（`is_final` 标记）
+- [x] 线程池提交失败时内联执行
+- [x] 取消源随查询传递，新查询取消旧查询
+- [x] ViewModel 侧按 id 合并、排序、选中钳制
+- [ ] L2（SQLite）接入（F17）
+- [ ] L3 深搜与插件源（F19/F27）
+- [ ] 跨层结果融合重评分（F25 一并设计）
+
+细节：[09-search-coordinator.md](../features/09-search-coordinator.md)
+
+---
+
+## P1 · 平台与界面
+
+### F11 平台层 `[x]`
+- [x] `AppPaths`：`%LOCALAPPDATA%\SpotSearching\{config,data,cache,logs,models,plugins}`
+- [x] UTF-8 ↔ UTF-16 转换（唯一转换点）
+- [x] 日志：spdlog 轮转（5MB×3）+ core sink 桥接
+- [x] `OpenWithShell`（ShellExecuteW）
+- [ ] 全局快捷键（F15）
+- [ ] 图标提取（F16）
+
+细节：[10-platform-layer.md](../features/10-platform-layer.md)
+
+### F12 国际化 `[x]`
+- [x] `Strings/zh-CN`、`Strings/en-US` 资源文件
+- [x] `ResourceLoader` 注入 `Strings::Lookup`
+- [x] `{0}` 占位符格式化，禁止拼接句子
+- [x] 缺失 key 回退为 key 本身
+- [x] core 只返回错误码，不含文案
+- [ ] 语言设置运行时切换（F22）
+
+细节：[11-i18n.md](../features/11-i18n.md)
+
+### F13 Launcher 窗口 `[~]`
+- [x] XAML 布局：搜索框、结果列表、空态、状态栏、设置入口
+- [x] ViewModel：批次合并、按分排序、选中项钳制
+- [x] 键盘：Enter 打开、↑/↓ 选择、Esc 关闭
+- [x] 打开目标成功后写回 L0 缓存（学习回路）
+- [x] 结果条目在代码中构建（不依赖 IDL runtimeclass）
+- [x] 后台结果经 `DispatcherQueue` 切回 UI 线程
+- [ ] 应用/文件数据源（F16/F17）
+- [ ] 结果图标与文件预览
+- [ ] 全局快捷键唤起、失焦隐藏、透明样式（F15）
+
+细节：[12-launcher-window.md](../features/12-launcher-window.md)
+
+### F14 Manager 窗口 `[~]`
+- [x] NavigationView 九个分区骨架
+- [x] 分区标题/描述走 resw（中英）
+- [x] 与 Launcher 同进程，关闭不影响 Launcher
+- [ ] 各分区真实控件（F20）
+- [ ] 目录管理、索引状态、配置读写联动（F17/F20/F21）
+
+细节：[13-manager-window.md](../features/13-manager-window.md)
+
+---
+
+## P2 · 窗口行为
+
+### F15 全局快捷键与单实例 `[~]`
+- [x] 命名互斥体检测重复启动
+- [ ] 重复启动时激活已有 Launcher（窗口枚举 + `SetForegroundWindow` 回退策略）
+- [ ] `Alt+Space` 注册/注销与冲突提示
+- [ ] Launcher 失焦隐藏、再次唤起时清空与聚焦策略
+- [ ] 单实例互斥体在退出/崩溃后的清理验证
+
+细节：[12-launcher-window.md](../features/12-launcher-window.md#待办-f15-窗口行为)
+
+---
+
+## P3 · 应用发现
+
+### F16 应用发现与 L1 填充 `[ ]`
+- [ ] 开始菜单 `.lnk` 扫描（`IShellLink`）
+- [ ] `App Paths` 注册表项
+- [ ] UWP 应用与 Win32 去重
+- [ ] 图标提取与缓存（`IShellItemImageFactory`）
+- [ ] 启动后异步填充，不阻塞 UI 与首帧
+- [ ] 增量刷新（目录时间戳或复用 F18 监控）
+
+细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md)
+
+---
+
+## P5 · 索引
+
+### F17 SQLite 索引层 `[ ]`
+- [ ] schema（文件元数据、FTS5 虚表、schema 版本表）
+- [ ] WAL + 单写线程 + 每线程读连接
+- [ ] 写合并/批量提交，busy_timeout 与退避重试
+- [ ] FTS5 查询与结果映射到统一 item id
+- [ ] 索引任务暂停/恢复/取消（复用 F07）
+
+### F18 文件索引与监控 `[ ]`
+- [ ] 默认目录：Desktop / Documents / Downloads / Pictures / Videos
+- [ ] 用户自定义目录（从 F08 配置读取）
+- [ ] 变化监控选型：`ReadDirectoryChangesW` vs USN Journal（需实测决定）
+- [ ] 增量更新、路径规范化、跨来源去重
+- [ ] 索引状态标记（idle/scanning/paused/error）
+
+### F19 Windows Search 接入 `[ ]`
+- [ ] 接口选型：OLE DB Provider vs `Windows.Storage.Search`
+- [ ] 查询结果映射与去重（与 F18 合并）
+- [ ] 失败降级：Windows Search 不可用时静默跳过
+
+细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md)
+
+---
+
+## P6 · 设置界面
+
+### F20 设置页控件 `[ ]`
+- [ ] General（开机启动、快捷键）
+- [ ] Indexing（目录增删、状态、重建）
+- [ ] Search（范围、排序偏好、结果数）
+- [ ] AI / Web Search / Plugins / Appearance / Language / Advanced
+- [ ] 错误码 → 资源键映射表（`spot_status` 全覆盖）
+
+细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)
+
+---
+
+## P7 · 数据与运行时
+
+### F21 历史记录与持久化 `[ ]`
+- [ ] 查询历史、启动历史（SQLite）
+- [ ] L0 缓存持久化与启动加载
+- [ ] 配置原子写（临时文件 + rename）
+- [ ] 配置热生效（保存后无需重启）
+
+细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)
+
+---
+
+## P8 · 外观
+
+### F22 主题与动画 `[ ]`
+- [ ] 明/暗主题跟随系统与手动覆盖
+- [ ] 亚克力/透明背景（unpackaged 可行性验证）
+- [ ] 结果列表入场动画与无障碍（高对比度、屏幕阅读器）
+
+细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)
+
+---
+
+## P9-P11 · AI
+
+### F23 AI Provider 框架 `[ ]`
+- [ ] Provider 注册表与能力位（Chat/Embedding/Rerank/Query）
+- [ ] OpenAI 兼容实现（含超时、取消、重试策略）
+- [ ] 凭据存储：DPAPI / Credential Manager（禁止明文 JSON）
+- [ ] 失败隔离：AI 异常不影响普通搜索
+
+### F24 llama.cpp sidecar `[ ]`
+- [ ] 子进程生命周期：按需启动、空闲卸载、崩溃回收
+- [ ] 通信协议选型（HTTP / stdio JSON）
+- [ ] 模型目录、校验与加载状态上报
+
+### F25 语义搜索与 Embedding `[ ]`
+- [ ] 向量存储格式与索引
+- [ ] 内容索引范围与提取器（默认关闭）
+- [ ] 本地 + 网络结果融合排序（Search Fusion）
+- [ ] 上传云端前的显式授权流程
+
+细节：[15-ai.md](../features/15-ai.md)
+
+---
+
+## P12 · 网络搜索
+
+### F26 Web Search 接入 `[ ]`
+- [ ] 搜索源抽象与结果保留来源链接
+- [ ] 摘要生成（依赖 F23）
+- [ ] 默认关闭 + 明确网络提示
+
+细节：[15-ai.md](../features/15-ai.md#f26-web-search)
+
+---
+
+## P13 · 插件
+
+### F27 插件宿主 `[ ]`
+- [ ] `plugins/sdk` C ABI 头文件与 `kPluginAbiVersion` 校验
+- [ ] 插件元数据、能力声明、启用/禁用
+- [ ] 崩溃隔离方案（进程内受限加载 vs 独立进程）
+- [ ] 示例插件
+
+细节：[16-plugins.md](../features/16-plugins.md)
+
+---
+
+## P14 · 交付
+
+### F28 打包、更新与 CI `[ ]`
+- [ ] 安装包方案（MSIX 受限，需评估 unpackaged 安装器）
+- [ ] 自动更新机制（渠道、签名、回滚）
+- [ ] CI：构建 + 测试 + 产物归档
+- [ ] 崩溃转储与诊断日志收集
+
+细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)

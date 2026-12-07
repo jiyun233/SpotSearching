@@ -1,0 +1,171 @@
+#include "spot/ui/launcher_view_model.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "spot/platform/utf.h"
+
+namespace spot::ui {
+namespace {
+
+std::wstring_view SourceKey(spot_source source)
+{
+    switch (source) {
+    case SPOT_SOURCE_CACHE:
+        return L"Source.Cache";
+    case SPOT_SOURCE_FAST:
+        return L"Source.Fast";
+    case SPOT_SOURCE_INDEX:
+        return L"Source.Index";
+    case SPOT_SOURCE_DEEP:
+        return L"Source.Deep";
+    case SPOT_SOURCE_PLUGIN:
+        return L"Source.Plugin";
+    default:
+        return L"Source.Unknown";
+    }
+}
+
+} // namespace
+
+std::shared_ptr<LauncherViewModel> LauncherViewModel::Create(services::SearchCoordinator &coordinator,
+                                                             Strings strings)
+{
+    /* 不用 make_shared：构造函数私有，需要对 shared_ptr 可见。 */
+    return std::shared_ptr<LauncherViewModel>(new LauncherViewModel(coordinator, std::move(strings)));
+}
+
+LauncherViewModel::LauncherViewModel(services::SearchCoordinator &coordinator, Strings strings)
+    : coordinator_(coordinator), strings_(std::move(strings))
+{
+}
+
+void LauncherViewModel::SetUpdateHandler(UpdateHandler handler)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    handler_ = std::move(handler);
+}
+
+void LauncherViewModel::OnQueryChanged(std::wstring_view query)
+{
+    std::weak_ptr<LauncherViewModel> weak = weak_from_this();
+    coordinator_.Submit(platform::ToUtf8(query), [weak](const services::SearchBatch &batch) {
+        if (auto self = weak.lock()) {
+            self->ApplyBatch(batch);
+        }
+    });
+}
+
+void LauncherViewModel::Reset()
+{
+    coordinator_.Cancel(coordinator_.last_query_id());
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    items_.clear();
+    selected_index_ = 0;
+    applied_query_id_ = 0;
+}
+
+void LauncherViewModel::ApplyBatch(const services::SearchBatch &batch)
+{
+    UpdateHandler handler;
+    std::vector<LauncherItem> snapshot;
+
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+
+        if (batch.query_id != applied_query_id_) {
+            /* 旧查询批次直接丢弃；新查询到来时先清空上一轮结果。 */
+            if (batch.query_id < applied_query_id_) {
+                return;
+            }
+            applied_query_id_ = batch.query_id;
+            items_.clear();
+            selected_index_ = 0;
+        }
+
+        for (const services::SearchItem &incoming : batch.items) {
+            LauncherItem item;
+            item.id = incoming.id;
+            item.kind = incoming.kind;
+            item.source = incoming.source;
+            item.score = incoming.score;
+            item.title = platform::FromUtf8(incoming.title);
+            item.subtitle = platform::FromUtf8(incoming.subtitle);
+            item.target = platform::FromUtf8(incoming.target);
+            item.badge = SourceBadge(incoming.source);
+
+            const auto existing = std::find_if(items_.begin(), items_.end(),
+                                               [&incoming](const LauncherItem &candidate) {
+                                                   return candidate.id == incoming.id;
+                                               });
+            if (existing == items_.end()) {
+                items_.push_back(std::move(item));
+            } else if (item.score >= existing->score) {
+                /* 同一 id 由高分辨率来源覆盖低分辨率来源。 */
+                *existing = std::move(item);
+            }
+        }
+
+        std::stable_sort(items_.begin(), items_.end(),
+                         [](const LauncherItem &left, const LauncherItem &right) {
+                             if (left.score != right.score) {
+                                 return left.score > right.score;
+                             }
+                             return left.id < right.id;
+                         });
+
+        if (!items_.empty() && selected_index_ >= static_cast<int>(items_.size())) {
+            selected_index_ = static_cast<int>(items_.size()) - 1;
+        }
+
+        snapshot = items_;
+        handler = handler_;
+    }
+
+    if (handler) {
+        handler(snapshot, batch.is_final);
+    }
+}
+
+std::vector<LauncherItem> LauncherViewModel::Snapshot() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return items_;
+}
+
+std::size_t LauncherViewModel::size() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return items_.size();
+}
+
+int LauncherViewModel::selected_index() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return selected_index_;
+}
+
+void LauncherViewModel::MoveSelection(int delta)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (items_.empty()) {
+        selected_index_ = 0;
+        return;
+    }
+    int next = selected_index_ + delta;
+    if (next < 0) {
+        next = 0;
+    }
+    if (next >= static_cast<int>(items_.size())) {
+        next = static_cast<int>(items_.size()) - 1;
+    }
+    selected_index_ = next;
+}
+
+std::wstring LauncherViewModel::SourceBadge(spot_source source) const
+{
+    return strings_.Get(SourceKey(source));
+}
+
+} // namespace spot::ui

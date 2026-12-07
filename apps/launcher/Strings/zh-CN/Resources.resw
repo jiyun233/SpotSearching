@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="App.DisplayName" xml:space="preserve">
+    <value>SpotSearching</value>
+  </data>
+
+  <data name="Launcher.Headline" xml:space="preserve">
+    <value>SpotSearching</value>
+  </data>
+  <data name="Launcher.Placeholder" xml:space="preserve">
+    <value>搜索应用、文件和设置</value>
+  </data>
+  <data name="Launcher.EmptyState" xml:space="preserve">
+    <value>没有结果</value>
+  </data>
+  <data name="Launcher.Manage" xml:space="preserve">
+    <value>设置</value>
+  </data>
+  <data name="Launcher.Status.Hint" xml:space="preserve">
+    <value>回车打开，Esc 关闭</value>
+  </data>
+  <data name="Launcher.Status.Results" xml:space="preserve">
+    <value>{0} 条结果</value>
+  </data>
+
+  <data name="Source.Cache" xml:space="preserve">
+    <value>最近</value>
+  </data>
+  <data name="Source.Fast" xml:space="preserve">
+    <value>快速</value>
+  </data>
+  <data name="Source.Index" xml:space="preserve">
+    <value>索引</value>
+  </data>
+  <data name="Source.Deep" xml:space="preserve">
+    <value>深度</value>
+  </data>
+  <data name="Source.Plugin" xml:space="preserve">
+    <value>插件</value>
+  </data>
+  <data name="Source.Unknown" xml:space="preserve">
+    <value>结果</value>
+  </data>
+
+  <data name="Nav.general" xml:space="preserve">
+    <value>常规</value>
+  </data>
+  <data name="Nav.indexing" xml:space="preserve">
+    <value>索引</value>
+  </data>
+  <data name="Nav.search" xml:space="preserve">
+    <value>搜索</value>
+  </data>
+  <data name="Nav.ai" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="Nav.websearch" xml:space="preserve">
+    <value>网络搜索</value>
+  </data>
+  <data name="Nav.plugins" xml:space="preserve">
+    <value>插件</value>
+  </data>
+  <data name="Nav.appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Nav.language" xml:space="preserve">
+    <value>语言</value>
+  </data>
+  <data name="Nav.advanced" xml:space="preserve">
+    <value>高级</value>
+  </data>
+
+  <data name="Manager.Placeholder" xml:space="preserve">
+    <value>当前版本中此页面为占位内容。</value>
+  </data>
+
+  <data name="Manager.general.Title" xml:space="preserve">
+    <value>常规</value>
+  </data>
+  <data name="Manager.general.Description" xml:space="preserve">
+    <value>开机启动、全局快捷键与单实例策略。</value>
+  </data>
+  <data name="Manager.indexing.Title" xml:space="preserve">
+    <value>索引</value>
+  </data>
+  <data name="Manager.indexing.Description" xml:space="preserve">
+    <value>默认目录与自定义目录、索引状态与手动重建。</value>
+  </data>
+  <data name="Manager.search.Title" xml:space="preserve">
+    <value>搜索</value>
+  </data>
+  <data name="Manager.search.Description" xml:space="preserve">
+    <value>搜索范围、排序偏好与结果数量。</value>
+  </data>
+  <data name="Manager.ai.Title" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="Manager.ai.Description" xml:space="preserve">
+    <value>可选的 AI Provider、模型与语义搜索配置。</value>
+  </data>
+  <data name="Manager.websearch.Title" xml:space="preserve">
+    <value>网络搜索</value>
+  </data>
+  <data name="Manager.websearch.Description" xml:space="preserve">
+    <value>网络搜索服务与结果呈现方式。</value>
+  </data>
+  <data name="Manager.plugins.Title" xml:space="preserve">
+    <value>插件</value>
+  </data>
+  <data name="Manager.plugins.Description" xml:space="preserve">
+    <value>已安装插件、能力声明与启用状态。</value>
+  </data>
+  <data name="Manager.appearance.Title" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Manager.appearance.Description" xml:space="preserve">
+    <value>主题、透明度与动画。</value>
+  </data>
+  <data name="Manager.language.Title" xml:space="preserve">
+    <value>语言</value>
+  </data>
+  <data name="Manager.language.Description" xml:space="preserve">
+    <value>界面语言，默认跟随系统语言。</value>
+  </data>
+  <data name="Manager.advanced.Title" xml:space="preserve">
+    <value>高级</value>
+  </data>
+  <data name="Manager.advanced.Description" xml:space="preserve">
+    <value>缓存、日志与诊断。</value>
+  </data>
+</root>

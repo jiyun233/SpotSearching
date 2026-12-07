@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="App.DisplayName" xml:space="preserve">
+    <value>SpotSearching</value>
+  </data>
+
+  <data name="Launcher.Headline" xml:space="preserve">
+    <value>SpotSearching</value>
+  </data>
+  <data name="Launcher.Placeholder" xml:space="preserve">
+    <value>Search apps, files and settings</value>
+  </data>
+  <data name="Launcher.EmptyState" xml:space="preserve">
+    <value>No results</value>
+  </data>
+  <data name="Launcher.Manage" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="Launcher.Status.Hint" xml:space="preserve">
+    <value>Enter to open, Esc to close</value>
+  </data>
+  <data name="Launcher.Status.Results" xml:space="preserve">
+    <value>{0} results</value>
+  </data>
+
+  <data name="Source.Cache" xml:space="preserve">
+    <value>Recent</value>
+  </data>
+  <data name="Source.Fast" xml:space="preserve">
+    <value>Quick</value>
+  </data>
+  <data name="Source.Index" xml:space="preserve">
+    <value>Index</value>
+  </data>
+  <data name="Source.Deep" xml:space="preserve">
+    <value>Deep</value>
+  </data>
+  <data name="Source.Plugin" xml:space="preserve">
+    <value>Plugin</value>
+  </data>
+  <data name="Source.Unknown" xml:space="preserve">
+    <value>Result</value>
+  </data>
+
+  <data name="Nav.general" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Nav.indexing" xml:space="preserve">
+    <value>Indexing</value>
+  </data>
+  <data name="Nav.search" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="Nav.ai" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="Nav.websearch" xml:space="preserve">
+    <value>Web Search</value>
+  </data>
+  <data name="Nav.plugins" xml:space="preserve">
+    <value>Plugins</value>
+  </data>
+  <data name="Nav.appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Nav.language" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="Nav.advanced" xml:space="preserve">
+    <value>Advanced</value>
+  </data>
+
+  <data name="Manager.Placeholder" xml:space="preserve">
+    <value>This page is a placeholder in the current build.</value>
+  </data>
+
+  <data name="Manager.general.Title" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="Manager.general.Description" xml:space="preserve">
+    <value>Startup behaviour, global hotkey and single-instance management.</value>
+  </data>
+  <data name="Manager.indexing.Title" xml:space="preserve">
+    <value>Indexing</value>
+  </data>
+  <data name="Manager.indexing.Description" xml:space="preserve">
+    <value>Default and custom directories, index status and manual rebuild.</value>
+  </data>
+  <data name="Manager.search.Title" xml:space="preserve">
+    <value>Search</value>
+  </data>
+  <data name="Manager.search.Description" xml:space="preserve">
+    <value>Search scope, ranking preferences and result count.</value>
+  </data>
+  <data name="Manager.ai.Title" xml:space="preserve">
+    <value>AI</value>
+  </data>
+  <data name="Manager.ai.Description" xml:space="preserve">
+    <value>Optional AI provider, model and semantic search configuration.</value>
+  </data>
+  <data name="Manager.websearch.Title" xml:space="preserve">
+    <value>Web Search</value>
+  </data>
+  <data name="Manager.websearch.Description" xml:space="preserve">
+    <value>Network search providers and result presentation.</value>
+  </data>
+  <data name="Manager.plugins.Title" xml:space="preserve">
+    <value>Plugins</value>
+  </data>
+  <data name="Manager.plugins.Description" xml:space="preserve">
+    <value>Installed plugins, capabilities and enable state.</value>
+  </data>
+  <data name="Manager.appearance.Title" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Manager.appearance.Description" xml:space="preserve">
+    <value>Theme, transparency and animation.</value>
+  </data>
+  <data name="Manager.language.Title" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="Manager.language.Description" xml:space="preserve">
+    <value>Interface language; system language is used by default.</value>
+  </data>
+  <data name="Manager.advanced.Title" xml:space="preserve">
+    <value>Advanced</value>
+  </data>
+  <data name="Manager.advanced.Description" xml:space="preserve">
+    <value>Cache, logs and diagnostics.</value>
+  </data>
+</root>

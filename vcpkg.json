@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "spotsearching",
+  "version-string": "0.1.0",
+  "description": "Native Windows search launcher: C17 core, C++20 WinUI 3 shell.",
+  "builtin-baseline": "20cea6e1fcc975e6c3cc4dc406b8030e12bcbe31",
+  "dependencies": [
+    "yyjson",
+    "spdlog",
+    "sqlite3",
+    "gtest"
+  ]
+}

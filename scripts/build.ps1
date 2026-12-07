@@ -1,0 +1,186 @@
+﻿<#
+.SYNOPSIS
+    SpotSearching 统一构建入口。
+
+.DESCRIPTION
+    构建分两段：
+      1. CMake + Ninja + MSVC 构建 C17 核心、平台层、服务层、UI 逻辑库与测试；
+      2. MSBuild 构建 WinUI 3 XAML 外壳（apps/launcher/SpotSearching.vcxproj）。
+
+    通过 VS 自带的 Launch-VsDevShell.ps1 激活 MSVC 环境，不依赖 cmd.exe。
+
+.PARAMETER Config
+    Debug / Release / RelWithDebInfo，与 CMakePresets.json 一一对应。
+
+.EXAMPLE
+    ./scripts/build.ps1 -Config Debug
+    ./scripts/build.ps1 -Config Release
+    ./scripts/build.ps1 -Config Debug -SkipUi
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('Debug', 'Release', 'RelWithDebInfo')]
+    [string]$Config = 'RelWithDebInfo',
+
+    [switch]$SkipUi,
+    [switch]$SkipNative,
+    [switch]$Clean,
+
+    # WinUI 外壳需要 Windows 应用（UWP/WinUI）生成工具；缺失时默认跳过并给出提示。
+    [switch]$RequireUi
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+
+$presetMap = @{ Debug = 'debug'; Release = 'release'; RelWithDebInfo = 'relwithdebinfo' }
+$preset = $presetMap[$Config]
+
+function Get-VsInstallationPath {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (-not (Test-Path $vswhere)) {
+        throw '未找到 vswhere.exe。请安装 Visual Studio 2022/2026 Build Tools，并勾选“使用 C++ 的桌面开发”。'
+    }
+    $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    if (-not $path) {
+        throw '未找到 MSVC x64 工具集。请在 Visual Studio Installer 中安装“使用 C++ 的桌面开发”工作负载（含 Windows SDK 与 C++/WinRT）。'
+    }
+    return $path.Trim()
+}
+
+function Enter-DevShell {
+    param([Parameter(Mandatory = $true)][string]$VsPath)
+
+    $launcher = Join-Path $VsPath 'Common7\Tools\Launch-VsDevShell.ps1'
+    if (-not (Test-Path $launcher)) {
+        throw "未找到 Launch-VsDevShell.ps1：$launcher"
+    }
+
+    & $launcher -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+
+    # Ninja 随 VS 的 CMake 组件分发，但不在 dev shell 的 PATH 中。
+    $ninjaDir = Join-Path $VsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
+    if (Test-Path (Join-Path $ninjaDir 'ninja.exe')) {
+        $env:PATH = "$ninjaDir;$env:PATH"
+    }
+
+    if (-not (Get-Command cl -ErrorAction SilentlyContinue)) {
+        throw 'MSVC 环境激活失败：cl.exe 不在 PATH 中。'
+    }
+    if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+        throw '未找到 ninja.exe。请在 Visual Studio Installer 中安装“C++ CMake 工具”组件。'
+    }
+}
+
+function Get-PlatformToolset {
+    param([Parameter(Mandatory = $true)][string]$VsPath)
+
+    $roots = Get-ChildItem (Join-Path $VsPath 'MSBuild\Microsoft\VC') -Directory -ErrorAction SilentlyContinue
+    $toolsets = foreach ($root in $roots) {
+        $path = Join-Path $root.FullName 'Platforms\x64\PlatformToolsets'
+        if (Test-Path $path) {
+            Get-ChildItem $path -Directory | Select-Object -ExpandProperty Name
+        }
+    }
+    if (-not $toolsets) {
+        throw '未找到任何 x64 平台工具集。'
+    }
+    return ($toolsets | Sort-Object { [int]($_.TrimStart('v')) } -Descending | Select-Object -First 1)
+}
+
+function Test-WindowsAppTooling {
+    param([Parameter(Mandatory = $true)][string]$VsPath)
+
+    $roots = Get-ChildItem (Join-Path $VsPath 'MSBuild\Microsoft\VC') -Directory -ErrorAction SilentlyContinue
+    foreach ($root in $roots) {
+        if (Test-Path (Join-Path $root.FullName 'Platforms\UAP')) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Ensure-Vcpkg {
+    $vcpkgRoot = Join-Path $root '.vcpkg'
+    $vcpkgExe = Join-Path $vcpkgRoot 'vcpkg.exe'
+    if (Test-Path $vcpkgExe) {
+        return $vcpkgRoot
+    }
+
+    Write-Host "==> 初始化 vcpkg 到 $vcpkgRoot" -ForegroundColor Cyan
+    if (-not (Test-Path $vcpkgRoot)) {
+        & git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
+        if ($LASTEXITCODE -ne 0) {
+            throw 'git clone vcpkg 失败。请确认网络与 git 可用。'
+        }
+    }
+    & (Join-Path $vcpkgRoot 'bootstrap-vcpkg.bat') -disableMetrics
+    if ($LASTEXITCODE -ne 0) {
+        throw 'vcpkg bootstrap 失败。'
+    }
+    return $vcpkgRoot
+}
+
+$vsPath = Get-VsInstallationPath
+
+if ($Clean) {
+    $buildRoot = Join-Path $root 'out\build'
+    if (Test-Path $buildRoot) {
+        Write-Host "==> 清理 $buildRoot" -ForegroundColor Yellow
+        Remove-Item $buildRoot -Recurse -Force
+    }
+}
+
+Enter-DevShell -VsPath $vsPath
+
+if (-not $SkipNative) {
+    $null = Ensure-Vcpkg
+    Write-Host "==> CMake 配置（preset: $preset）" -ForegroundColor Cyan
+    & cmake --preset $preset
+    if ($LASTEXITCODE -ne 0) {
+        throw 'CMake 配置失败。'
+    }
+
+    Write-Host '==> 编译原生库与测试' -ForegroundColor Cyan
+    & cmake --build --preset $preset
+    if ($LASTEXITCODE -ne 0) {
+        throw '原生库编译失败。'
+    }
+}
+
+if (-not $SkipUi) {
+    $libDir = Join-Path $root "out\build\$preset\lib"
+    if (-not (Test-Path (Join-Path $libDir 'spot_core.lib'))) {
+        throw "未找到原生静态库（$libDir）。请先执行不带 -SkipNative 的构建。"
+    }
+
+    if (-not (Test-WindowsAppTooling -VsPath $vsPath)) {
+        $message = @'
+WinUI 3 外壳需要「Windows 应用程序开发」工作负载（提供 UAP 平台与 Windows Store 应用类型工具）。
+当前安装缺少该组件，MSBuild 会报 MSB8020。
+
+  - 只想验证原生层：加 -SkipUi
+  - 需要构建 UI：在 Visual Studio Installer 中为该实例安装「Windows 应用程序开发」工作负载后重试
+'@
+        if ($RequireUi) {
+            throw $message
+        }
+        Write-Warning $message
+        Write-Host "已跳过 WinUI 外壳构建（原生库与测试已构建）。" -ForegroundColor Yellow
+    } else {
+        $msbuild = Join-Path $vsPath 'MSBuild\Current\Bin\MSBuild.exe'
+        if (-not (Test-Path $msbuild)) {
+            throw "未找到 MSBuild：$msbuild"
+        }
+
+        Write-Host "==> MSBuild 构建 WinUI 3 外壳（$Config）" -ForegroundColor Cyan
+        $toolset = Get-PlatformToolset -VsPath $vsPath
+        & $msbuild (Join-Path $root 'apps\launcher\SpotSearching.vcxproj') /restore /m `
+            "/p:Configuration=$Config" '/p:Platform=x64' "/p:PlatformToolset=$toolset" /v:minimal
+        if ($LASTEXITCODE -ne 0) {
+            throw 'WinUI 3 外壳构建失败。'
+        }
+    }
+}
+
+Write-Host "构建完成：$Config" -ForegroundColor Green

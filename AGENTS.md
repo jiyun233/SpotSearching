@@ -1,0 +1,248 @@
+# AGENTS.md
+
+本文件面向在本仓库内工作的 AI 代理与人类协作者。它只说明「现状、约定、怎么改」；
+所有硬性约束在 [docs/architecture/boundaries.md](docs/architecture/boundaries.md) 中定义，
+两者冲突时以边界文档为准。
+
+**文档导航**
+
+| 文档 | 用途 |
+| --- | --- |
+| [docs/planning/todolist.md](docs/planning/todolist.md) | 全部功能条目与勾选状态（唯一明细来源） |
+| [docs/planning/progress.md](docs/planning/progress.md) | 进度统计、验证状态、风险 |
+| [docs/features/](docs/features/) | 每个功能的实现细节 |
+| [docs/architecture/boundaries.md](docs/architecture/boundaries.md) | 硬性实现边界 |
+
+---
+
+## 1. 项目定位
+
+Windows 桌面搜索启动器（类 macOS Spotlight），渐进式搜索 + 应用/文件搜索 + 可选 AI 与插件。
+
+- 核心搜索逻辑：C17，无 C++ 运行时依赖
+- 平台与 UI：C++20 + WinUI 3 + C++/WinRT + XAML
+- 部署：Unpackaged（无 MSIX 标识）
+- 架构：分层模块化单体，C ABI 作为核心边界
+- 硬性前提：普通搜索永远不依赖网络、AI、插件
+
+---
+
+## 2. 已确认的技术决策
+
+下表是**已经拍板**的内容，改动需要先改本节与边界文档，再改代码。
+
+| 领域 | 决策 | 落地位置 |
+| --- | --- | --- |
+| 最低系统版本 | Windows 10 1809（17763） | `apps/launcher/SpotSearching.vcxproj`、CMake target 版本 |
+| 核心语言 | C17 | `core/` |
+| UI 语言 | C++20 | `platform/`、`services/`、`ui/`、`apps/` |
+| UI 框架 | WinUI 3 + C++/WinRT + XAML | `apps/launcher/` |
+| 进程模型 | 单进程 + Launcher / Manager 两个窗口，一个 exe | `AppServices`、`LauncherWindow`、`ManagerWindow` |
+| WinUI 项目切分 | 单个 exe 项目承载全部 XAML | `apps/launcher/SpotSearching.vcxproj` |
+| 部署模式 | Unpackaged + `WindowsAppSDKSelfContained` | `.vcxproj` 的 `WindowsPackageType=None` |
+| 构建 | CMake(Ninja+MSVC) 编原生库；MSBuild 编 XAML 外壳；PowerShell 编排 | `CMakePresets.json`、`scripts/build.ps1` |
+| 依赖管理 | vcpkg manifest，仓库内 `.vcpkg/`，安装到 `out/vcpkg_installed/` | `vcpkg.json`、`CMakePresets.json` |
+| 测试 | CTest + GoogleTest | `tests/` |
+| JSON | yyjson（core 私有依赖） | `core/src/config/config.c` |
+| 日志 | spdlog，只在 platform 层引用；core 通过 sink 回调 | `platform/windows/src/logging.cpp` |
+| 搜索引擎 | 自研匹配/评分 + SQLite FTS5（L2） | `core/src/search/`、P5 |
+| 数据库并发 | WAL + 单写线程 + 每线程读连接 | 待 P5 实现，接口见边界文档 |
+| 文件索引 | Windows Search + 自建索引双引擎 | P5 |
+| AI | 可插拔 Provider；llama.cpp 以**独立子进程 sidecar** 运行；默认关闭 | `services/ai_provider.h` |
+| 插件 | 独立 C ABI，`kPluginAbiVersion = 1` | `services/plugin_host.h` |
+| i18n | `.resw` + `ResourceLoader`；core 只返回错误码 | `apps/launcher/Strings/`、`ui/strings.h` |
+| 许可证 | Apache-2.0 | `LICENSE` |
+| 工具链 | VS 2026 Build Tools（MSVC 14.52）+ Windows SDK 10.0.26100 + CMake 4.4 + Ninja | `scripts/build.ps1` |
+| 命名 | 产品 `SpotSearching`，exe `SpotSearching.exe`，C ABI 前缀 `spot_`，C++ 命名空间 `spot::` | 全仓库 |
+
+---
+
+## 3. 目录地图
+
+```text
+core/                    C17 核心（静态库 spot_core）
+  include/spot/common/   spot_str、错误码、UTF-8、日志接口
+  include/spot/search/   matcher / scorer / result / engine
+  include/spot/cache/    L0 查询缓存
+  include/spot/scheduler/线程池与取消源
+  include/spot/config/   配置模型（JSON 持久化）
+  cpp/include/spot/core/interop.hpp   C++ RAII 封装（header-only，spot_core_cpp）
+
+platform/windows/        C++20 平台层（spot_platform）：路径、UTF 转换、日志、Shell 打开
+services/                C++20 应用服务（spot_services）：SearchCoordinator、ConfigurationManager、
+                         AI/索引/插件接口
+ui/                      与 WinUI 无关的 UI 逻辑（spot_ui）：Strings、LauncherViewModel
+apps/launcher/           WinUI 3 外壳（MSBuild），含全部 XAML 与 .resw
+tests/                   GoogleTest 用例（core / services / ui 三组）
+scripts/                 build.ps1、run.ps1、test.ps1
+.idea/runConfigurations/ CLion 运行按钮（其余 .idea 状态不入库）
+docs/planning/           todolist.md（功能清单）、progress.md（进度与验证）
+docs/features/           每个功能的实现细节
+docs/architecture/       boundaries.md（技术实现边界）
+LICENSE                  Apache-2.0
+```
+
+**与原始规划的偏差（有意为之，勿"修正"）：**
+`ui/` 只放非 XAML 逻辑；XAML 全部位于 `apps/launcher/` 根目录下。
+原因：WinUI 3 的 XAML 编译产物与目录结构耦合，跨目录 Link 会引入 XamlTypeInfo/PRI 问题。
+`apps/` 下没有 `manager/` 独立工程，因为已确认单进程双窗口、单 exe。
+
+---
+
+## 4. 构建与测试
+
+前置条件（缺一不可）：
+
+1. Visual Studio 2022/2026 Build Tools，勾选「使用 C++ 的桌面开发」（含 MSVC、Windows SDK、CMake/Vcpkg 组件）
+2. CMake ≥ 3.28
+3. git（用于 bootstrap vcpkg）
+4. 仅构建 WinUI 外壳时：「Windows 应用程序开发」工作负载（提供 UAP 平台）；缺失时 `build.ps1` 会跳过 UI 并给出提示
+
+```powershell
+./scripts/build.ps1 -Config Debug          # CMake 原生库 + MSBuild WinUI 外壳
+./scripts/build.ps1 -Config Release
+./scripts/build.ps1 -Config Debug -SkipUi  # 只构建原生库与测试
+./scripts/run.ps1                          # 构建并启动 exe（-NoBuild 跳过构建）
+./scripts/test.ps1                         # 构建 Debug 并跑 ctest
+```
+
+CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
+
+| 按钮 | 实际命令 |
+| --- | --- |
+| `Run SpotSearching` | `scripts/run.ps1 -Config Debug` |
+| `Build Native (Debug)` | `scripts/build.ps1 -Config Debug` |
+| `Test All` | `scripts/test.ps1` |
+
+脚本编码：所有 `.ps1` 必须保存为 **UTF-8 with BOM**，否则 Windows PowerShell 5.1 会按 ANSI 解析中文导致语法错误。
+
+脚本会自动 bootstrap `.vcpkg/`、通过 `vcvars64.bat` 激活 MSVC 环境、补上 VS 自带 Ninja 的 PATH。
+
+产物路径契约（`.vcxproj` 依赖，不要改）：
+
+- 原生静态库：`out/build/<preset>/lib/*.lib`，preset 为 `debug` / `release` / `relwithdebinfo`
+- vcpkg 依赖：`out/vcpkg_installed/x64-windows/{include,lib}`
+- WinUI 可执行文件：`apps/launcher/x64/<Configuration>/SpotSearching.exe`
+
+---
+
+## 5. 代码规则
+
+### C17 核心（`core/`）
+
+- 只依赖 libc + 少量 Win32 基础原语（`kernel32` 的线程/同步、`MultiByteToWideChar`）。
+- 禁止：C++ 头文件、COM/WinRT、WinUI、spdlog、任何 UI 概念。
+- 对外函数返回 `spot_status`；不抛异常；不带本地化文案。
+- 字符串统一 UTF-8 + `spot_str`（不拥有所有权、不保证 `'\0'` 结尾）。
+- 结构体零初始化用 `= {0}`；不使用可变长数组；不使用 POSIX 函数。
+- 新增 API 必须同时更新 `core/cpp/include/spot/core/interop.hpp` 的 RAII 封装。
+
+### C++20 层（`platform/`、`services/`、`ui/`、`apps/`）
+
+- 错误码跨层传递，不用异常表达业务失败；异常只允许出现在 WinUI/WinRT 边界并就地捕获。
+- 不跨 C ABI 传 STL 容器、智能指针或异常。
+- 头文件用 `#pragma once`（platform/services/ui）或 include guard（core 对外 C 头）。
+- 命名：类型 `PascalCase`，函数/变量 `camelCase`，成员变量尾下划线，常量 `kPascalCase`。
+- 依赖注入优先：`SearchCoordinator` 不自己创建引擎/线程池。
+
+### 日志
+
+统一用 `core/include/spot/common/log.h` 的 `SPOT_LOG_*` 宏（C 与 C++ 都用）。
+不要在业务代码里直接 `#include <spdlog/...>`，只有 `platform/windows/src/logging.cpp` 可以。
+
+### 测试
+
+- 新增 C 核心行为 → 在 `tests/core/` 加 GoogleTest 用例，断言行为而非具体分数（除非是契约）。
+- 排序、去重、取消、错误码必须有测试。
+- 测试不得依赖真实用户目录；用相对路径或临时文件并在 `TearDown` 清理。
+
+---
+
+## 6. 常见改动指引
+
+**新增配置字段**
+
+1. `core/include/spot/config/config.h` 的 `spot_config` 加字段（定长数组或所有者指针）
+2. `core/src/config/config.c`：默认值 + `spot_config_load_json` + `spot_config_save_json`（含越界钳制）
+3. `tests/core/test_config.cpp` 补 round-trip 用例
+
+**新增 UI 文案**
+
+1. `apps/launcher/Strings/en-US/Resources.resw` 与 `zh-CN/Resources.resw` 同时加 key
+2. 代码里通过 `AppServices::Instance().strings().Get(L"Key")` 或 `Format(L"Key", {arg})`
+3. 禁止在 .cpp/.xaml 里写字面量句子
+
+**新增搜索源（L3）**
+
+实现 `spot::services::DeepSearchSource`，在 `SearchCoordinator` 的 L3 阶段接入；
+不要直接访问 `Engine`/`QueryCache` 的内部状态，也不要在 UI 线程调用。
+
+**新增 C 核心能力**
+
+`core/include/...` 头文件 → `core/src/...` 实现 → `interop.hpp` 封装 → `tests/core/` 用例 →
+如涉及线程，确认取消语义与内存所有权。
+
+**新增第三方依赖**
+
+改 `vcpkg.json`，并在首次 bootstrap 后跑 `vcpkg x-update-baseline` 写入 `builtin-baseline`
+以固定版本（当前 manifest 未固定，属于已知缺口）。
+
+---
+
+## 7. 禁止事项
+
+- 引入 C# / .NET 运行时 / Qt / Electron / 任何脚本运行时作为业务宿主
+- 在 core 中 `#include` C++ 标准库、WinRT、WinUI、日志库
+- 跨 ABI 传递 STL 容器、C++ 对象指针、异常
+- 在业务模块里自行拼接用户目录路径（统一走 `platform::AppPaths`）
+- 把 AI、网络请求、文件扫描放进启动或普通搜索的同步路径
+- 在启动阶段加载模型或全盘扫描
+- 为「将来可能用到」而增加抽象层、兼容 shim 或未使用参数
+
+---
+
+## 8. 当前状态与已知缺口
+
+已实现并**在 MSVC 下实际编译、测试通过**（MSVC 19.52 / Windows SDK 10.0.26100 / Ninja，零警告，CTest 65/65）：
+
+- L1 匹配（exact / prefix / word-prefix / acronym / substring / fuzzy，UTF-8 码点安全）
+- 评分（匹配、新鲜度、频次、来源、固定项）与稳定排序、去重
+- L1 内存引擎、L0 查询缓存（LRU + 剪枝）
+- 线程池（固定大小、有界队列、取消源）
+- JSON 配置读写（yyjson），配置往返与损坏文件处理有测试
+- `SearchCoordinator`（Query ID 隔离、L0→L1 渐进批次、内联降级）
+- `LauncherViewModel`（批次合并、排序、选中项钳制）、`Strings`（占位符格式化）
+- WinUI 外壳源码：App、LauncherWindow、ManagerWindow（9 个设置分区占位）、中英文资源
+
+尚未实现（按阶段，详见 [todolist](docs/planning/todolist.md)）：
+
+| 阶段 | 内容 |
+| --- | --- |
+| P2 | 全局快捷键、旧实例激活、窗口激活与焦点策略 |
+| P3 | 应用发现（开始菜单/App Paths）→ 填充 L1 索引；图标 |
+| P5 | SQLite + FTS5、自建索引、文件监控 |
+| P6 | 管理窗口的真实控件（当前仅标题 + 描述 + 占位） |
+| P7 | 历史记录、缓存持久化、配置运行时生效 |
+| P9–P11 | AI Provider、llama.cpp sidecar、Embedding 与语义搜索 |
+| P13 | 插件宿主实现 |
+| P14 | 安装、更新、CI |
+
+环境与验证现状：
+
+- 工具链已齐备：VS 2026 Build Tools（MSVC 14.52）+ Windows SDK 10.0.26100 + CMake 4.4 + Ninja + vcpkg
+- 原生层（`spot_core` / `spot_platform` / `spot_services` / `spot_ui` / 测试）已实际构建并通过测试
+- WinUI 外壳：`.vcxproj` 已按 VS 18 适配（工具集 v145、`CppWinRTPackage=true`、显式 OutDir、
+  SDK 兜底解析、桌面应用类型），NuGet 还原与 cppwinrt 已验证；**当前被工具链阻塞**：
+  本机 Build Tools 未安装「Windows 应用程序开发」工作负载（无 `Platforms\UAP`），MSBuild 报 MSB8020。
+  安装该工作负载后即可继续验证 XAML 编译与 `resources.pri` 生成。
+- 首次在新机器构建时优先排查：`PlatformToolset`、`WindowsTargetPlatformVersion`、vcpkg 目录
+
+---
+
+## 9. 提交前自检
+
+- [ ] `./scripts/build.ps1 -Config Debug` 与 `./scripts/test.ps1` 通过
+- [ ] 新增文案在中英文 resw 中都存在
+- [ ] 新增错误码在 UI 映射表中有对应资源键
+- [ ] 新公共 C API 有 `interop.hpp` 封装与测试
+- [ ] 未在 core 中引入被禁止的依赖

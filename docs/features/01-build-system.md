@@ -1,0 +1,65 @@
+# F01 构建系统与依赖管理
+
+**状态**：已完成（MSBuild 外壳待验证） · 对应清单：[todolist](../planning/todolist.md#f01-构建系统与依赖管理-x)
+
+## 目标
+
+一条命令同时产出原生静态库、测试与 WinUI 外壳，且产物路径对 `.vcxproj` 稳定可依赖。
+
+## 目标划分
+
+| CMake 目标 | 类型 | 内容 | 依赖 |
+| --- | --- | --- | --- |
+| `spot_core` | STATIC | C17 核心 | libc、kernel32、yyjson（私有） |
+| `spot_core_cpp` | INTERFACE | `interop.hpp` 头文件库 | `spot_core` |
+| `spot_platform` | STATIC | 路径/UTF/日志/Shell | `spot_core`、spdlog、shell32、ole32 |
+| `spot_services` | STATIC | SearchCoordinator、ConfigurationManager | `spot_core_cpp`、`spot_platform` |
+| `spot_ui` | STATIC | Strings、LauncherViewModel | `spot_services` |
+| `spot_tests_core` / `spot_tests_services` | EXE | GoogleTest | 上述 + `GTest::gtest_main` |
+
+WinUI 外壳不进 CMake：`apps/launcher/SpotSearching.vcxproj` 直接链接上述 `.lib`。
+
+## build.ps1 流程
+
+1. `vswhere` 定位含 `VC.Tools.x86.x64` 的 VS 安装
+2. `Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64` 激活 MSVC（不经过 `cmd.exe`）
+3. 把 VS 自带 Ninja 目录加入 `PATH`
+4. 若 `.vcpkg/vcpkg.exe` 缺失 → `git clone --depth 1` + `bootstrap-vcpkg.bat`
+5. `cmake --preset <preset>`（触发 vcpkg manifest 安装到 `out/vcpkg_installed`）
+6. `cmake --build --preset <preset>`
+7. `msbuild apps\launcher\SpotSearching.vcxproj /restore /p:Configuration=... /p:Platform=x64`
+
+`-SkipUi` 只跑 5–6，`-SkipNative` 只跑 7，`-Clean` 删除 `out/build`。
+
+## 路径契约（改一处必须改两处）
+
+| 产物 | 路径 | 消费方 |
+| --- | --- | --- |
+| 原生静态库 | `out/build/<preset>/lib/*.lib` | `.vcxproj` 的 `SpotNativeLibDir` |
+| vcpkg 头文件/库 | `out/vcpkg_installed/x64-windows/{include,lib}` | `.vcxproj` 的 `SpotVcpkgInstalled` |
+| 可执行文件 | `apps/launcher/x64/<Configuration>/SpotSearching.exe` | 手工运行 / 后续打包 |
+
+preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPresetName` 映射一致）。
+
+## 依赖管理
+
+- `vcpkg.json` 固定 `builtin-baseline`（当前 `20cea6e1…`），依赖：yyjson、spdlog、sqlite3、gtest。
+- 新增依赖：改 `vcpkg.json` → 重新 configure（manifest 会自动同步）→ 更新本表与 `AGENTS.md`。
+- sqlite3 目前只声明不链接（P5 才用），不影响构建时间上限以外的行为。
+
+## 前置条件
+
+| 组件 | 是否必需 | 说明 |
+| --- | --- | --- |
+| VS 2022/2026 Build Tools + 「使用 C++ 的桌面开发」 | 必需 | MSVC、Windows SDK、CMake、Ninja |
+| 「Windows 应用程序开发」工作负载 | 仅 UI 外壳需要 | 提供 UAP 平台与 Windows Store 应用类型工具；缺失时报 MSB8020，`build.ps1` 会跳过 UI |
+| CMake ≥ 3.28 | 必需 | 已用 4.4 验证 |
+| git | 首次 bootstrap vcpkg | 之后可离线 configure（依赖已缓存） |
+
+## 已知问题
+
+- 缺少「Windows 应用程序开发」工作负载时 WinUI 外壳无法构建（MSB8020）。`build.ps1` 默认
+  检测并跳过 UI（退出码 0），加 `-RequireUi` 则改为硬失败。
+- `.vcxproj` 依赖 NuGet 拉取 `Microsoft.WindowsAppSDK` / `CppWinRT` / `SDK.BuildTools`，离线环境会失败。
+- 首次 configure 会下载并编译 vcpkg 依赖；本机实测约 2.5 分钟，之后增量不足 1 秒。
+- Release 下 vcpkg 为动态 CRT，打包时必须带上 `spdlog`/`sqlite3`/`yyjson` 的 DLL（F28）。

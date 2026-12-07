@@ -1,0 +1,70 @@
+# ============================================================
+# SpotSearching .gitignore
+# 原则：只忽略可再生成的产物与本地 IDE 状态；源码、脚本、文档、构建配置全部入库。
+# ============================================================
+
+# ---- CMake 构建输出 ----
+/out/
+/build/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+CMakeUserPresets.json
+
+# ---- vcpkg ----
+/.vcpkg/
+/vcpkg_installed/
+
+# ---- WinUI / MSBuild / Visual Studio ----
+/apps/launcher/x64/
+obj/
+bin/
+packages/
+*.vcxproj.user
+*.suo
+*.user
+*.aps
+*.tlog
+*.lastbuildstate
+*.obj
+*.pch
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.ipdb
+*.iobj
+*.lib
+*.dll
+*.exe
+*.winmd
+*.pri
+*.xbf
+*.g.cpp
+*.g.h
+
+# ---- 测试与运行期产物（测试在工作目录下创建）----
+spot_config_test.json
+spot_config_manager_test.json
+*.log
+
+# ---- IDE / 工具链本地状态 ----
+# 只共享 CLion 运行配置，其余 .idea 状态不入库
+/.idea/*
+!/.idea/runConfigurations/
+!/.idea/runConfigurations/*.xml
+/.vscode/
+/.screenshots/
+/.cache/
+/.clangd/
+
+# ---- 环境上传目录 ----
+/.uploads/
+
+# ---- 操作系统 ----
+Thumbs.db
+desktop.ini
+.DS_Store

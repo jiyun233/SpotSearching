@@ -1,0 +1,248 @@
+# 技术实现边界
+
+本文档定义 SpotSearching 的**实现边界**：哪些代码允许做什么、模块之间如何依赖、
+跨语言边界如何传递数据、哪些决策被显式推迟。它约束实现方式，不描述功能需求。
+
+适用范围：`core/`、`platform/`、`services/`、`ui/`、`apps/` 以及构建系统。
+修订本文档等同于修改架构决策，需与 `AGENTS.md` 第 2 节同步。
+
+---
+
+## 1. 分层与依赖方向
+
+```text
+apps/launcher (WinUI 3 exe)
+        │  可依赖
+        ▼
+ui/ (spot_ui)  ──────────────►  services/ (spot_services)
+        │                              │
+        │                              ▼
+        │                        platform/windows (spot_platform)
+        │                              │
+        ▼                              ▼
+                    core/ (spot_core)
+```
+
+允许的边（CMake 实际依赖）：
+
+| 目标 | 允许依赖 | 说明 |
+| --- | --- | --- |
+| `spot_core` | libc、kernel32、yyjson（私有） | 不含 C++ |
+| `spot_core_cpp` | `spot_core`（INTERFACE） | 只有 RAII 封装 |
+| `spot_platform` | `spot_core`、spdlog（私有）、shell32/ole32 | 唯一允许宽窄字符串转换与 WinRT 的地方 |
+| `spot_services` | `spot_core_cpp`、`spot_platform` | 不得反向依赖 `spot_ui` |
+| `spot_ui` | `spot_services`、`spot_platform` | 不含 WinRT/XAML 类型 |
+| `apps/launcher` | 以上全部 | 唯一持有 XAML 与窗口 |
+
+禁止的边：
+
+- `core → 任何上层`（包括 `spot_platform`）
+- `core → WinRT / WinUI / COM / spdlog / C++ 运行时`
+- `services → ui`、`platform → services`
+- 任何模块直接 `#include` 其他模块的 `src/` 私有头文件
+
+若某能力需要向上暴露，必须在**下层定义接口**、上层实现（例如 `DeepSearchSource` 定义在 services）。
+
+---
+
+## 2. 语言边界（C17 侧允许清单）
+
+`core/` 中允许：
+
+- C17 标准库：`stdint.h`、`stddef.h`、`stdlib.h`、`string.h`、`stdio.h`、`stdarg.h`
+- Win32 基础原语：`CreateThread`/`WaitForSingleObject`、`SRWLOCK`、`CONDITION_VARIABLE`、
+  `Interlocked*`、`MultiByteToWideChar`/`WideCharToMultiByte`、`_wfopen`
+- 数学与字符处理自行实现（见 `core/src/common/utf8.c`）
+
+`core/` 中禁止：
+
+- 任何 C++ 头文件或特性（`<string>`、`<vector>`、异常、RTTI、模板）
+- WinRT/COM/WinUI、`windowsapp.lib`、XAML
+- 第三方日志、JSON 之外的运行时依赖
+- 依赖当前 UI 语言或系统区域设置的逻辑（`setlocale`、`LCMapString` 等）
+
+判定标准：`core` 必须能在没有 C++ 运行时的环境下编译（当前由 `spot_core` 的 CMake 定义保证）。
+
+---
+
+## 3. C ABI 边界
+
+### 3.1 句柄与所有权
+
+- 所有跨边界对象都是 **opaque 句柄**（`spot_fast_engine*`、`spot_query_cache*`、`spot_thread_pool*`）。
+  上层不得解引用其定义，只能通过 `spot_*` 函数操作。
+- 创建/销毁必须成对：`*_create` ↔ `*_destroy`；C++ 侧统一通过 `interop.hpp` 的 RAII 类型持有。
+
+### 3.2 字符串
+
+- 统一 UTF-8 字节序列，类型 `spot_str { const char* data; size_t len; }`。
+- **借用语义**：`spot_str` 不拥有内存，也不保证 `'\0'` 结尾。
+- 所有权方：引擎条目、缓存记录、配置对象。上层不得 `free`，也不得让结果列表活得比产出方更久。
+- 需要长期持有（如跨线程、跨批次）时必须复制（`spot_str_dup` 或转 `std::string`）。
+
+### 3.3 错误与异常
+
+- 跨边界只用 `spot_status`；`SPOT_OK` 之外均为失败。
+- 新增错误码必须同时更新：`spot_status_name`、UI 的错误文案映射（`core 错误码 → resw key`）。
+- **不允许任何 C++ 异常穿过 C 边界**；在调用 `spot_*` 的 C++ 包装层必须保持 `noexcept`。
+
+### 3.4 结构体演进
+
+- 主程序内部结构（`spot_item`、`spot_result`、`spot_config`）可以在同一版本内调整，
+  但必须同步所有使用点与测试。
+- 一旦对外开放（插件 ABI），结构体只允许在尾部追加字段，并靠版本号区分；
+  插件 ABI 与主程序 ABI 版本不同时拒绝加载。
+
+---
+
+## 4. 内存与生命周期
+
+- **谁分配谁释放**。缓存条目与配置中的字符串由缓存/配置对象持有，引擎条目由调用方持有。
+- `spot_result` 中的三个字符串字段全部是借用，`spot_result_list` 只拥有 `items` 数组本身。
+- `LauncherViewModel` 依赖 `shared_ptr` 所有权（`Create()` 工厂），异步回调通过 `weak_ptr` 观察；
+  禁止栈上构造后调用 `OnQueryChanged`（回调会失效）。
+- `SearchCoordinator` 不拥有引擎与缓存，调用方必须保证它们比 coordinator 活得久；
+  线程池由 `shared_ptr` 共享，销毁顺序必须是：coordinator → 线程池 → 引擎/缓存。
+- 应用退出时由 `AppServices::Teardown()` 显式析构，避免静态对象在日志关闭后继续写日志。
+
+---
+
+## 5. 线程边界
+
+- **UI 线程不执行任何可能阻塞的工作**：搜索、索引、AI、网络全部在 worker 上。
+- `SearchCoordinator::Submit` 只允许单一线程调用（UI 线程）；`sink` 可能在 worker 线程触发，
+  UI 层必须通过 `DispatcherQueue.TryEnqueue` 切回 UI 线程后再触碰 XAML。
+- 线程池固定大小（当前 2 个 worker，队列 64），**不为每次键盘输入创建线程**。
+- 队列满时 `spot_thread_pool_submit` 返回 `SPOT_ERR_BUFFER_TOO_SMALL`，
+  `SearchCoordinator` 的既定策略是记录警告并**内联执行**，而不是丢弃结果或扩张线程数。
+- 取消语义：
+  - 每次 `Submit` 都会取消上一次查询的 `CancelSource`；
+  - 任务在出队时以及执行过程中都必须检查取消；
+  - `Query ID` 是唯一的结果有效性判据，旧批次必须被上层丢弃（`ViewModel` 已按 id 过滤）。
+- 已退出/关闭后的提交返回 `SPOT_ERR_CANCELLED`；`Submit` 在 coordinator 关闭后返回 `0`。
+
+---
+
+## 6. 存储边界（SQLite，P5 落地）
+
+已确认策略：**WAL + 单写线程 + 每线程读连接**。
+
+- 写操作只允许通过索引模块的写线程串行执行，任何其他模块不得直接 `INSERT/UPDATE`。
+- 每个读线程持有自己的连接；不得跨线程共享 `sqlite3*`。
+- 必须设置 `busy_timeout`，并处理 `SQLITE_BUSY`（退避重试，不静默失败）。
+- FTS5 只用于 L2 全文检索；元数据与 FTS 表在同一事务内更新，避免索引与元数据不一致。
+- schema 版本记录在专用表中；迁移脚本随版本号递增，禁止破坏性降级。
+- 数据库中不保存任何用户可见文案、本地化字符串或 UI 状态。
+
+---
+
+## 7. 配置与密钥
+
+- 配置文件为 JSON，位置由 `platform::AppPaths::ConfigFile()` 决定，业务代码不得自行拼路径。
+- 配置模型只存原始值：语言、主题、快捷键、AI 端点等，**不存本地化文案**。
+- 未知字段必须被忽略（向前兼容）；越界值必须被钳制（见 `spot_config_load_json`）。
+- 语义错误（如目录不存在）不在 core 中校验，由服务/UI 层判断。
+- **API Key 等敏感信息禁止明文写入 JSON**：必须使用 Windows Credential Manager 或 DPAPI，
+  该实现属于 P9，在此之前不得提供"把 key 写进配置"的通路。
+- 当前配置文件为直接覆盖写，缺少原子替换（临时文件 + rename），属于已知待改进项。
+
+---
+
+## 8. 国际化边界
+
+- core 只返回错误码与固定 ASCII 标记（如 `"scanning"`、`"system"`），**永不返回本地化文本**。
+- 所有 UI 文案位于 `apps/launcher/Strings/<locale>/Resources.resw`；
+  `ui` 层通过注入的 `Strings::Lookup` 获取，缺失时回退为 key。
+- 句子只能用 `Strings::Format` 的 `{0}` 占位符组装，禁止在调用点拼接句子。
+- 首批语言 `zh-CN` / `en-US`；缺失资源回退 `en-US`；默认跟随系统语言，用户设置优先。
+- 搜索算法不得依赖 UI 语言；大小写折叠仅限 ASCII，非 ASCII 的规范化由索引侧在写入前完成。
+
+---
+
+## 9. AI 边界
+
+- AI 是可选扩展：未启用时不初始化 Provider、不加载模型、不发起任何请求。
+- 本地模型以**独立子进程**（llama.cpp sidecar）运行，主进程不链接 llama.cpp；
+  模型崩溃或卡死必须能被主进程杀掉并恢复，且不影响普通搜索。
+- Provider 能力必须逐项声明（`Chat` / `Embedding` / `Reranking` / `QueryUnderstanding`），
+  不得假设单一模型支持全部能力。
+- 任何本地文件内容上传到云端 Provider 前必须获得用户显式授权（P9 实现）。
+- AI 请求必须有超时与取消；AI 失败不得改变普通搜索的结果集合。
+- AI 任务的线程/进程资源与搜索线程池隔离。
+
+---
+
+## 10. 索引边界
+
+- 默认索引目录：Desktop / Documents / Downloads / Pictures / Videos，加用户自定义目录。
+- **启动阶段不扫描全盘**；索引任务在后台增量执行，支持暂停/恢复/取消。
+- 文件来源去重依赖统一规则：路径规范化（大小写、分隔符、末尾斜杠）后再生成稳定 id；
+  同一文件来自 Windows Search 与自建索引时只保留一条。
+- P5 只索引元数据（路径、名称、大小、修改时间、类型）；内容索引属于 P11，需单独开关。
+- 索引状态对外只用固定 ASCII 标记（`idle` / `scanning` / `paused` / `error`）。
+
+---
+
+## 11. 插件边界
+
+- 插件只通过 C ABI 与宿主交互：无 C++ 对象、无 STL 容器、无异常、无内部结构体指针。
+- 加载时必须校验 `kPluginAbiVersion`，不匹配直接拒绝，不做兼容层。
+- 插件必须声明能力位（`PluginCapability`），宿主按能力授权，不授予未声明的能力。
+- 插件不得访问其他模块的内部数据结构，也不得直接操作数据库。
+- 插件崩溃不得带崩宿主（隔离方式与沙箱推迟到 P13，在此期间插件默认不启用）。
+- 权限模型、签名校验、沙箱机制尚未设计，因此在 P13 之前不得发布插件加载入口。
+
+---
+
+## 12. 构建边界
+
+- **CMake 拥有原生代码**：`spot_core`、`spot_core_cpp`、`spot_platform`、`spot_services`、`spot_ui`、测试。
+- **MSBuild 拥有 XAML 外壳**：`apps/launcher/SpotSearching.vcxproj` 只编译 App/窗口/服务装配，
+  不重复编译上述静态库的源码。
+- 产物路径是契约：`out/build/<preset>/lib/*.lib`（`debug` / `release` / `relwithdebinfo`），
+  与 `out/vcpkg_installed/x64-windows/{include,lib}`。`.vcxproj` 通过 `SpotNativeLibDir` 引用，
+  改动任一约定必须同时改两处。
+- 不尝试把 XAML 编译迁移到 CMake；不使用 CMake 生成 `.vcxproj`。
+- 所有 XAML 必须位于 exe 项目目录内（WinUI 的 `.g.h/.g.cpp` 与 `resources.pri` 依赖目录相对路径）。
+- XAML 代码生成依赖 Visual Studio 的「Windows 应用程序开发」工作负载（UAP 平台与
+  Windows Store 应用类型工具）。缺失该组件时只允许构建原生层，不允许为此把 XAML 迁出 MSBuild。
+- 依赖固定走 vcpkg manifest；禁止手工拷贝第三方源码到 `third_party/`。
+
+---
+
+## 13. 性能边界（可验证的承诺，不虚构数字）
+
+- 启动时：不加载模型、不全盘扫描、不做同步磁盘遍历。
+- 输入到 L0/L1 出结果之间不得有阻塞调用；L1 允许线性扫描内存索引，
+  条目规模上限在 P3/P5 用实测数据校准（超过阈值时再引入倒排/前缀索引）。
+- 普通搜索路径上不允许出现网络、AI、插件调用。
+- 长时间运行需保持稳定：缓存有容量上限并可按时间剪枝；线程池有界；日志有轮转。
+
+---
+
+## 14. 明确推迟的决策
+
+| 项 | 现状 | 触发阶段 | 备注 |
+| --- | --- | --- | --- |
+| llama.cpp 通信协议（HTTP / stdio JSON） | 已定 sidecar 进程，协议未定 | P10 | 不得因此把 llama.cpp 链接进主进程 |
+| SQLite schema 与迁移细节 | 只有策略，无 schema | P5 | 见第 6 节约束 |
+| 文件变化监控（ReadDirectoryChangesW / USN Journal） | 未定 | P5 | 需先做目录规模实测 |
+| 文件内容索引范围与提取器 | 未定，默认关闭 | P11 | 需考虑性能与隐私 |
+| 向量索引实现 | 未定 | P11 | 元数据表已在规划中 |
+| 插件权限与沙箱 | 未定，插件默认不加载 | P13 | 见第 11 节 |
+| 自动更新与安装包 | 未定 | P14 | 影响 unpackaged 分发方式 |
+| CI/CD | 未定 | P14 | 需先固定 vcpkg baseline |
+| vcpkg `builtin-baseline` | 未固定（manifest 无 baseline） | 首次 bootstrap 后 | 用 `vcpkg x-update-baseline` 写入 |
+| 配置原子写 | 直接覆盖 | P7 | 临时文件 + rename |
+| 错误码 → 资源键映射表 | 尚未建立 | P6 | UI 目前只处理成功路径 |
+| 全局快捷键与旧实例激活 | 仅注册单实例互斥体，重复启动直接退出 | P2 | 需窗口激活 + 焦点策略 |
+
+---
+
+## 15. 非目标
+
+- 跨平台（macOS/Linux）：所有实现按 Windows 原生设计，不引入抽象层换取可移植性。
+- 进程内 AI 推理：本地模型一律以子进程运行。
+- 插件任意内存访问：插件只能通过声明式 ABI 交互。
+- 在 Windows 10 1809 以下运行：低版本系统不做降级适配。
+- 用脚本语言承载业务逻辑：不引入 .NET/C#/JS 运行时作为搜索或索引的实现语言。

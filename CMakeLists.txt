@@ -1,0 +1,60 @@
+cmake_minimum_required(VERSION 3.28)
+
+project(SpotSearching
+    VERSION 0.1.0
+    DESCRIPTION "Native Windows search launcher (C17 core + C++20 WinUI 3 shell)"
+    LANGUAGES C CXX)
+
+if(NOT WIN32)
+    message(WARNING "SpotSearching 仅支持 Windows；当前平台只能构建可移植的 C 核心与测试。")
+endif()
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# 统一输出目录，供 apps/launcher/SpotSearching.vcxproj 通过 SpotBuildDir 引用。
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+option(SPOT_BUILD_TESTS "构建单元测试（CTest + GoogleTest）" ON)
+
+# 源码含中文注释与中文字符串字面量，必须显式声明源与执行字符集为 UTF-8。
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
+# 全项目统一的告警基线。新增目标必须调用本函数，避免各模块告警等级漂移。
+function(spot_enable_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+# vcpkg 的 x64-windows 三件套是动态库，可执行文件旁必须有同名 DLL。
+function(spot_copy_runtime_dlls target)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy -t $<TARGET_FILE_DIR:${target}> $<TARGET_RUNTIME_DLLS:${target}>
+        COMMAND_EXPAND_LISTS
+        VERBATIM)
+endfunction()
+
+add_subdirectory(core)
+
+if(WIN32)
+    add_subdirectory(platform/windows)
+    add_subdirectory(services)
+    add_subdirectory(ui)
+endif()
+
+if(SPOT_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
