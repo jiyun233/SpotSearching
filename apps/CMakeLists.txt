@@ -14,6 +14,7 @@ set(SPOT_SHELL_HEADERS
     launcher/App.h
     launcher/LauncherWindow.h
     launcher/ManagerWindow.h
+    launcher/window_utils.h
     launcher/xaml_loader.h
 )
 
@@ -22,6 +23,7 @@ set(SPOT_SHELL_SOURCES
     launcher/App.cpp
     launcher/LauncherWindow.cpp
     launcher/ManagerWindow.cpp
+    launcher/window_utils.cpp
     launcher/xaml_loader.cpp
     launcher/app_services.cpp
 )

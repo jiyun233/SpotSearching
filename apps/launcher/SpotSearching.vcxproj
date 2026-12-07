@@ -181,6 +181,7 @@
     <ClInclude Include="App.h" />
     <ClInclude Include="LauncherWindow.h" />
     <ClInclude Include="ManagerWindow.h" />
+    <ClInclude Include="window_utils.h" />
     <ClInclude Include="xaml_loader.h" />
   </ItemGroup>
 
@@ -191,6 +192,7 @@
     <ClCompile Include="App.cpp" />
     <ClCompile Include="LauncherWindow.cpp" />
     <ClCompile Include="ManagerWindow.cpp" />
+    <ClCompile Include="window_utils.cpp" />
   </ItemGroup>
 
   <!--

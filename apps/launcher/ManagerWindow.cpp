@@ -7,6 +7,7 @@
 #include "app_services.h"
 #include "spot/platform/shell_events.h"
 #include "spot/platform/utf.h"
+#include "window_utils.h"
 #include "xaml_loader.h"
 
 using namespace winrt;
@@ -60,6 +61,7 @@ ManagerWindow::ManagerWindow() {
 
 void ManagerWindow::Activate() {
     window_.Activate();
+    ForceForeground(WindowHandleOf(window_));
 }
 
 void ManagerWindow::ApplyLocalizedNavigation() {

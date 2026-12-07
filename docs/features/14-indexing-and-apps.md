@@ -1,12 +1,29 @@
 # F16/F17/F18/F19 索引与应用发现
 
-**状态**：未开始（当前 L1 索引为空） · 对应清单：[todolist](../planning/todolist.md#f16-应用发现与-l1-填充-)
+**状态**：F16 已落地（开始菜单 + App Paths） · 对应清单：[todolist](../planning/todolist.md#f16-应用发现与-l1-填充-)
 
 ## 现状
 
-- `AppServices` 启动后 L1 引擎条目数为 0，Launcher 只能命中 L0 缓存。
+- `AppServices` 启动后在线程池里跑应用发现，把结果灌入 L1 引擎；实测本机 205 项 / 16 ms。
+- 发现结果只来自开始菜单快捷方式与注册表 App Paths；图标、UWP 应用、增量刷新未做。
+- `spot::interop::Engine` 已用 `std::shared_mutex` 串行化写入与查询，索引与搜索可并发。
 - `services/include/spot/services/index_coordinator.h` 已固定接口形状，无实现。
 - `vcpkg.json` 已声明 sqlite3，CMake 尚未链接。
+
+## F16 实现（已落地）
+
+| 项 | 实现 |
+| --- | --- |
+| 入口 | `spot::services::DiscoverInstalledApps(options)`，纯函数，不碰索引 |
+| 开始菜单 | `SHGetKnownFolderPath(FOLDERID_Programs / FOLDERID_CommonPrograms)` + 递归枚举 `*.lnk` |
+| App Paths | `HKLM`/`HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths`，只收存在且为 `.exe` 的值 |
+| 去重 | 目标路径（大小写不敏感）→ FNV-1a 64 稳定 id；同一目标只保留第一条 |
+| 标题 | 文件名去扩展名（`.lnk` / `.exe`） |
+| 索引 | 后台任务里一次 `reserve` 后把字符串放进 `AppServices::index_storage_`，地址稳定后借用给 `spot_fast_engine_add` |
+| 生命周期 | `index_alive_` 原子开关 + 线程池析构等待，避免 Teardown 期间任务再触碰服务 |
+| 失败处理 | 注册表死路径直接跳过；索引任务提交失败只记警告，不影响启动 |
+
+后续补齐项：图标（`IShellItemImageFactory`）、UWP（`shell:AppsFolder`）、增量刷新。
 
 ## 目标数据流
 

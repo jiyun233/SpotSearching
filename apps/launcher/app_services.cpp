@@ -4,11 +4,14 @@
 
 #include <chrono>
 #include <cstdio>
+#include <new>
 #include <string>
+#include <vector>
 
 #include "spot/common/log.h"
 #include "spot/platform/logging.h"
 #include "spot/platform/utf.h"
+#include "spot/services/app_discovery.h"
 
 namespace {
 
@@ -76,6 +79,7 @@ AppServices::AppServices() : strings_(BuildStrings()) {
     engine_ = std::make_unique<spot::interop::Engine>();
     cache_ = std::make_unique<spot::interop::QueryCache>(512);
     pool_ = std::make_shared<spot::interop::ThreadPool>(2, 64);
+    index_alive_ = std::make_shared<std::atomic<bool>>(true);
 
     if (!engine_->valid() || !cache_->valid() || !pool_->valid()) {
         SPOT_LOG_CRITICAL("核心服务初始化失败");
@@ -86,11 +90,15 @@ AppServices::AppServices() : strings_(BuildStrings()) {
 
     launcher_ = spot::ui::LauncherViewModel::Create(*coordinator_, strings_);
 
-    /* P3：应用/文件发现尚未接入，此处 L1 索引为空。 */
     SPOT_LOG_INFO("核心服务就绪，L1 索引条目数=%zu", engine_->size());
+    StartAppIndexing();
 }
 
 AppServices::~AppServices() {
+    /* 先让后台索引任务短路，再销毁线程池（析构会等待在途任务）。 */
+    if (index_alive_) {
+        index_alive_->store(false, std::memory_order_release);
+    }
     if (coordinator_) {
         coordinator_->Shutdown();
     }
@@ -99,9 +107,78 @@ AppServices::~AppServices() {
     pool_.reset();
     cache_.reset();
     engine_.reset();
+    index_storage_.clear();
+    index_storage_.shrink_to_fit();
+    index_alive_.reset();
     configuration_.reset();
     paths_.reset();
     spot::platform::ShutdownLogging();
+}
+
+struct AppServices::IndexTask {
+    AppServices* owner = nullptr;
+    std::shared_ptr<std::atomic<bool>> alive;
+};
+
+void AppServices::StartAppIndexing() {
+    auto* task = new (std::nothrow) IndexTask{this, index_alive_};
+    if (task == nullptr) {
+        return;
+    }
+    const spot_status status = pool_->submit(&AppServices::RunIndexTask, task, nullptr);
+    if (!spot_status_ok(status)) {
+        delete task;
+        SPOT_LOG_WARN("应用索引任务提交失败（%s）", spot_status_name(status));
+    }
+}
+
+void AppServices::RunIndexTask(void* user, const spot_cancel_source* cancel) {
+    std::unique_ptr<IndexTask> task(static_cast<IndexTask*>(user));
+    if (cancel != nullptr && spot_cancel_source_is_cancelled(cancel)) {
+        return;
+    }
+    if (!task->alive->load(std::memory_order_acquire)) {
+        return;
+    }
+    task->owner->IndexInstalledApps();
+}
+
+void AppServices::IndexInstalledApps() {
+    const auto started = std::chrono::steady_clock::now();
+    const std::vector<spot::services::DiscoveredApp> apps = spot::services::DiscoverInstalledApps();
+
+    /* 一次 reserve 后不再增长：字符串地址稳定，才能安全地借用给 L1 引擎。 */
+    index_storage_.clear();
+    index_storage_.reserve(apps.size() * 3);
+    for (const spot::services::DiscoveredApp& app : apps) {
+        index_storage_.push_back(app.title);
+        index_storage_.push_back(app.target);
+        index_storage_.push_back(app.keywords);
+    }
+
+    std::size_t indexed = 0;
+    for (std::size_t i = 0; i < apps.size(); ++i) {
+        const std::string& title = index_storage_[i * 3];
+        const std::string& target = index_storage_[i * 3 + 1];
+        const std::string& keywords = index_storage_[i * 3 + 2];
+
+        spot_item item{};
+        item.id = spot::services::StableAppId(target);
+        item.kind = SPOT_ITEM_APP;
+        item.title = spot_str_from(title.data(), title.size());
+        item.subtitle = spot_str_empty();
+        item.target = spot_str_from(target.data(), target.size());
+        item.keywords = spot_str_from(keywords.data(), keywords.size());
+
+        if (spot_status_ok(engine_->add(item))) {
+            ++indexed;
+        }
+    }
+
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    SPOT_LOG_INFO("应用发现完成：发现 %zu 个，入索引 %zu 个，耗时 %lld ms", apps.size(), indexed,
+                  static_cast<long long>(elapsed.count()));
 }
 
 void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item) {

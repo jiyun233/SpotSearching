@@ -233,6 +233,8 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 - JSON 配置读写（yyjson），配置往返与损坏文件处理有测试
 - `SearchCoordinator`（Query ID 隔离、L0→L1 渐进批次、内联降级）
 - `LauncherViewModel`（批次合并、排序、选中项钳制）、`Strings`（占位符格式化）
+- 应用发现（开始菜单 `.lnk` + App Paths）→ 后台任务异步填充 L1 索引；
+  `interop::Engine` 用 `shared_mutex` 保证索引写入与查询并发安全
 - WinUI 外壳源码：App、LauncherWindow、ManagerWindow（9 个设置分区占位）、中英文资源
 
 尚未实现（按阶段，详见 [todolist](docs/planning/todolist.md)）：

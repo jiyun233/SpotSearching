@@ -65,7 +65,8 @@ void InitLogging(const std::filesystem::path& log_file, int core_log_level) {
 
     g_logger->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] [t:%t] %v");
     g_logger->set_level(ToSpdlogLevel(static_cast<spot_log_level>(core_log_level)));
-    g_logger->flush_on(spdlog::level::warn);
+    /* 启动阶段的诊断信息需要立刻落盘：进程被强杀时缓冲区内容会丢失。 */
+    g_logger->flush_on(spdlog::level::info);
     spdlog::set_default_logger(g_logger);
 
     spot_log_set_sink(&CoreLogSink, nullptr);

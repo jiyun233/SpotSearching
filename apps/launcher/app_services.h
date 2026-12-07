@@ -1,7 +1,10 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "spot/core/interop.hpp"
 #include "spot/platform/paths.h"
@@ -59,9 +62,18 @@ class AppServices {
   private:
     AppServices();
 
+    /* P3：后台发现开始菜单/App Paths 应用并灌入 L1 索引（不阻塞启动）。 */
+    struct IndexTask;
+    static void RunIndexTask(void* user, const spot_cancel_source* cancel);
+    void StartAppIndexing();
+    void IndexInstalledApps();
+
     spot::ui::Strings strings_;
     std::unique_ptr<spot::platform::AppPaths> paths_;
     std::unique_ptr<spot::services::ConfigurationManager> configuration_;
+    /* 引擎条目借用这里的字符串：必须在 engine_ 之前声明，析构晚于引擎。 */
+    std::vector<std::string> index_storage_;
+    std::shared_ptr<std::atomic<bool>> index_alive_;
     std::unique_ptr<spot::interop::Engine> engine_;
     std::unique_ptr<spot::interop::QueryCache> cache_;
     std::shared_ptr<spot::interop::ThreadPool> pool_;

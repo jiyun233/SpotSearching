@@ -21,6 +21,7 @@ if(WIN32)
     add_executable(spot_tests_services
         services/test_search_coordinator.cpp
         services/test_configuration_manager.cpp
+        services/test_app_discovery.cpp
         ui/test_launcher_view_model.cpp
     )
 

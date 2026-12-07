@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -154,25 +155,31 @@ class Engine {
     }
 
     spot_status add(const spot_item& item) noexcept {
+        const std::unique_lock lock(mutex_);
         return spot_fast_engine_add(handle_, &item);
     }
 
     spot_status remove(std::uint64_t id) noexcept {
+        const std::unique_lock lock(mutex_);
         return spot_fast_engine_remove(handle_, id);
     }
 
     std::size_t size() const noexcept {
+        const std::shared_lock lock(mutex_);
         return spot_fast_engine_size(handle_);
     }
 
     spot_status search(std::string_view query, std::uint64_t now_unix, std::size_t limit, const CancelSource* cancel,
                        ResultList& out) const noexcept {
+        const std::shared_lock lock(mutex_);
         return spot_fast_engine_search(handle_, View(query), now_unix, limit,
                                        cancel != nullptr ? cancel->raw() : nullptr, out.get());
     }
 
   private:
     spot_fast_engine* handle_ = nullptr;
+    /* C 引擎本身无锁：索引写入（后台扫描）与查询读取需要在这里串行化。 */
+    mutable std::shared_mutex mutex_;
 };
 
 class QueryCache {

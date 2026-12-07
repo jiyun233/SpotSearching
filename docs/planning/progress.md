@@ -62,6 +62,7 @@
 | Release 配置构建 | ⬜ 未执行 | 待跑 `-Config Release` |
 | WinUI 3 外壳 MSBuild | ✅ | 运行时 XAML；Build Tools（MSVC 14.52）直接构建出 `SpotSearching.exe` |
 | 实际运行 Launcher | ✅ | 启动后窗口正常，中英文文案、主题样式、设置窗口导航均验证通过 |
+| 应用发现（P3） | ✅ | 开始菜单 + App Paths 共 205 项，后台索引 16 ms；搜索 `chrome` 命中 Google Chrome |
 
 ## 5. 下次开工建议顺序
 

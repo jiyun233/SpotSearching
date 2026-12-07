@@ -12,7 +12,10 @@
     Background="#F01B1B1B">
 
     <Grid.Resources>
-        <!-- 去掉 TextBox 自带的边框与聚焦下划线，只留纯文字输入（Spotlight 的观感） -->
+        <!-- 圆角输入框：半透明填充 + 去掉 TextBox 自带边框与聚焦下划线（Spotlight 观感） -->
+        <SolidColorBrush x:Key="TextControlBackground" Color="#26FFFFFF" />
+        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#2EFFFFFF" />
+        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#38FFFFFF" />
         <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
         <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
         <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
@@ -28,11 +31,10 @@
     <TextBox
         x:Name="QueryBox"
         FontSize="22"
-        Padding="10,6"
+        Padding="12,8"
         BorderThickness="0"
-        BorderBrush="Transparent"
-        Background="#22FFFFFF"
-        CornerRadius="8"
+        Background="#26FFFFFF"
+        CornerRadius="10"
         UseSystemFocusVisuals="False" />
 
     <Grid Grid.Row="1">

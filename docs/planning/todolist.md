@@ -184,12 +184,14 @@
 
 ## P3 · 应用发现
 
-### F16 应用发现与 L1 填充 `[ ]`
-- [ ] 开始菜单 `.lnk` 扫描（`IShellLink`）
-- [ ] `App Paths` 注册表项
-- [ ] UWP 应用与 Win32 去重
+### F16 应用发现与 L1 填充 `[~]`
+- [x] 开始菜单 `.lnk` 扫描（用户 + 公共 Programs，递归、按扩展名，不解析快捷方式目标）
+- [x] `App Paths` 注册表项（HKLM + HKCU，过滤不存在的路径）
+- [x] 按目标路径去重（FNV-1a 稳定 id）
+- [x] 启动后异步填充（线程池任务，不阻塞 UI 与首帧；实测 205 项 / 16 ms）
+- [x] 引擎读写加锁（`interop::Engine` 的 shared_mutex，索引与查询可并发）
 - [ ] 图标提取与缓存（`IShellItemImageFactory`）
-- [ ] 启动后异步填充，不阻塞 UI 与首帧
+- [ ] UWP 应用枚举（`PackageManager` / `shell:AppsFolder`）
 - [ ] 增量刷新（目录时间戳或复用 F18 监控）
 
 细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md)

@@ -10,6 +10,7 @@
 #include "spot/common/log.h"
 #include "spot/platform/shell.h"
 #include "spot/platform/utf.h"
+#include "window_utils.h"
 #include "xaml_loader.h"
 
 using namespace winrt;
@@ -97,6 +98,8 @@ void LauncherWindow::BindEvents() {
 void LauncherWindow::Show() {
     window_.AppWindow().Show();
     window_.Activate();
+    /* 快捷键触发是异步的，Activate 往往抢不到前台，需要显式强制一次。 */
+    ForceForeground(WindowHandleOf(window_));
     query_box_.Focus(FocusState::Programmatic);
     query_box_.SelectAll();
 }
