@@ -1,31 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Launcher 布局：运行时由 XamlReader 载入，不参与 XAML 编译。
-  约定：
-    * 根元素必须是 UIElement；Window 由 C++ 侧创建，本文件作为其 Content；
-    * 事件不写在 XAML 里，统一在 LauncherWindow.cpp 用 C++ 绑定；
-    * C++ 需要的控件用 x:Name 暴露。
+  Launcher（Spotlight 风格）：无标题栏的浮动搜索面板，只有一个搜索框 + 结果列表。
+  运行时由 XamlReader 载入：事件在 LauncherWindow.cpp 绑定，控件用 x:Name 暴露。
 -->
 <Grid
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Padding="20"
-    RowSpacing="12">
+    Padding="14"
+    RowSpacing="10"
+    RequestedTheme="Dark"
+    Background="#F01B1B1B">
+
+    <Grid.Resources>
+        <!-- 去掉 TextBox 自带的边框与聚焦下划线，只留纯文字输入（Spotlight 的观感） -->
+        <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+        <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+        <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="Transparent" />
+        <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="Transparent" />
+    </Grid.Resources>
 
     <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
-        <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <TextBlock x:Name="Headline" FontSize="12" Opacity="0.6" />
+    <TextBox
+        x:Name="QueryBox"
+        FontSize="22"
+        Padding="10,6"
+        BorderThickness="0"
+        BorderBrush="Transparent"
+        Background="#22FFFFFF"
+        CornerRadius="8"
+        UseSystemFocusVisuals="False" />
 
-    <TextBox x:Name="QueryBox" Grid.Row="1" FontSize="20" />
-
-    <Grid Grid.Row="2">
+    <Grid Grid.Row="1">
         <ListView
             x:Name="ResultsList"
+            Background="Transparent"
             SelectionMode="Single"
             IsItemClickEnabled="True" />
         <TextBlock
@@ -33,19 +46,7 @@
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             FontSize="13"
-            Opacity="0.5" />
-    </Grid>
-
-    <Grid Grid.Row="3">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <TextBlock
-            x:Name="StatusText"
-            VerticalAlignment="Center"
-            FontSize="12"
-            Opacity="0.6" />
-        <Button x:Name="ManageButton" Grid.Column="1" />
+            Opacity="0.5"
+            Visibility="Collapsed" />
     </Grid>
 </Grid>

@@ -142,22 +142,24 @@
 细节：[11-i18n.md](../features/11-i18n.md)
 
 ### F13 Launcher 窗口 `[~]`
-- [x] XAML 布局：搜索框、结果列表、空态、状态栏、设置入口
+- [x] 运行时 XAML：无标题栏 Spotlight 面板，只有搜索框 + 结果列表 + 空态
 - [x] ViewModel：批次合并、按分排序、选中项钳制
-- [x] 键盘：Enter 打开、↑/↓ 选择、Esc 关闭
+- [x] 键盘：Enter 打开、↑/↓ 选择、Esc 隐藏
 - [x] 打开目标成功后写回 L0 缓存（学习回路）
 - [x] 结果条目在代码中构建（不依赖 IDL runtimeclass）
 - [x] 后台结果经 `DispatcherQueue` 切回 UI 线程
+- [x] 快捷键唤起、失焦隐藏、隐藏时清空输入
 - [ ] 应用/文件数据源（F16/F17）
 - [ ] 结果图标与文件预览
-- [ ] 全局快捷键唤起、失焦隐藏、透明样式（F15）
+- [ ] 真正的毛玻璃/圆角外观（F22）
 
 细节：[12-launcher-window.md](../features/12-launcher-window.md)
 
 ### F14 Manager 窗口 `[~]`
 - [x] NavigationView 九个分区骨架
 - [x] 分区标题/描述走 resw（中英）
-- [x] 与 Launcher 同进程，关闭不影响 Launcher
+- [x] 与 Launcher 同进程，关闭后应用继续驻留托盘
+- [x] 「常规」页：全局快捷键编辑（默认 `Ctrl+Alt+Space`）+ 校验 + 保存
 - [ ] 各分区真实控件（F20）
 - [ ] 目录管理、索引状态、配置读写联动（F17/F20/F21）
 
@@ -167,11 +169,13 @@
 
 ## P2 · 窗口行为
 
-### F15 全局快捷键与单实例 `[~]`
+### F15 全局快捷键、托盘与单实例 `[~]`
 - [x] 命名互斥体检测重复启动
-- [ ] 重复启动时激活已有 Launcher（窗口枚举 + `SetForegroundWindow` 回退策略）
-- [ ] `Alt+Space` 注册/注销与冲突提示
-- [ ] Launcher 失焦隐藏、再次唤起时清空与聚焦策略
+- [x] 全局快捷键注册/注销（独立消息线程，默认 `Ctrl+Alt+Space`）
+- [x] 快捷键冲突或格式非法时保留原值并提示
+- [x] Launcher 失焦隐藏、再次唤起时清空并聚焦
+- [x] 托盘图标 + 右键菜单（打开设置 / 退出）
+- [ ] 重复启动时激活已有实例（窗口枚举 + `SetForegroundWindow` 回退策略）
 - [ ] 单实例互斥体在退出/崩溃后的清理验证
 
 细节：[12-launcher-window.md](../features/12-launcher-window.md#待办-f15-窗口行为)

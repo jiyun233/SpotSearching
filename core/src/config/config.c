@@ -95,7 +95,7 @@ spot_config* spot_config_create_default(void) {
     }
     copy_text(config->language, sizeof(config->language), "system");
     copy_text(config->theme, sizeof(config->theme), "system");
-    copy_text(config->hotkey, sizeof(config->hotkey), "Alt+Space");
+    copy_text(config->hotkey, sizeof(config->hotkey), "Ctrl+Alt+Space");
     config->max_results = 20;
     config->enable_windows_search = 1;
     config->enable_file_index = 1;

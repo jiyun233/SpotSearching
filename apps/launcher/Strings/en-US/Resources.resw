@@ -17,23 +17,37 @@
     <value>SpotSearching</value>
   </data>
 
-  <data name="Launcher.Headline" xml:space="preserve">
-    <value>SpotSearching</value>
-  </data>
   <data name="Launcher.Placeholder" xml:space="preserve">
     <value>Search apps, files and settings</value>
   </data>
   <data name="Launcher.EmptyState" xml:space="preserve">
     <value>No results</value>
   </data>
-  <data name="Launcher.Manage" xml:space="preserve">
+
+  <data name="Tray.Tooltip" xml:space="preserve">
+    <value>SpotSearching</value>
+  </data>
+  <data name="Tray.OpenSettings" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="Launcher.Status.Hint" xml:space="preserve">
-    <value>Enter to open, Esc to close</value>
+  <data name="Tray.Exit" xml:space="preserve">
+    <value>Exit</value>
   </data>
-  <data name="Launcher.Status.Results" xml:space="preserve">
-    <value>{0} results</value>
+
+  <data name="Manager.general.Hotkey.Label" xml:space="preserve">
+    <value>Global shortcut</value>
+  </data>
+  <data name="Manager.general.Hotkey.Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="Manager.general.Hotkey.Hint" xml:space="preserve">
+    <value>Format: modifier + key, e.g. Ctrl+Alt+Space, Ctrl+Shift+K or Win+Alt+S.</value>
+  </data>
+  <data name="Manager.general.Hotkey.Saved" xml:space="preserve">
+    <value>Shortcut updated.</value>
+  </data>
+  <data name="Manager.general.Hotkey.Invalid" xml:space="preserve">
+    <value>Shortcut not recognized, or it is already taken by another program.</value>
   </data>
 
   <data name="Source.Cache" xml:space="preserve">

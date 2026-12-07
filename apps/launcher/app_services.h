@@ -5,6 +5,7 @@
 
 #include "spot/core/interop.hpp"
 #include "spot/platform/paths.h"
+#include "spot/platform/shell_events.h"
 #include "spot/services/configuration_manager.h"
 #include "spot/services/search_coordinator.h"
 #include "spot/ui/launcher_view_model.h"
@@ -42,9 +43,18 @@ class AppServices {
     const std::shared_ptr<spot::ui::LauncherViewModel>& launcher() const noexcept {
         return launcher_;
     }
+    spot::platform::ShellEvents& shell_events() noexcept {
+        return shell_events_;
+    }
 
     /* L0 学习回路：用户选中某条结果后写回查询缓存。 */
     void RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item);
+
+    /*
+     * 应用新的全局快捷键：解析 → 注册 → 写配置。
+     * 解析失败或注册被占用时返回 false，配置保持不变。
+     */
+    bool ApplyHotkey(std::wstring_view text);
 
   private:
     AppServices();
@@ -57,6 +67,8 @@ class AppServices {
     std::shared_ptr<spot::interop::ThreadPool> pool_;
     std::unique_ptr<spot::services::SearchCoordinator> coordinator_;
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;
+    /* 声明在最后：析构时最先停止托盘消息线程，避免回调再触碰已销毁的服务。 */
+    spot::platform::ShellEvents shell_events_;
 };
 
 } // namespace SpotSearching

@@ -36,7 +36,7 @@ class ConfigTest : public ::testing::Test {
 TEST_F(ConfigTest, DefaultsMatchDocumentedValues) {
     EXPECT_STREQ(config->language, "system");
     EXPECT_STREQ(config->theme, "system");
-    EXPECT_STREQ(config->hotkey, "Alt+Space");
+    EXPECT_STREQ(config->hotkey, "Ctrl+Alt+Space");
     EXPECT_EQ(config->max_results, 20);
     EXPECT_EQ(config->enable_windows_search, 1);
     EXPECT_EQ(config->enable_file_index, 1);

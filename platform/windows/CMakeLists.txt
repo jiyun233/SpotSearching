@@ -3,6 +3,7 @@ find_package(spdlog CONFIG REQUIRED)
 add_library(spot_platform STATIC
     src/paths.cpp
     src/shell.cpp
+    src/shell_events.cpp
     src/utf.cpp
     src/logging.cpp
 )
@@ -13,13 +14,14 @@ target_sources(spot_platform PRIVATE
     include/spot/platform/utf.h
     include/spot/platform/logging.h
     include/spot/platform/shell.h
+    include/spot/platform/shell_events.h
 )
 
 target_include_directories(spot_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 target_link_libraries(spot_platform
     PUBLIC spot_core
-    PRIVATE spdlog::spdlog shell32 ole32
+    PRIVATE spdlog::spdlog shell32 ole32 user32
 )
 
 target_compile_definitions(spot_platform PRIVATE

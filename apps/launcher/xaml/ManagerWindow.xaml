@@ -27,6 +27,31 @@
         <StackPanel Margin="28" Spacing="10">
             <TextBlock x:Name="PageTitle" FontSize="24" />
             <TextBlock x:Name="PageDescription" TextWrapping="Wrap" Opacity="0.75" />
+
+            <!-- 常规页：目前只有全局快捷键设置，其余分区仍是占位 -->
+            <StackPanel
+                x:Name="GeneralPanel"
+                Margin="0,12,0,0"
+                Spacing="8"
+                Visibility="Collapsed">
+                <TextBlock x:Name="HotkeyLabel" FontSize="14" />
+                <TextBox
+                    x:Name="HotkeyBox"
+                    Width="280"
+                    HorizontalAlignment="Left" />
+                <Button x:Name="HotkeySaveButton" HorizontalAlignment="Left" />
+                <TextBlock
+                    x:Name="HotkeyHint"
+                    FontSize="12"
+                    Opacity="0.55"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="HotkeyStatus"
+                    FontSize="12"
+                    Opacity="0.85"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
             <TextBlock x:Name="PagePlaceholder" TextWrapping="Wrap" Opacity="0.45" FontStyle="Italic" />
         </StackPanel>
     </ScrollViewer>

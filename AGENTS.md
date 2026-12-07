@@ -239,7 +239,7 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 | 阶段 | 内容 |
 | --- | --- |
-| P2 | 全局快捷键、旧实例激活、窗口激活与焦点策略 |
+| P2 | 全局快捷键（已做，默认 `Ctrl+Alt+Space`）、托盘常驻（已做）、旧实例激活（未做）、窗口激活与焦点策略 |
 | P3 | 应用发现（开始菜单/App Paths）→ 填充 L1 索引；图标 |
 | P5 | SQLite + FTS5、自建索引、文件监控 |
 | P6 | 管理窗口的真实控件（当前仅标题 + 描述 + 占位） |
@@ -260,8 +260,11 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
   - 不启用预编译头（C1853 + 大 PCH 会让 cl 长时间无输出）；
   - Debug 必须链接 vcpkg 的 `debug\lib`（`spdlogd.lib`/`fmtd.lib`），混用 Release 版会因
     两套 CRT 堆在启动期报 `0xC0000374`；
-  - 构建期把 vcpkg 运行库 DLL 复制到 exe 同目录，否则启动报「找不到 yyjson.dll」。
+  - 构建期把 vcpkg 运行库 DLL 复制到 exe 同目录，否则启动报「找不到 yyjson.dll」；
+  - PRI 必须命名为 `resources.pri`（`ProjectPriFileName`）：非打包应用的 MRT 只认这个名字。
   细节与踩坑记录见 `docs/features/01-build-system.md`。
+- 启动即打开设置窗口；搜索面板（Launcher）无标题栏、常驻隐藏，由 `Ctrl+Alt+Space` 或托盘唤起；
+  托盘菜单提供「打开设置 / 退出」，关闭设置不退出进程（见 `platform::ShellEvents`）。
 - 首次在新机器构建时优先排查：`PlatformToolset`、`WindowsTargetPlatformVersion`、vcpkg 目录
 
 ---

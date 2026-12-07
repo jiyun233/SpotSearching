@@ -6,6 +6,7 @@
 
 #include "app_services.h"
 #include "spot/common/log.h"
+#include "spot/platform/shell_events.h"
 #include "spot/platform/utf.h"
 
 using namespace winrt;
@@ -74,7 +75,7 @@ void App::ApplyThemeResources() {
 }
 
 bool App::EnsureSingleInstance() {
-    /* P2：已存在实例时应激活旧窗口，当前实现为直接退出。 */
+    /* P2：已存在实例时应激活旧实例，当前实现为直接退出。 */
     single_instance_mutex_ = CreateMutexW(nullptr, TRUE, L"SpotSearching.Launcher.SingleInstance");
     if (single_instance_mutex_ == nullptr) {
         return true;
@@ -87,6 +88,72 @@ bool App::EnsureSingleInstance() {
     return true;
 }
 
+void App::StartShellEvents() {
+    auto& services = ::SpotSearching::AppServices::Instance();
+    auto const& config = services.configuration().config();
+
+    spot::platform::HotkeySpec hotkey = spot::platform::ParseHotkey(spot::platform::FromUtf8(config.hotkey));
+    if (!hotkey.valid()) {
+        hotkey = spot::platform::ParseHotkey(L"Ctrl+Alt+Space");
+    }
+
+    auto const& strings = services.strings();
+    spot::platform::TrayText text;
+    text.tooltip = strings.Get(L"Tray.Tooltip");
+    text.open_settings = strings.Get(L"Tray.OpenSettings");
+    text.exit = strings.Get(L"Tray.Exit");
+
+    auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    auto weak_self = get_weak();
+
+    /* 托盘/热键回调在消息线程触发，统一切回 UI 线程再动窗口。 */
+    const auto marshal = [dispatcher, weak_self](void (App::*action)()) {
+        return [dispatcher, weak_self, action]() {
+            if (!dispatcher) {
+                return;
+            }
+            dispatcher.TryEnqueue([weak_self, action]() {
+                if (auto self = weak_self.get()) {
+                    (self.get()->*action)();
+                }
+            });
+        };
+    };
+
+    services.shell_events().Start(hotkey, std::move(text), marshal(&App::ShowLauncher), marshal(&App::OpenSettings),
+                                  marshal(&App::ExitApp));
+}
+
+void App::ShowLauncher() {
+    if (launcher_) {
+        launcher_->Show();
+    }
+}
+
+void App::OpenSettings() {
+    if (launcher_) {
+        launcher_->Hide();
+    }
+    if (!manager_) {
+        manager_ = winrt::make_self<::SpotSearching::ManagerWindow>();
+        auto weak_self = get_weak();
+        manager_->window().Closed([weak_self](IInspectable const&, WindowEventArgs const&) {
+            if (auto self = weak_self.get()) {
+                self->manager_ = nullptr;
+            }
+        });
+    }
+    manager_->Activate();
+}
+
+void App::ExitApp() {
+    ::SpotSearching::AppServices::Instance().shell_events().Stop();
+    ::SpotSearching::AppServices::Teardown();
+    if (auto app = Application::Current()) {
+        app.Exit();
+    }
+}
+
 void App::OnLaunched(LaunchActivatedEventArgs const&) {
     if (!EnsureSingleInstance()) {
         Exit();
@@ -96,9 +163,10 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
     try {
         ApplyThemeResources();
 
-        /* 启动顺序：路径 → 日志 → 配置 → 服务 → 窗口。 */
+        /* 启动顺序：路径 → 日志 → 配置 → 服务 → 窗口 → 托盘/快捷键。 */
         ::SpotSearching::AppServices::Instance();
         launcher_ = winrt::make_self<::SpotSearching::LauncherWindow>();
+        StartShellEvents();
     } catch (hresult_error const& error) {
         const std::string message = ToUtf8(error.message());
         SPOT_LOG_CRITICAL("界面载入失败（0x%08X）：%s", static_cast<unsigned>(error.code().value), message.c_str());
@@ -111,7 +179,8 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
         return;
     }
 
-    launcher_->Activate();
+    /* 首次启动直接打开设置：快捷键与托盘就绪后，Launcher 交给用户按快捷键唤起。 */
+    OpenSettings();
 }
 
 } // namespace winrt::SpotSearching::implementation

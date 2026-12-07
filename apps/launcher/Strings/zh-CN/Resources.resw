@@ -17,23 +17,37 @@
     <value>SpotSearching</value>
   </data>
 
-  <data name="Launcher.Headline" xml:space="preserve">
-    <value>SpotSearching</value>
-  </data>
   <data name="Launcher.Placeholder" xml:space="preserve">
     <value>搜索应用、文件和设置</value>
   </data>
   <data name="Launcher.EmptyState" xml:space="preserve">
     <value>没有结果</value>
   </data>
-  <data name="Launcher.Manage" xml:space="preserve">
-    <value>设置</value>
+
+  <data name="Tray.Tooltip" xml:space="preserve">
+    <value>SpotSearching</value>
   </data>
-  <data name="Launcher.Status.Hint" xml:space="preserve">
-    <value>回车打开，Esc 关闭</value>
+  <data name="Tray.OpenSettings" xml:space="preserve">
+    <value>打开设置</value>
   </data>
-  <data name="Launcher.Status.Results" xml:space="preserve">
-    <value>{0} 条结果</value>
+  <data name="Tray.Exit" xml:space="preserve">
+    <value>退出</value>
+  </data>
+
+  <data name="Manager.general.Hotkey.Label" xml:space="preserve">
+    <value>全局快捷键</value>
+  </data>
+  <data name="Manager.general.Hotkey.Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="Manager.general.Hotkey.Hint" xml:space="preserve">
+    <value>格式：修饰键 + 按键，例如 Ctrl+Alt+Space、Ctrl+Shift+K、Win+Alt+S。</value>
+  </data>
+  <data name="Manager.general.Hotkey.Saved" xml:space="preserve">
+    <value>快捷键已更新。</value>
+  </data>
+  <data name="Manager.general.Hotkey.Invalid" xml:space="preserve">
+    <value>无法识别该快捷键，或它已被其它程序占用。</value>
   </data>
 
   <data name="Source.Cache" xml:space="preserve">

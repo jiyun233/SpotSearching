@@ -3,6 +3,7 @@
 #include "app_services.h"
 
 #include <chrono>
+#include <cstdio>
 #include <string>
 
 #include "spot/common/log.h"
@@ -126,6 +127,28 @@ void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::Laun
     if (!spot_status_ok(status)) {
         SPOT_LOG_WARN("写入查询缓存失败（%s）", spot_status_name(status));
     }
+}
+
+bool AppServices::ApplyHotkey(std::wstring_view text) {
+    const spot::platform::HotkeySpec spec = spot::platform::ParseHotkey(text);
+    if (!spec.valid()) {
+        return false;
+    }
+
+    const std::string hotkey_utf8 = spot::platform::ToUtf8(spot::platform::FormatHotkey(spec));
+    if (!shell_events_.UpdateHotkey(spec)) {
+        /* 注册失败（被占用或服务未启动）：不落盘，保持原快捷键有效。 */
+        SPOT_LOG_WARN("全局快捷键注册失败：%s", hotkey_utf8.c_str());
+        return false;
+    }
+
+    std::snprintf(configuration_->config().hotkey, sizeof(configuration_->config().hotkey), "%s", hotkey_utf8.c_str());
+    const spot_status status = configuration_->Save();
+    if (!spot_status_ok(status)) {
+        SPOT_LOG_WARN("保存快捷键配置失败（%s）", spot_status_name(status));
+    }
+    SPOT_LOG_INFO("全局快捷键更新为：%s", hotkey_utf8.c_str());
+    return true;
 }
 
 } // namespace SpotSearching

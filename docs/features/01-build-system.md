@@ -142,6 +142,7 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 | 不启用预编译头（`PrecompiledHeader=NotUsing`，公共前置头是 `shell_common.h`） | WinUI 投影让 PCH 涨到 ~1 GB；MSBuild 下 pch.cpp 与普通编译单元宏表不一致会触发 C1853，现象是 cl 长时间无输出、CPU 接近 0（看起来像死锁） |
 | Debug 链接 vcpkg 的 `debug\lib`（`spdlogd.lib`/`fmtd.lib`），并复制 `debug\bin` 的 DLL | 混用 Release 版 vcpkg 库会同时存在 `/MD` 与 `/MDd` 两套 CRT 堆，启动期 `InitLogging` 报 `0xC0000374` 堆损坏 |
 | 构建后把 vcpkg 运行库 DLL 复制到 exe 同目录（`CopyRuntimeDlls` 目标） | 启动直接弹「找不到 yyjson.dll」 |
+| PRI 文件名必须是 `resources.pri`（`.vcxproj` 里 `ProjectPriFileName`） | 非打包应用的 MRT 只加载 `resources.pri`；默认的 `$(TargetName).pri` 会被忽略，`ResourceLoader` 全部回退成 key |
 
 另外 `DebugInformationFormat` 固定为 `ProgramDatabase`（`/Zi`）：`/ZI`（Edit and Continue）
 配合 WinUI 头文件会显著拖慢编译。
@@ -151,6 +152,8 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 - NuGet 的 C++ 还原固定写入 `native,Version=v0.0` 资产框架，因此项目**不能**设置
   `ApplicationType=Windows Store`（那会让构建要求 `UAP,Version=v10.0` 资产，与 Build Tools 冲突）；
   这也正是采用运行时 XAML 的直接原因。
+- 非打包应用的 MRT 只认 exe 同目录的 `resources.pri`。若目录里残留旧的 `resources.pri`，
+  即使重新生成了 `SpotSearching.pri` 也不会生效（表现为新加的 resw 键全部显示成 key 本身）。
 - `.vcxproj` 依赖 NuGet 拉取 `Microsoft.WindowsAppSDK` / `CppWinRT` / `SDK.BuildTools`，离线环境会失败。
 - 首次 configure 会下载并编译 vcpkg 依赖；本机实测约 2.5 分钟，之后增量不足 1 秒。
 - 无预编译头时单个编译单元约 20–30 秒（WinUI 投影很大），外壳全量重建约 3 分钟。

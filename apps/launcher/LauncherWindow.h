@@ -8,32 +8,37 @@
 #include <winrt/Microsoft.UI.Xaml.Input.h>
 #include <winrt/Windows.Foundation.h>
 
-#include "ManagerWindow.h"
 #include "spot/ui/launcher_view_model.h"
 
 namespace SpotSearching {
 
 /*
- * Launcher 窗口：布局来自 xaml\LauncherWindow.xaml（运行时载入），
- * 控件按 x:Name 取回，事件在构造函数里用 C++ 绑定。
+ * Launcher 窗口：Spotlight 风格的无标题栏搜索面板。
+ * 布局来自 xaml\LauncherWindow.xaml（运行时载入），事件在构造函数里用 C++ 绑定。
  *
- * 继承 implements 让 {this, &Method} 形式的事件处理器持有弱引用，
- * 窗口对象销毁后回调不会悬空。
+ * 窗口从不销毁：隐藏用 AppWindow.Hide，快捷键/托盘再 AppWindow.Show，
+ * 这样应用可以在没有可见窗口时继续驻留托盘。
+ *
+ * 继承 implements 让 {this, &Method} 形式的事件处理器持有弱引用。
  */
 struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Foundation::IInspectable> {
     LauncherWindow();
 
-    void Activate();
+    /* 显示并聚焦搜索框；已显示时保持焦点。 */
+    void Show();
+
+    /* 隐藏并清空查询，下次打开是干净状态。 */
+    void Hide();
 
     winrt::Microsoft::UI::Xaml::Window window() const noexcept {
         return window_;
     }
 
   private:
-    void BindEvents();
+    void ApplyChrome();
     void ApplyLocalizedText();
+    void BindEvents();
     void RenderItems(std::vector<spot::ui::LauncherItem> const& items);
-    void UpdateStatus(std::size_t count);
     void InvokeSelection(int index);
 
     void OnQueryTextChanged(winrt::Windows::Foundation::IInspectable const& sender,
@@ -42,22 +47,16 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
                         winrt::Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const& args);
     void OnResultClicked(winrt::Windows::Foundation::IInspectable const& sender,
                          winrt::Microsoft::UI::Xaml::Controls::ItemClickEventArgs const& args);
-    void OnManageClicked(winrt::Windows::Foundation::IInspectable const& sender,
-                         winrt::Microsoft::UI::Xaml::RoutedEventArgs const& args);
-    void OnClosed(winrt::Windows::Foundation::IInspectable const& sender,
-                  winrt::Microsoft::UI::Xaml::WindowEventArgs const& args);
+    void OnActivated(winrt::Windows::Foundation::IInspectable const& sender,
+                     winrt::Microsoft::UI::Xaml::WindowActivatedEventArgs const& args);
 
     winrt::Microsoft::UI::Xaml::Window window_{nullptr};
     winrt::Microsoft::UI::Xaml::FrameworkElement root_{nullptr};
-    winrt::Microsoft::UI::Xaml::Controls::TextBlock headline_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox query_box_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ListView results_list_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock empty_state_{nullptr};
-    winrt::Microsoft::UI::Xaml::Controls::TextBlock status_text_{nullptr};
-    winrt::Microsoft::UI::Xaml::Controls::Button manage_button_{nullptr};
 
     std::shared_ptr<spot::ui::LauncherViewModel> view_model_;
-    winrt::com_ptr<ManagerWindow> manager_;
 };
 
 } // namespace SpotSearching

@@ -37,6 +37,11 @@
     <WindowsTargetPlatformMinVersion>10.0.17763.0</WindowsTargetPlatformMinVersion>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>false</EnableMsixTooling>
+    <!--
+      非打包（unpackaged）应用的 MRT 只加载 exe 同目录的 resources.pri；
+      MrtCore 默认产出 $(TargetName).pri，会被忽略（表现为 ResourceLoader 全部回退成 key）。
+    -->
+    <ProjectPriFileName>resources.pri</ProjectPriFileName>
     <CppWinRTEnabled>true</CppWinRTEnabled>
     <!-- 使用 NuGet 包内的 cppwinrt.exe（包根下的 bin\）；否则目标会去 build\native\ 找 -->
     <CppWinRTPackage>true</CppWinRTPackage>
