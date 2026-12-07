@@ -249,9 +249,9 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 - 工具链已齐备：VS 2026 Build Tools（MSVC 14.52）+ Windows SDK 10.0.26100 + CMake 4.4 + Ninja + vcpkg
 - 原生层（`spot_core` / `spot_platform` / `spot_services` / `spot_ui` / 测试）已实际构建并通过测试
 - WinUI 外壳：`.vcxproj` 已按 VS 18 适配（工具集 v145、`CppWinRTPackage=true`、显式 OutDir、
-  SDK 兜底解析、桌面应用类型），NuGet 还原与 cppwinrt 已验证；**当前被工具链阻塞**：
-  本机 Build Tools 未安装「Windows 应用程序开发」工作负载（无 `Platforms\UAP`），MSBuild 报 MSB8020。
-  安装该工作负载后即可继续验证 XAML 编译与 `resources.pri` 生成。
+  SDK 兜底解析）。已安装 Windows 应用开发工作负载后 MSB8020 消失，但 Build Tools 下 NuGet 的
+  C++ 还原固定写 `native` 资产，而 UAP 工程要求 `UAP,Version=v10.0`，两者无法自洽
+  （详见 `docs/features/01-build-system.md`）。**结论：WinUI 外壳需在完整 Visual Studio 中构建**。
 - 首次在新机器构建时优先排查：`PlatformToolset`、`WindowsTargetPlatformVersion`、vcpkg 目录
 
 ---

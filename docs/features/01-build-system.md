@@ -108,7 +108,14 @@ preset 名：`debug` / `release` / `relwithdebinfo`（与 `.vcxproj` 的 `SpotPr
 
 ## 已知问题
 
-- 缺少「Windows 应用程序开发」工作负载时 WinUI 外壳无法构建（MSB8020）。`build.ps1` 默认
+- **WinUI 外壳无法在纯 Build Tools 下构建**（已实测到具体环节）：
+  - `ApplicationType=Windows Store` 是 XAML 生成页面 `.g.h` 的前提；
+  - 但该设置会让构建期 `ResolveNuGetPackageAssets` 要求 `UAP,Version=v10.0` 资产；
+  - Build Tools 下 NuGet 的 C++ 还原固定写入 `native,Version=v0.0`（`TargetFrameworkMoniker` 为空时由
+    `Microsoft.Cpp.targets` 兜底），显式声明 `TargetFrameworks` / `TargetFrameworkMoniker` 均无法改变资产框架。
+  - 结论：**WinUI 外壳需在完整 Visual Studio（IDE，含 Windows 应用开发工作负载）中构建**；
+    Build Tools 仅覆盖原生层与测试。`build.ps1` 因检测不到 UAP 平台会跳过外壳。
+- 缺少「Windows 应用程序开发」工作负载时 WinUI 外壳同样无法构建（MSB8020）。`build.ps1` 默认
   检测并跳过 UI（退出码 0），加 `-RequireUi` 则改为硬失败。
 - `.vcxproj` 依赖 NuGet 拉取 `Microsoft.WindowsAppSDK` / `CppWinRT` / `SDK.BuildTools`，离线环境会失败。
 - 首次 configure 会下载并编译 vcpkg 依赖；本机实测约 2.5 分钟，之后增量不足 1 秒。

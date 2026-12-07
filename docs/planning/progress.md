@@ -60,8 +60,8 @@
 | MinGW 交叉编译（C 核心） | ✅ | 早期用 gcc 16.2 验证，243 项断言 |
 | vcpkg manifest 安装 | ✅ | yyjson / spdlog / sqlite3 / gtest |
 | Release 配置构建 | ⬜ 未执行 | 待跑 `-Config Release` |
-| WinUI 3 外壳 MSBuild | ⛔ 被工具链阻塞 | NuGet 还原与 cppwinrt 已跑通；缺少「Windows 应用程序开发」工作负载 → MSB8020 |
-| 实际运行 Launcher | ⛔ 依赖上一条 | 需安装该工作负载后验证 |
+| WinUI 3 外壳 MSBuild | ⛔ 需完整 VS IDE | 已装 UniversalBuildTools，MSB8020 消失；但 Build Tools 下 NuGet 固定还原 native 资产，与 UAP 工程要求冲突 |
+| 实际运行 Launcher | ⛔ 依赖上一条 | 在完整 Visual Studio 中构建后验证 |
 
 ## 5. 下次开工建议顺序
 

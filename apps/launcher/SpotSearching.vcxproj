@@ -31,6 +31,12 @@
       缺少该工作负载时 MSBuild 会报 MSB8020；此时请用 -SkipUi 构建原生层，
       或在 Visual Studio Installer 中安装「Windows 应用程序开发」工作负载。
     -->
+    <!--
+      unpackaged 桌面应用。注意：XAML 页面代码生成需要 ApplicationType=Windows Store，
+      但该设置会让构建期要求 NuGet 提供 UAP 资产；纯 Build Tools 环境下 NuGet 的
+      C++ 还原固定写 native 资产，两者无法自洽（详见 docs/features/01-build-system.md）。
+      因此 WinUI 外壳目前需要在完整 Visual Studio 中构建。
+    -->
     <ApplicationType>Windows Store</ApplicationType>
     <ApplicationTypeRevision>10.0</ApplicationTypeRevision>
     <!-- SDK 版本需为已安装的具体版本；build.ps1 会按本机检测结果覆盖 -->
