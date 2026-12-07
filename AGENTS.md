@@ -48,9 +48,10 @@ Windows 桌面搜索启动器（类 macOS Spotlight），渐进式搜索 + 应�
 | 搜索与图标调度 | 搜索池固定 2 worker/队列 64，待执行查询只保留最新一次；拒绝提交时不在 UI 内联搜索；Shell 图标独立 2 worker，最多 2 个加载/回填任务 | `SearchCoordinator`、`apps/launcher/icon_provider` |
 | JSON | yyjson（core 私有依赖） | `core/src/config/config.c` |
 | 日志 | spdlog，只在 platform 层引用；core 通过 sink 回调 | `platform/windows/src/logging.cpp` |
-| 搜索引擎 | 自研匹配/评分 + SQLite FTS5（L2） | `core/src/search/`、P5 |
+| 搜索引擎 | 应用 L1 + 专用内存文件名索引（Unicode 字符候选过滤、前缀快速通道、Top-K）+ SQLite 持久化；FTS5 不作为模糊匹配的必经筛选 | `core/src/search/`、`core/src/index/`、P5 |
 | 数据库并发 | WAL + 单写线程 + 每线程读连接 | 待 P5 实现，接口见边界文档 |
-| 文件索引 | Windows Search + 自建索引双引擎 | P5 |
+| 文件索引 | 自建 NTFS MFT + USN 增量索引；无卷权限或非 NTFS 时目录扫描 + 变化通知；Windows Search 为后续可选补充 | P5、`docs/features/18-native-file-search.md` |
+| 索引权限 | UI 保持普通权限；当前进程具有卷权限时启用 NTFS 快速通道，否则降级。独立特权索引服务列为独立交付模块，落地前不声称普通权限可读取 MFT | P5、P14 |
 | AI | 可插拔 Provider；llama.cpp 以**独立子进程 sidecar** 运行；默认关闭 | `services/ai_provider.h` |
 | 插件 | 独立 C ABI，`kPluginAbiVersion = 1` | `services/plugin_host.h` |
 | i18n | `.resw` + `ResourceLoader`；core 只返回错误码 | `apps/launcher/Strings/`、`ui/strings.h` |

@@ -223,11 +223,16 @@
 细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地)
 
 ### F18 文件索引与监控 `[ ]`
-- [ ] 默认目录：Desktop / Documents / Downloads / Pictures / Videos
-- [ ] 用户自定义目录（从 F08 配置读取）
-- [ ] 变化监控选型：`ReadDirectoryChangesW` vs USN Journal（需实测决定）
-- [ ] 增量更新、路径规范化、跨来源去重
-- [ ] 索引状态标记（idle/scanning/paused/error）
+- [x] 技术路线：自建 MFT + USN，普通权限目录采集，独立内存模糊索引
+- [ ] M1：紧凑父子目录、Unicode 候选过滤、前缀快速通道、Top-K、C ABI/RAII
+- [ ] M2：NTFS MFT/USN、目录扫描与变化通知、路径规范化与范围去重
+- [ ] M3：独立索引线程、快照隔离、恢复与持久化、暂停/恢复/取消、状态
+- [ ] M4：默认/自定义目录、渐进文件批次、统一路径 ID、生命周期
+- [ ] M5：行为/临时目录测试与大规模 Release 基准
+- [ ] M6：独立特权索引服务与部署（普通权限 UI + 特权卷采集）
+- [ ] 路径分词匹配、硬链接完整枚举、跨重启 USN 检查点连续恢复
+
+细节：[18-native-file-search.md](../features/18-native-file-search.md)
 
 ### F19 Windows Search 接入 `[ ]`
 - [ ] 接口选型：OLE DB Provider vs `Windows.Storage.Search`

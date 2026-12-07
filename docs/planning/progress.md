@@ -80,7 +80,7 @@
 
 ## 5. 下次开工建议顺序
 
-1. **F18 文件索引**：默认目录扫描 + `ReadDirectoryChangesW` 增量，把 L2 的内容源从应用换成文件。
+1. **F18 文件索引**：按 [原生文件搜索模块路线](../features/18-native-file-search.md) 实现 M1–M5；M6 特权服务独立交付。
 2. **F16 收尾**：UWP 应用枚举（`shell:AppsFolder`）与索引增量刷新。
 3. **F20 + F08 联动**：设置页控制 `maxResults`、索引目录，验证配置热生效。
 4. **F19 Windows Search**：作为 L3 深搜接入，失败静默降级。
