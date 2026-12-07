@@ -35,7 +35,7 @@ struct PluginDescriptor {
 };
 
 class PluginHost {
-public:
+  public:
     virtual ~PluginHost() = default;
 
     virtual spot_status Scan(std::string_view directory) = 0;

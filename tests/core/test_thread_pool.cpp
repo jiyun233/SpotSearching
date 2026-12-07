@@ -12,13 +12,11 @@ struct Counter {
     std::atomic<int> value{0};
 };
 
-void Increment(void *user, const spot_cancel_source *)
-{
-    static_cast<Counter *>(user)->value.fetch_add(1, std::memory_order_relaxed);
+void Increment(void* user, const spot_cancel_source*) {
+    static_cast<Counter*>(user)->value.fetch_add(1, std::memory_order_relaxed);
 }
 
-bool WaitFor(const std::atomic<int> &value, int expected, int timeout_ms = 3000)
-{
+bool WaitFor(const std::atomic<int>& value, int expected, int timeout_ms = 3000) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     while (std::chrono::steady_clock::now() < deadline) {
         if (value.load() >= expected) {
@@ -31,17 +29,15 @@ bool WaitFor(const std::atomic<int> &value, int expected, int timeout_ms = 3000)
 
 } // namespace
 
-TEST(ThreadPool, RejectsInvalidConfiguration)
-{
+TEST(ThreadPool, RejectsInvalidConfiguration) {
     EXPECT_EQ(spot_thread_pool_create(0, 16), nullptr);
     EXPECT_EQ(spot_thread_pool_create(65, 16), nullptr);
 }
 
-TEST(ThreadPool, RunsAllSubmittedTasks)
-{
+TEST(ThreadPool, RunsAllSubmittedTasks) {
     Counter counter;
     /* 队列容量必须大于一次批量提交的规模：池是有界的，满了会快速失败。 */
-    spot_thread_pool *pool = spot_thread_pool_create(4, 512);
+    spot_thread_pool* pool = spot_thread_pool_create(4, 512);
     ASSERT_NE(pool, nullptr);
 
     for (int i = 0; i < 200; ++i) {
@@ -54,13 +50,12 @@ TEST(ThreadPool, RunsAllSubmittedTasks)
     spot_thread_pool_destroy(pool);
 }
 
-TEST(ThreadPool, CancelledTaskIsNeverExecuted)
-{
+TEST(ThreadPool, CancelledTaskIsNeverExecuted) {
     Counter counter;
-    spot_thread_pool *pool = spot_thread_pool_create(2, 32);
+    spot_thread_pool* pool = spot_thread_pool_create(2, 32);
     ASSERT_NE(pool, nullptr);
 
-    spot_cancel_source *cancel = spot_cancel_source_create();
+    spot_cancel_source* cancel = spot_cancel_source_create();
     ASSERT_NE(cancel, nullptr);
     spot_cancel_source_cancel(cancel);
 
@@ -74,10 +69,9 @@ TEST(ThreadPool, CancelledTaskIsNeverExecuted)
     spot_cancel_source_release(cancel);
 }
 
-TEST(ThreadPool, SubmitAfterShutdownIsRejected)
-{
+TEST(ThreadPool, SubmitAfterShutdownIsRejected) {
     Counter counter;
-    spot_thread_pool *pool = spot_thread_pool_create(1, 8);
+    spot_thread_pool* pool = spot_thread_pool_create(1, 8);
     ASSERT_NE(pool, nullptr);
 
     spot_thread_pool_destroy(pool);
@@ -86,9 +80,8 @@ TEST(ThreadPool, SubmitAfterShutdownIsRejected)
     EXPECT_EQ(spot_thread_pool_submit(nullptr, &Increment, &counter, nullptr), SPOT_ERR_INVALID_ARGUMENT);
 }
 
-TEST(CancelSource, RefCountingKeepsSourceAlive)
-{
-    spot_cancel_source *source = spot_cancel_source_create();
+TEST(CancelSource, RefCountingKeepsSourceAlive) {
+    spot_cancel_source* source = spot_cancel_source_create();
     ASSERT_NE(source, nullptr);
     EXPECT_EQ(spot_cancel_source_is_cancelled(source), 0);
 

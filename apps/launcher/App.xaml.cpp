@@ -14,12 +14,11 @@ using namespace Microsoft::UI::Xaml;
 
 namespace winrt::SpotSearching::implementation {
 
-App::App()
-{
+App::App() {
     InitializeComponent();
 
 #if defined _DEBUG && !defined DISABLE_XAML_GENERATED_BREAK_ON_UNHANDLED_EXCEPTION
-    UnhandledException([](IInspectable const &, UnhandledExceptionEventArgs const &e) {
+    UnhandledException([](IInspectable const&, UnhandledExceptionEventArgs const& e) {
         if (IsDebuggerPresent()) {
             auto const message = e.Message();
             (void)message;
@@ -29,8 +28,7 @@ App::App()
 #endif
 }
 
-bool App::EnsureSingleInstance()
-{
+bool App::EnsureSingleInstance() {
     /* P2：已存在实例时应激活旧窗口，当前实现为直接退出。 */
     single_instance_mutex_ = CreateMutexW(nullptr, TRUE, L"SpotSearching.Launcher.SingleInstance");
     if (single_instance_mutex_ == nullptr) {
@@ -44,8 +42,7 @@ bool App::EnsureSingleInstance()
     return true;
 }
 
-void App::OnLaunched(LaunchActivatedEventArgs const &)
-{
+void App::OnLaunched(LaunchActivatedEventArgs const&) {
     if (!EnsureSingleInstance()) {
         Exit();
         return;
@@ -55,9 +52,7 @@ void App::OnLaunched(LaunchActivatedEventArgs const &)
     ::SpotSearching::AppServices::Instance();
 
     window_ = make<LauncherWindow>();
-    window_.Closed([](Window const &, WindowEventArgs const &) {
-        ::SpotSearching::AppServices::Teardown();
-    });
+    window_.Closed([](Window const&, WindowEventArgs const&) { ::SpotSearching::AppServices::Teardown(); });
     window_.Activate();
 }
 

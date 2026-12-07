@@ -29,8 +29,7 @@ enum class AiCapability : std::uint32_t {
     QueryUnderstanding = 1u << 3,
 };
 
-constexpr std::uint32_t ToMask(AiCapability capability) noexcept
-{
+constexpr std::uint32_t ToMask(AiCapability capability) noexcept {
     return static_cast<std::uint32_t>(capability);
 }
 
@@ -40,7 +39,7 @@ struct AiResult {
 };
 
 class AiProvider {
-public:
+  public:
     virtual ~AiProvider() = default;
 
     /* 与配置中的 ai.provider 对应，例如 "openai-compatible" / "llama-cpp" */
@@ -48,27 +47,24 @@ public:
 
     virtual std::uint32_t Capabilities() const noexcept = 0;
 
-    virtual bool Supports(AiCapability capability) const noexcept
-    {
+    virtual bool Supports(AiCapability capability) const noexcept {
         return (Capabilities() & ToMask(capability)) != 0;
     }
 
     /* 必须尊重 cancel；失败用 spot_status 表达，不回传本地化文案。 */
-    virtual AiResult Complete(std::string_view prompt, const interop::CancelSource &cancel) = 0;
+    virtual AiResult Complete(std::string_view prompt, const interop::CancelSource& cancel) = 0;
 };
 
 class AiProviderRegistry {
-public:
-    void Register(std::unique_ptr<AiProvider> provider)
-    {
+  public:
+    void Register(std::unique_ptr<AiProvider> provider) {
         if (provider) {
             providers_.push_back(std::move(provider));
         }
     }
 
-    AiProvider *Find(std::string_view id) const
-    {
-        for (const auto &provider : providers_) {
+    AiProvider* Find(std::string_view id) const {
+        for (const auto& provider : providers_) {
             if (provider->Id() == id) {
                 return provider.get();
             }
@@ -76,19 +72,20 @@ public:
         return nullptr;
     }
 
-    std::vector<std::string> Ids() const
-    {
+    std::vector<std::string> Ids() const {
         std::vector<std::string> ids;
         ids.reserve(providers_.size());
-        for (const auto &provider : providers_) {
+        for (const auto& provider : providers_) {
             ids.emplace_back(provider->Id());
         }
         return ids;
     }
 
-    std::size_t size() const noexcept { return providers_.size(); }
+    std::size_t size() const noexcept {
+        return providers_.size();
+    }
 
-private:
+  private:
     std::vector<std::unique_ptr<AiProvider>> providers_;
 };
 

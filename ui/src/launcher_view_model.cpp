@@ -8,8 +8,7 @@
 namespace spot::ui {
 namespace {
 
-std::wstring_view SourceKey(spot_source source)
-{
+std::wstring_view SourceKey(spot_source source) {
     switch (source) {
     case SPOT_SOURCE_CACHE:
         return L"Source.Cache";
@@ -28,36 +27,30 @@ std::wstring_view SourceKey(spot_source source)
 
 } // namespace
 
-std::shared_ptr<LauncherViewModel> LauncherViewModel::Create(services::SearchCoordinator &coordinator,
-                                                             Strings strings)
-{
+std::shared_ptr<LauncherViewModel> LauncherViewModel::Create(services::SearchCoordinator& coordinator,
+                                                             Strings strings) {
     /* 不用 make_shared：构造函数私有，需要对 shared_ptr 可见。 */
     return std::shared_ptr<LauncherViewModel>(new LauncherViewModel(coordinator, std::move(strings)));
 }
 
-LauncherViewModel::LauncherViewModel(services::SearchCoordinator &coordinator, Strings strings)
-    : coordinator_(coordinator), strings_(std::move(strings))
-{
-}
+LauncherViewModel::LauncherViewModel(services::SearchCoordinator& coordinator, Strings strings)
+    : coordinator_(coordinator), strings_(std::move(strings)) {}
 
-void LauncherViewModel::SetUpdateHandler(UpdateHandler handler)
-{
+void LauncherViewModel::SetUpdateHandler(UpdateHandler handler) {
     std::lock_guard<std::mutex> lock(mutex_);
     handler_ = std::move(handler);
 }
 
-void LauncherViewModel::OnQueryChanged(std::wstring_view query)
-{
+void LauncherViewModel::OnQueryChanged(std::wstring_view query) {
     std::weak_ptr<LauncherViewModel> weak = weak_from_this();
-    coordinator_.Submit(platform::ToUtf8(query), [weak](const services::SearchBatch &batch) {
+    coordinator_.Submit(platform::ToUtf8(query), [weak](const services::SearchBatch& batch) {
         if (auto self = weak.lock()) {
             self->ApplyBatch(batch);
         }
     });
 }
 
-void LauncherViewModel::Reset()
-{
+void LauncherViewModel::Reset() {
     coordinator_.Cancel(coordinator_.last_query_id());
 
     std::lock_guard<std::mutex> lock(mutex_);
@@ -66,8 +59,7 @@ void LauncherViewModel::Reset()
     applied_query_id_ = 0;
 }
 
-void LauncherViewModel::ApplyBatch(const services::SearchBatch &batch)
-{
+void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch) {
     UpdateHandler handler;
     std::vector<LauncherItem> snapshot;
 
@@ -84,7 +76,7 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch &batch)
             selected_index_ = 0;
         }
 
-        for (const services::SearchItem &incoming : batch.items) {
+        for (const services::SearchItem& incoming : batch.items) {
             LauncherItem item;
             item.id = incoming.id;
             item.kind = incoming.kind;
@@ -95,10 +87,9 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch &batch)
             item.target = platform::FromUtf8(incoming.target);
             item.badge = SourceBadge(incoming.source);
 
-            const auto existing = std::find_if(items_.begin(), items_.end(),
-                                               [&incoming](const LauncherItem &candidate) {
-                                                   return candidate.id == incoming.id;
-                                               });
+            const auto existing =
+                std::find_if(items_.begin(), items_.end(),
+                             [&incoming](const LauncherItem& candidate) { return candidate.id == incoming.id; });
             if (existing == items_.end()) {
                 items_.push_back(std::move(item));
             } else if (item.score >= existing->score) {
@@ -107,13 +98,12 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch &batch)
             }
         }
 
-        std::stable_sort(items_.begin(), items_.end(),
-                         [](const LauncherItem &left, const LauncherItem &right) {
-                             if (left.score != right.score) {
-                                 return left.score > right.score;
-                             }
-                             return left.id < right.id;
-                         });
+        std::stable_sort(items_.begin(), items_.end(), [](const LauncherItem& left, const LauncherItem& right) {
+            if (left.score != right.score) {
+                return left.score > right.score;
+            }
+            return left.id < right.id;
+        });
 
         if (!items_.empty() && selected_index_ >= static_cast<int>(items_.size())) {
             selected_index_ = static_cast<int>(items_.size()) - 1;
@@ -128,26 +118,22 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch &batch)
     }
 }
 
-std::vector<LauncherItem> LauncherViewModel::Snapshot() const
-{
+std::vector<LauncherItem> LauncherViewModel::Snapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return items_;
 }
 
-std::size_t LauncherViewModel::size() const
-{
+std::size_t LauncherViewModel::size() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return items_.size();
 }
 
-int LauncherViewModel::selected_index() const
-{
+int LauncherViewModel::selected_index() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return selected_index_;
 }
 
-void LauncherViewModel::MoveSelection(int delta)
-{
+void LauncherViewModel::MoveSelection(int delta) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (items_.empty()) {
         selected_index_ = 0;
@@ -163,8 +149,7 @@ void LauncherViewModel::MoveSelection(int delta)
     selected_index_ = next;
 }
 
-std::wstring LauncherViewModel::SourceBadge(spot_source source) const
-{
+std::wstring LauncherViewModel::SourceBadge(spot_source source) const {
     return strings_.Get(SourceKey(source));
 }
 

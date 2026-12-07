@@ -4,8 +4,7 @@
 
 namespace {
 
-spot_result MakeResult(std::uint64_t id, std::uint32_t score)
-{
+spot_result MakeResult(std::uint64_t id, std::uint32_t score) {
     spot_result result{};
     result.id = id;
     result.kind = SPOT_ITEM_APP;
@@ -18,8 +17,7 @@ spot_result MakeResult(std::uint64_t id, std::uint32_t score)
 
 } // namespace
 
-TEST(ResultList, PushGrowsWithoutLosingOrder)
-{
+TEST(ResultList, PushGrowsWithoutLosingOrder) {
     spot_result_list list;
     spot_result_list_init(&list);
 
@@ -35,8 +33,7 @@ TEST(ResultList, PushGrowsWithoutLosingOrder)
     spot_result_list_free(&list);
 }
 
-TEST(ResultList, SortIsStableAndDeterministic)
-{
+TEST(ResultList, SortIsStableAndDeterministic) {
     spot_result_list list;
     spot_result_list_init(&list);
 
@@ -61,8 +58,7 @@ TEST(ResultList, SortIsStableAndDeterministic)
     spot_result_list_free(&list);
 }
 
-TEST(ResultList, DedupKeepsHighestScore)
-{
+TEST(ResultList, DedupKeepsHighestScore) {
     spot_result_list list;
     spot_result_list_init(&list);
 
@@ -84,8 +80,7 @@ TEST(ResultList, DedupKeepsHighestScore)
     spot_result_list_free(&list);
 }
 
-TEST(ResultList, TruncateKeepsTopItems)
-{
+TEST(ResultList, TruncateKeepsTopItems) {
     spot_result_list list;
     spot_result_list_init(&list);
 
@@ -103,8 +98,7 @@ TEST(ResultList, TruncateKeepsTopItems)
     spot_result_list_free(&list);
 }
 
-TEST(ResultList, PushRejectsNullArguments)
-{
+TEST(ResultList, PushRejectsNullArguments) {
     spot_result_list list;
     spot_result_list_init(&list);
 

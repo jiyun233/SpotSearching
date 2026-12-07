@@ -12,17 +12,17 @@ namespace winrt::SpotSearching::implementation {
 struct LauncherWindow : LauncherWindowT<LauncherWindow> {
     LauncherWindow();
 
-    void OnQueryTextChanged(winrt::Windows::Foundation::IInspectable const &sender,
-                            winrt::Microsoft::UI::Xaml::Controls::TextChangedEventArgs const &args);
-    void OnQueryKeyDown(winrt::Windows::Foundation::IInspectable const &sender,
-                        winrt::Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const &args);
-    void OnResultClicked(winrt::Windows::Foundation::IInspectable const &sender,
-                         winrt::Microsoft::UI::Xaml::Controls::ItemClickEventArgs const &args);
-    void OnManageClicked(winrt::Windows::Foundation::IInspectable const &sender,
-                         winrt::Microsoft::UI::Xaml::RoutedEventArgs const &args);
+    void OnQueryTextChanged(winrt::Windows::Foundation::IInspectable const& sender,
+                            winrt::Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
+    void OnQueryKeyDown(winrt::Windows::Foundation::IInspectable const& sender,
+                        winrt::Microsoft::UI::Xaml::Input::KeyRoutedEventArgs const& args);
+    void OnResultClicked(winrt::Windows::Foundation::IInspectable const& sender,
+                         winrt::Microsoft::UI::Xaml::Controls::ItemClickEventArgs const& args);
+    void OnManageClicked(winrt::Windows::Foundation::IInspectable const& sender,
+                         winrt::Microsoft::UI::Xaml::RoutedEventArgs const& args);
 
-private:
-    void RenderItems(std::vector<spot::ui::LauncherItem> const &items);
+  private:
+    void RenderItems(std::vector<spot::ui::LauncherItem> const& items);
     void UpdateStatus(std::size_t count);
     void InvokeSelection(int index);
 
@@ -34,7 +34,6 @@ private:
 
 namespace winrt::SpotSearching::factory_implementation {
 
-struct LauncherWindow : LauncherWindowT<LauncherWindow, implementation::LauncherWindow> {
-};
+struct LauncherWindow : LauncherWindowT<LauncherWindow, implementation::LauncherWindow> {};
 
 } // namespace winrt::SpotSearching::factory_implementation

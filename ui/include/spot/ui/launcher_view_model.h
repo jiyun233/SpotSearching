@@ -36,16 +36,16 @@ struct LauncherItem {
 };
 
 class LauncherViewModel : public std::enable_shared_from_this<LauncherViewModel> {
-public:
-    using UpdateHandler = std::function<void(const std::vector<LauncherItem> &items, bool is_final)>;
+  public:
+    using UpdateHandler = std::function<void(const std::vector<LauncherItem>& items, bool is_final)>;
 
     /* 只能通过 Create 构造：异步回调依赖 shared_ptr 所有权。 */
-    static std::shared_ptr<LauncherViewModel> Create(services::SearchCoordinator &coordinator, Strings strings);
+    static std::shared_ptr<LauncherViewModel> Create(services::SearchCoordinator& coordinator, Strings strings);
 
     ~LauncherViewModel() = default;
 
-    LauncherViewModel(const LauncherViewModel &) = delete;
-    LauncherViewModel &operator=(const LauncherViewModel &) = delete;
+    LauncherViewModel(const LauncherViewModel&) = delete;
+    LauncherViewModel& operator=(const LauncherViewModel&) = delete;
 
     void SetUpdateHandler(UpdateHandler handler);
 
@@ -58,13 +58,13 @@ public:
     int selected_index() const;
     void MoveSelection(int delta);
 
-private:
-    LauncherViewModel(services::SearchCoordinator &coordinator, Strings strings);
+  private:
+    LauncherViewModel(services::SearchCoordinator& coordinator, Strings strings);
 
-    void ApplyBatch(const services::SearchBatch &batch);
+    void ApplyBatch(const services::SearchBatch& batch);
     std::wstring SourceBadge(spot_source source) const;
 
-    services::SearchCoordinator &coordinator_;
+    services::SearchCoordinator& coordinator_;
     Strings strings_;
 
     mutable std::mutex mutex_;

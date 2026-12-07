@@ -8,32 +8,31 @@
 typedef struct cache_entry {
     uint64_t id;
     spot_item_kind kind;
-    char *title;
-    char *subtitle;
-    char *target;
+    char* title;
+    char* subtitle;
+    char* target;
     uint32_t use_count;
     uint64_t last_used_unix;
 } cache_entry;
 
 typedef struct cache_record {
-    struct cache_record *next;
-    char *key;
+    struct cache_record* next;
+    char* key;
     size_t key_len;
-    cache_entry *entries;
+    cache_entry* entries;
     size_t count;
     size_t capacity;
     uint64_t last_access;
 } cache_record;
 
 struct spot_query_cache {
-    cache_record **buckets;
+    cache_record** buckets;
     size_t bucket_count;
     size_t record_count;
     size_t max_records;
 };
 
-static size_t next_power_of_two(size_t value)
-{
+static size_t next_power_of_two(size_t value) {
     size_t result = 16;
     while (result < value) {
         result <<= 1;
@@ -41,8 +40,7 @@ static size_t next_power_of_two(size_t value)
     return result;
 }
 
-static void entry_release(cache_entry *entry)
-{
+static void entry_release(cache_entry* entry) {
     free(entry->title);
     free(entry->subtitle);
     free(entry->target);
@@ -51,8 +49,7 @@ static void entry_release(cache_entry *entry)
     entry->target = NULL;
 }
 
-static void record_free(cache_record *record)
-{
+static void record_free(cache_record* record) {
     size_t i;
 
     if (record == NULL) {
@@ -66,20 +63,19 @@ static void record_free(cache_record *record)
     free(record);
 }
 
-spot_query_cache *spot_query_cache_create(size_t max_queries)
-{
-    spot_query_cache *cache;
+spot_query_cache* spot_query_cache_create(size_t max_queries) {
+    spot_query_cache* cache;
 
     if (max_queries == 0) {
         max_queries = 256;
     }
-    cache = (spot_query_cache *)calloc(1, sizeof(spot_query_cache));
+    cache = (spot_query_cache*)calloc(1, sizeof(spot_query_cache));
     if (cache == NULL) {
         return NULL;
     }
     cache->max_records = max_queries;
     cache->bucket_count = next_power_of_two(max_queries * 2);
-    cache->buckets = (cache_record **)calloc(cache->bucket_count, sizeof(cache_record *));
+    cache->buckets = (cache_record**)calloc(cache->bucket_count, sizeof(cache_record*));
     if (cache->buckets == NULL) {
         free(cache);
         return NULL;
@@ -87,17 +83,16 @@ spot_query_cache *spot_query_cache_create(size_t max_queries)
     return cache;
 }
 
-void spot_query_cache_clear(spot_query_cache *cache)
-{
+void spot_query_cache_clear(spot_query_cache* cache) {
     size_t i;
 
     if (cache == NULL) {
         return;
     }
     for (i = 0; i < cache->bucket_count; ++i) {
-        cache_record *record = cache->buckets[i];
+        cache_record* record = cache->buckets[i];
         while (record != NULL) {
-            cache_record *next = record->next;
+            cache_record* next = record->next;
             record_free(record);
             record = next;
         }
@@ -106,8 +101,7 @@ void spot_query_cache_clear(spot_query_cache *cache)
     cache->record_count = 0;
 }
 
-void spot_query_cache_destroy(spot_query_cache *cache)
-{
+void spot_query_cache_destroy(spot_query_cache* cache) {
     if (cache == NULL) {
         return;
     }
@@ -116,13 +110,11 @@ void spot_query_cache_destroy(spot_query_cache *cache)
     free(cache);
 }
 
-static cache_record *find_record(cache_record *head, spot_str query)
-{
+static cache_record* find_record(cache_record* head, spot_str query) {
     spot_str key = spot_str_from(query.data, query.len);
 
     while (head != NULL) {
-        if (head->key_len == query.len &&
-            spot_str_eq_ascii_ci(spot_str_from(head->key, head->key_len), key)) {
+        if (head->key_len == query.len && spot_str_eq_ascii_ci(spot_str_from(head->key, head->key_len), key)) {
             return head;
         }
         head = head->next;
@@ -130,16 +122,15 @@ static cache_record *find_record(cache_record *head, spot_str query)
     return NULL;
 }
 
-static cache_record *find_or_create_record(spot_query_cache *cache, spot_str query, uint64_t now_unix)
-{
+static cache_record* find_or_create_record(spot_query_cache* cache, spot_str query, uint64_t now_unix) {
     size_t bucket = spot_str_hash_ascii_ci(query) & (cache->bucket_count - 1);
-    cache_record *record = find_record(cache->buckets[bucket], query);
+    cache_record* record = find_record(cache->buckets[bucket], query);
 
     if (record != NULL) {
         return record;
     }
 
-    record = (cache_record *)calloc(1, sizeof(cache_record));
+    record = (cache_record*)calloc(1, sizeof(cache_record));
     if (record == NULL) {
         return NULL;
     }
@@ -156,11 +147,9 @@ static cache_record *find_or_create_record(spot_query_cache *cache, spot_str que
     return record;
 }
 
-static void unlink_record(spot_query_cache *cache, cache_record *target)
-{
-    size_t bucket = spot_str_hash_ascii_ci(spot_str_from(target->key, target->key_len)) &
-                    (cache->bucket_count - 1);
-    cache_record **cursor = &cache->buckets[bucket];
+static void unlink_record(spot_query_cache* cache, cache_record* target) {
+    size_t bucket = spot_str_hash_ascii_ci(spot_str_from(target->key, target->key_len)) & (cache->bucket_count - 1);
+    cache_record** cursor = &cache->buckets[bucket];
 
     while (*cursor != NULL) {
         if (*cursor == target) {
@@ -173,13 +162,12 @@ static void unlink_record(spot_query_cache *cache, cache_record *target)
     }
 }
 
-static void evict_lru(spot_query_cache *cache)
-{
-    cache_record *oldest = NULL;
+static void evict_lru(spot_query_cache* cache) {
+    cache_record* oldest = NULL;
     size_t i;
 
     for (i = 0; i < cache->bucket_count; ++i) {
-        cache_record *record = cache->buckets[i];
+        cache_record* record = cache->buckets[i];
         while (record != NULL) {
             if (oldest == NULL || record->last_access < oldest->last_access) {
                 oldest = record;
@@ -192,13 +180,10 @@ static void evict_lru(spot_query_cache *cache)
     }
 }
 
-spot_status spot_query_cache_record(spot_query_cache *cache,
-                                    spot_str query,
-                                    const spot_cache_hit *hit,
-                                    uint64_t now_unix)
-{
-    cache_record *record;
-    cache_entry *entry = NULL;
+spot_status spot_query_cache_record(spot_query_cache* cache, spot_str query, const spot_cache_hit* hit,
+                                    uint64_t now_unix) {
+    cache_record* record;
+    cache_entry* entry = NULL;
     size_t i;
 
     if (cache == NULL || hit == NULL || hit->id == 0 || spot_str_is_empty(query)) {
@@ -220,7 +205,7 @@ spot_status spot_query_cache_record(spot_query_cache *cache,
     if (entry == NULL) {
         if (record->count == record->capacity) {
             size_t next_capacity = record->capacity == 0 ? 4 : record->capacity * 2;
-            cache_entry *grown = (cache_entry *)realloc(record->entries, next_capacity * sizeof(cache_entry));
+            cache_entry* grown = (cache_entry*)realloc(record->entries, next_capacity * sizeof(cache_entry));
             if (grown == NULL) {
                 return SPOT_ERR_OUT_OF_MEMORY;
             }
@@ -253,13 +238,9 @@ spot_status spot_query_cache_record(spot_query_cache *cache,
     return SPOT_OK;
 }
 
-spot_status spot_query_cache_lookup(spot_query_cache *cache,
-                                    spot_str query,
-                                    size_t limit,
-                                    uint64_t now_unix,
-                                    spot_result_list *out)
-{
-    cache_record *record;
+spot_status spot_query_cache_lookup(spot_query_cache* cache, spot_str query, size_t limit, uint64_t now_unix,
+                                    spot_result_list* out) {
+    cache_record* record;
     size_t bucket;
     size_t i;
 
@@ -279,7 +260,7 @@ spot_status spot_query_cache_lookup(spot_query_cache *cache,
     record->last_access = now_unix;
 
     for (i = 0; i < record->count; ++i) {
-        const cache_entry *entry = &record->entries[i];
+        const cache_entry* entry = &record->entries[i];
         spot_score_input input;
         spot_result result;
 
@@ -310,10 +291,7 @@ spot_status spot_query_cache_lookup(spot_query_cache *cache,
     return SPOT_OK;
 }
 
-size_t spot_query_cache_prune(spot_query_cache *cache,
-                              uint64_t now_unix,
-                              uint64_t max_age_seconds)
-{
+size_t spot_query_cache_prune(spot_query_cache* cache, uint64_t now_unix, uint64_t max_age_seconds) {
     size_t removed = 0;
     size_t i;
 
@@ -322,9 +300,9 @@ size_t spot_query_cache_prune(spot_query_cache *cache,
     }
 
     for (i = 0; i < cache->bucket_count; ++i) {
-        cache_record *record = cache->buckets[i];
+        cache_record* record = cache->buckets[i];
         while (record != NULL) {
-            cache_record *next = record->next;
+            cache_record* next = record->next;
             if (now_unix > record->last_access && now_unix - record->last_access > max_age_seconds) {
                 unlink_record(cache, record);
                 ++removed;
@@ -335,7 +313,6 @@ size_t spot_query_cache_prune(spot_query_cache *cache,
     return removed;
 }
 
-size_t spot_query_cache_size(const spot_query_cache *cache)
-{
+size_t spot_query_cache_size(const spot_query_cache* cache) {
     return cache == NULL ? 0 : cache->record_count;
 }

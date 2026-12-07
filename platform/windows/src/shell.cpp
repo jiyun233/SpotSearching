@@ -6,8 +6,7 @@
 
 namespace spot::platform {
 
-bool OpenWithShell(const std::filesystem::path &target)
-{
+bool OpenWithShell(const std::filesystem::path& target) {
     if (target.empty()) {
         return false;
     }

@@ -26,7 +26,7 @@ typedef enum spot_status {
 } spot_status;
 
 /* 稳定的英文机器名，仅用于日志与测试断言，不得直接展示给用户。 */
-const char *spot_status_name(spot_status status);
+const char* spot_status_name(spot_status status);
 
 /* 1 表示成功。 */
 int spot_status_ok(spot_status status);

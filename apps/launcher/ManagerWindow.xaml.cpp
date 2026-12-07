@@ -17,16 +17,14 @@ using namespace Microsoft::UI::Xaml::Controls;
 namespace winrt::SpotSearching::implementation {
 namespace {
 
-std::wstring TagOf(NavigationViewItem const &item)
-{
+std::wstring TagOf(NavigationViewItem const& item) {
     const hstring tag = unbox_value_or<hstring>(item.Tag(), L"");
     return std::wstring{tag.c_str(), tag.size()};
 }
 
 } // namespace
 
-ManagerWindow::ManagerWindow()
-{
+ManagerWindow::ManagerWindow() {
     InitializeComponent();
     Title(L"SpotSearching");
     AppWindow().Resize({960, 640});
@@ -40,12 +38,11 @@ ManagerWindow::ManagerWindow()
     }
 }
 
-void ManagerWindow::ApplyLocalizedNavigation()
-{
-    auto &services = ::SpotSearching::AppServices::Instance();
-    auto &strings = services.strings();
+void ManagerWindow::ApplyLocalizedNavigation() {
+    auto& services = ::SpotSearching::AppServices::Instance();
+    auto& strings = services.strings();
 
-    for (auto const &entry : Nav().MenuItems()) {
+    for (auto const& entry : Nav().MenuItems()) {
         auto item = entry.try_as<NavigationViewItem>();
         if (!item) {
             continue;
@@ -57,9 +54,8 @@ void ManagerWindow::ApplyLocalizedNavigation()
     PagePlaceholder().Text(strings.Get(L"Manager.Placeholder"));
 }
 
-void ManagerWindow::ShowPage(std::wstring const &tag)
-{
-    auto &strings = ::SpotSearching::AppServices::Instance().strings();
+void ManagerWindow::ShowPage(std::wstring const& tag) {
+    auto& strings = ::SpotSearching::AppServices::Instance().strings();
 
     const std::wstring title_key = L"Manager." + tag + L".Title";
     const std::wstring description_key = L"Manager." + tag + L".Description";
@@ -68,9 +64,8 @@ void ManagerWindow::ShowPage(std::wstring const &tag)
     PageDescription().Text(hstring{strings.Get(description_key)});
 }
 
-void ManagerWindow::OnNavigationSelectionChanged(NavigationView const &,
-                                                 NavigationViewSelectionChangedEventArgs const &args)
-{
+void ManagerWindow::OnNavigationSelectionChanged(NavigationView const&,
+                                                 NavigationViewSelectionChangedEventArgs const& args) {
     auto const selected = args.SelectedItem();
     if (!selected) {
         return;

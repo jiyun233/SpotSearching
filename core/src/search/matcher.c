@@ -14,16 +14,14 @@
  * 因此不会把查询切进某个多字节字符的中间。
  */
 
-static int starts_with_at(spot_str candidate, size_t offset, spot_str query)
-{
+static int starts_with_at(spot_str candidate, size_t offset, spot_str query) {
     if (offset > candidate.len || query.len > candidate.len - offset) {
         return 0;
     }
     return spot_str_eq_ascii_ci(spot_str_from(candidate.data + offset, query.len), query);
 }
 
-static int is_word_start_at(spot_str candidate, size_t offset)
-{
+static int is_word_start_at(spot_str candidate, size_t offset) {
     size_t prev;
     spot_rune rune;
 
@@ -38,8 +36,7 @@ static int is_word_start_at(spot_str candidate, size_t offset)
     return spot_utf8_is_separator(rune.cp);
 }
 
-static uint32_t query_cp_at(spot_str query, size_t index)
-{
+static uint32_t query_cp_at(spot_str query, size_t index) {
     size_t offset = 0;
     size_t seen = 0;
 
@@ -55,8 +52,7 @@ static uint32_t query_cp_at(spot_str query, size_t index)
 }
 
 /* 取候选串中首个「单词前缀」命中的字节偏移；未命中返回 0。 */
-static int find_word_prefix(spot_str candidate, spot_str query, size_t *out_offset)
-{
+static int find_word_prefix(spot_str candidate, spot_str query, size_t* out_offset) {
     size_t offset = 0;
 
     while (offset < candidate.len) {
@@ -77,8 +73,7 @@ static int find_word_prefix(spot_str candidate, spot_str query, size_t *out_offs
 }
 
 /* 首字母匹配，例如 "vsc" → "Visual Studio Code"。要求从第一个单词起匹配。 */
-static int match_acronym(spot_str query, spot_str candidate, size_t query_cp_count, spot_match *out)
-{
+static int match_acronym(spot_str query, spot_str candidate, size_t query_cp_count, spot_match* out) {
     size_t offset = 0;
     size_t matched = 0;
     size_t first_byte = 0;
@@ -130,8 +125,7 @@ static int match_acronym(spot_str query, spot_str candidate, size_t query_cp_cou
 }
 
 /* 子序列匹配：查询字符按顺序出现即可，允许跳过中间字符。 */
-static int match_fuzzy(spot_str query, spot_str candidate, spot_match *out)
-{
+static int match_fuzzy(spot_str query, spot_str candidate, spot_match* out) {
     size_t q_offset = 0;
     size_t c_offset = 0;
     size_t first_byte = (size_t)-1;
@@ -180,8 +174,7 @@ static int match_fuzzy(spot_str query, spot_str candidate, spot_match *out)
     return 1;
 }
 
-spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match *out)
-{
+spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match* out) {
     size_t candidate_cp;
     size_t query_cp;
     size_t offset;
@@ -237,7 +230,7 @@ spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match *o
     }
 
     {
-        const char *found = spot_str_find_ascii_ci(candidate, query);
+        const char* found = spot_str_find_ascii_ci(candidate, query);
         if (found != NULL) {
             size_t found_offset = (size_t)(found - candidate.data);
             size_t offset_cp = spot_utf8_codepoint_count(candidate.data, found_offset);
@@ -262,8 +255,7 @@ spot_status spot_matcher_match(spot_str query, spot_str candidate, spot_match *o
     return SPOT_OK;
 }
 
-const char *spot_match_kind_name(spot_match_kind kind)
-{
+const char* spot_match_kind_name(spot_match_kind kind) {
     switch (kind) {
     case SPOT_MATCH_NONE:
         return "none";

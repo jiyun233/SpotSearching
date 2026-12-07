@@ -18,11 +18,11 @@
 namespace spot::services {
 
 class IndexCoordinator {
-public:
+  public:
     virtual ~IndexCoordinator() = default;
 
-    virtual spot_status RegisterDirectory(const std::filesystem::path &directory) = 0;
-    virtual spot_status RemoveDirectory(const std::filesystem::path &directory) = 0;
+    virtual spot_status RegisterDirectory(const std::filesystem::path& directory) = 0;
+    virtual spot_status RemoveDirectory(const std::filesystem::path& directory) = 0;
 
     virtual spot_status Start() = 0;
     virtual void Pause() = 0;

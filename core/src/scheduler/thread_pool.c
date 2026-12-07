@@ -18,8 +18,8 @@ struct spot_cancel_source {
 
 typedef struct pool_task {
     spot_task_fn fn;
-    void *user;
-    spot_cancel_source *cancel;
+    void* user;
+    spot_cancel_source* cancel;
     int cancelled;
 } pool_task;
 
@@ -30,16 +30,15 @@ struct spot_thread_pool {
     SRWLOCK lock;
     CONDITION_VARIABLE work_available;
 
-    pool_task *queue;
+    pool_task* queue;
     size_t capacity;
     size_t head;
     size_t pending;
     int shutting_down;
 };
 
-spot_cancel_source *spot_cancel_source_create(void)
-{
-    spot_cancel_source *source = (spot_cancel_source *)calloc(1, sizeof(spot_cancel_source));
+spot_cancel_source* spot_cancel_source_create(void) {
+    spot_cancel_source* source = (spot_cancel_source*)calloc(1, sizeof(spot_cancel_source));
 
     if (source != NULL) {
         source->refs = 1;
@@ -48,16 +47,14 @@ spot_cancel_source *spot_cancel_source_create(void)
     return source;
 }
 
-void spot_cancel_source_retain(spot_cancel_source *source)
-{
+void spot_cancel_source_retain(spot_cancel_source* source) {
     if (source == NULL) {
         return;
     }
     InterlockedIncrement(&source->refs);
 }
 
-void spot_cancel_source_release(spot_cancel_source *source)
-{
+void spot_cancel_source_release(spot_cancel_source* source) {
     if (source == NULL) {
         return;
     }
@@ -66,16 +63,14 @@ void spot_cancel_source_release(spot_cancel_source *source)
     }
 }
 
-void spot_cancel_source_cancel(spot_cancel_source *source)
-{
+void spot_cancel_source_cancel(spot_cancel_source* source) {
     if (source == NULL) {
         return;
     }
     InterlockedExchange(&source->cancelled, 1);
 }
 
-int spot_cancel_source_is_cancelled(const spot_cancel_source *source)
-{
+int spot_cancel_source_is_cancelled(const spot_cancel_source* source) {
     if (source == NULL) {
         return 0;
     }
@@ -83,9 +78,8 @@ int spot_cancel_source_is_cancelled(const spot_cancel_source *source)
     return source->cancelled != 0;
 }
 
-static DWORD WINAPI worker_main(LPVOID parameter)
-{
-    spot_thread_pool *pool = (spot_thread_pool *)parameter;
+static DWORD WINAPI worker_main(LPVOID parameter) {
+    spot_thread_pool* pool = (spot_thread_pool*)parameter;
 
     for (;;) {
         pool_task task;
@@ -112,22 +106,21 @@ static DWORD WINAPI worker_main(LPVOID parameter)
     return 0;
 }
 
-spot_thread_pool *spot_thread_pool_create(size_t thread_count, size_t queue_capacity)
-{
-    spot_thread_pool *pool;
+spot_thread_pool* spot_thread_pool_create(size_t thread_count, size_t queue_capacity) {
+    spot_thread_pool* pool;
     size_t i;
 
     if (thread_count == 0 || thread_count > SPOT_THREAD_POOL_MAX_THREADS) {
         return NULL;
     }
 
-    pool = (spot_thread_pool *)calloc(1, sizeof(spot_thread_pool));
+    pool = (spot_thread_pool*)calloc(1, sizeof(spot_thread_pool));
     if (pool == NULL) {
         return NULL;
     }
 
     pool->capacity = queue_capacity == 0 ? SPOT_THREAD_POOL_DEFAULT_QUEUE : queue_capacity;
-    pool->queue = (pool_task *)calloc(pool->capacity, sizeof(pool_task));
+    pool->queue = (pool_task*)calloc(pool->capacity, sizeof(pool_task));
     if (pool->queue == NULL) {
         free(pool);
         return NULL;
@@ -153,8 +146,7 @@ spot_thread_pool *spot_thread_pool_create(size_t thread_count, size_t queue_capa
     return pool;
 }
 
-void spot_thread_pool_destroy(spot_thread_pool *pool)
-{
+void spot_thread_pool_destroy(spot_thread_pool* pool) {
     size_t i;
 
     if (pool == NULL) {
@@ -181,11 +173,7 @@ void spot_thread_pool_destroy(spot_thread_pool *pool)
     free(pool);
 }
 
-spot_status spot_thread_pool_submit(spot_thread_pool *pool,
-                                    spot_task_fn fn,
-                                    void *user,
-                                    spot_cancel_source *cancel)
-{
+spot_status spot_thread_pool_submit(spot_thread_pool* pool, spot_task_fn fn, void* user, spot_cancel_source* cancel) {
     size_t index;
 
     if (pool == NULL || fn == NULL) {
@@ -217,21 +205,19 @@ spot_status spot_thread_pool_submit(spot_thread_pool *pool,
     return SPOT_OK;
 }
 
-size_t spot_thread_pool_pending(const spot_thread_pool *pool)
-{
+size_t spot_thread_pool_pending(const spot_thread_pool* pool) {
     size_t pending;
 
     if (pool == NULL) {
         return 0;
     }
-    AcquireSRWLockExclusive((SRWLOCK *)&pool->lock);
+    AcquireSRWLockExclusive((SRWLOCK*)&pool->lock);
     pending = pool->pending;
-    ReleaseSRWLockExclusive((SRWLOCK *)&pool->lock);
+    ReleaseSRWLockExclusive((SRWLOCK*)&pool->lock);
     return pending;
 }
 
-void spot_thread_pool_cancel_pending(spot_thread_pool *pool)
-{
+void spot_thread_pool_cancel_pending(spot_thread_pool* pool) {
     size_t i;
 
     if (pool == NULL) {

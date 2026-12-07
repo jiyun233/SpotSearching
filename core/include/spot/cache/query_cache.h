@@ -29,30 +29,25 @@ typedef struct spot_cache_hit {
 typedef struct spot_query_cache spot_query_cache;
 
 /* max_queries 为查询条目上限，超出后按 LRU 淘汰。 */
-spot_query_cache *spot_query_cache_create(size_t max_queries);
-void spot_query_cache_destroy(spot_query_cache *cache);
+spot_query_cache* spot_query_cache_create(size_t max_queries);
+void spot_query_cache_destroy(spot_query_cache* cache);
 
 /* 记录一次使用；同一查询同一 id 会累加 use_count。 */
-spot_status spot_query_cache_record(spot_query_cache *cache,
-                                    spot_str query,
-                                    const spot_cache_hit *hit,
+spot_status spot_query_cache_record(spot_query_cache* cache, spot_str query, const spot_cache_hit* hit,
                                     uint64_t now_unix);
 
 /*
  * 查询命中的缓存条目，结果 source 固定为 SPOT_SOURCE_CACHE。
  * 命中会更新该查询的 LRU 时间戳。
  */
-spot_status spot_query_cache_lookup(spot_query_cache *cache,
-                                    spot_str query,
-                                    size_t limit,
-                                    uint64_t now_unix,
-                                    spot_result_list *out);
+spot_status spot_query_cache_lookup(spot_query_cache* cache, spot_str query, size_t limit, uint64_t now_unix,
+                                    spot_result_list* out);
 
 /* 清理超过 max_age_seconds 未被访问的查询。返回移除的查询数。 */
-size_t spot_query_cache_prune(spot_query_cache *cache, uint64_t now_unix, uint64_t max_age_seconds);
+size_t spot_query_cache_prune(spot_query_cache* cache, uint64_t now_unix, uint64_t max_age_seconds);
 
-size_t spot_query_cache_size(const spot_query_cache *cache);
-void spot_query_cache_clear(spot_query_cache *cache);
+size_t spot_query_cache_size(const spot_query_cache* cache);
+void spot_query_cache_clear(spot_query_cache* cache);
 
 #ifdef __cplusplus
 }

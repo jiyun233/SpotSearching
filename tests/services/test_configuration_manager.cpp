@@ -7,19 +7,22 @@
 
 namespace {
 
-const char *kTestFile = "spot_config_manager_test.json";
+const char* kTestFile = "spot_config_manager_test.json";
 
 } // namespace
 
 class ConfigurationManagerTest : public ::testing::Test {
-protected:
-    void SetUp() override { std::filesystem::remove(kTestFile); }
+  protected:
+    void SetUp() override {
+        std::filesystem::remove(kTestFile);
+    }
 
-    void TearDown() override { std::filesystem::remove(kTestFile); }
+    void TearDown() override {
+        std::filesystem::remove(kTestFile);
+    }
 };
 
-TEST_F(ConfigurationManagerTest, LoadWritesDefaultsWhenFileMissing)
-{
+TEST_F(ConfigurationManagerTest, LoadWritesDefaultsWhenFileMissing) {
     spot::services::ConfigurationManager manager{kTestFile};
 
     EXPECT_EQ(manager.Load(), SPOT_OK);
@@ -27,8 +30,7 @@ TEST_F(ConfigurationManagerTest, LoadWritesDefaultsWhenFileMissing)
     EXPECT_EQ(manager.config().max_results, 20);
 }
 
-TEST_F(ConfigurationManagerTest, SaveThenReloadKeepsValues)
-{
+TEST_F(ConfigurationManagerTest, SaveThenReloadKeepsValues) {
     {
         spot::services::ConfigurationManager manager{kTestFile};
         ASSERT_EQ(manager.Load(), SPOT_OK);
@@ -44,8 +46,7 @@ TEST_F(ConfigurationManagerTest, SaveThenReloadKeepsValues)
     EXPECT_STREQ(reloaded.config().index_dirs[0], "D:/Work");
 }
 
-TEST_F(ConfigurationManagerTest, InvalidFileKeepsDefaultsAndReportsError)
-{
+TEST_F(ConfigurationManagerTest, InvalidFileKeepsDefaultsAndReportsError) {
     {
         std::ofstream broken(kTestFile, std::ios::binary | std::ios::trunc);
         broken << "{ broken";

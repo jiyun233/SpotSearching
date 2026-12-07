@@ -13,8 +13,7 @@ using spot::services::SearchCoordinator;
 
 namespace {
 
-spot_item MakeItem(std::uint64_t id, const char *title, const char *target)
-{
+spot_item MakeItem(std::uint64_t id, const char* title, const char* target) {
     spot_item item{};
     item.id = id;
     item.kind = SPOT_ITEM_APP;
@@ -30,9 +29,8 @@ spot_item MakeItem(std::uint64_t id, const char *title, const char *target)
 } // namespace
 
 class SearchCoordinatorTest : public ::testing::Test {
-protected:
-    void SetUp() override
-    {
+  protected:
+    void SetUp() override {
         engine = std::make_unique<Engine>();
         cache = std::make_unique<QueryCache>(32);
         ASSERT_TRUE(engine->valid());
@@ -48,14 +46,12 @@ protected:
     std::unique_ptr<QueryCache> cache;
 };
 
-TEST_F(SearchCoordinatorTest, InlineExecutionEmitsFinalBatch)
-{
+TEST_F(SearchCoordinatorTest, InlineExecutionEmitsFinalBatch) {
     SearchCoordinator coordinator(*engine, *cache, nullptr);
 
     std::vector<SearchBatch> batches;
-    const std::uint64_t query_id = coordinator.Submit("code", [&batches](const SearchBatch &batch) {
-        batches.push_back(batch);
-    });
+    const std::uint64_t query_id =
+        coordinator.Submit("code", [&batches](const SearchBatch& batch) { batches.push_back(batch); });
 
     ASSERT_GT(query_id, 0u);
     ASSERT_EQ(batches.size(), 1u);
@@ -67,20 +63,18 @@ TEST_F(SearchCoordinatorTest, InlineExecutionEmitsFinalBatch)
     EXPECT_EQ(batches[0].items[0].target, "C:/Tools/Code.exe");
 }
 
-TEST_F(SearchCoordinatorTest, EmptyQueryOnlyEmitsFinalEmptyBatch)
-{
+TEST_F(SearchCoordinatorTest, EmptyQueryOnlyEmitsFinalEmptyBatch) {
     SearchCoordinator coordinator(*engine, *cache, nullptr);
 
     std::vector<SearchBatch> batches;
-    coordinator.Submit("", [&batches](const SearchBatch &batch) { batches.push_back(batch); });
+    coordinator.Submit("", [&batches](const SearchBatch& batch) { batches.push_back(batch); });
 
     ASSERT_EQ(batches.size(), 1u);
     EXPECT_TRUE(batches[0].items.empty());
     EXPECT_TRUE(batches[0].is_final);
 }
 
-TEST_F(SearchCoordinatorTest, CacheHitsArriveBeforeFastResults)
-{
+TEST_F(SearchCoordinatorTest, CacheHitsArriveBeforeFastResults) {
     spot_cache_hit hit{};
     hit.id = 1;
     hit.kind = SPOT_ITEM_APP;
@@ -94,7 +88,7 @@ TEST_F(SearchCoordinatorTest, CacheHitsArriveBeforeFastResults)
     SearchCoordinator coordinator(*engine, *cache, nullptr);
 
     std::vector<SearchBatch> batches;
-    coordinator.Submit("code", [&batches](const SearchBatch &batch) { batches.push_back(batch); });
+    coordinator.Submit("code", [&batches](const SearchBatch& batch) { batches.push_back(batch); });
 
     ASSERT_EQ(batches.size(), 2u);
     EXPECT_EQ(batches[0].source, SPOT_SOURCE_CACHE);
@@ -103,15 +97,13 @@ TEST_F(SearchCoordinatorTest, CacheHitsArriveBeforeFastResults)
     EXPECT_TRUE(batches[1].is_final);
 }
 
-TEST_F(SearchCoordinatorTest, NewQueryInvalidatesPreviousQueryId)
-{
+TEST_F(SearchCoordinatorTest, NewQueryInvalidatesPreviousQueryId) {
     SearchCoordinator coordinator(*engine, *cache, nullptr);
 
     std::vector<std::uint64_t> first_sink_ids;
-    coordinator.Submit("code", [&first_sink_ids](const SearchBatch &batch) {
-        first_sink_ids.push_back(batch.query_id);
-    });
-    const std::uint64_t second = coordinator.Submit("notepad", [](const SearchBatch &) {});
+    coordinator.Submit("code",
+                       [&first_sink_ids](const SearchBatch& batch) { first_sink_ids.push_back(batch.query_id); });
+    const std::uint64_t second = coordinator.Submit("notepad", [](const SearchBatch&) {});
 
     ASSERT_FALSE(first_sink_ids.empty());
     for (const std::uint64_t id : first_sink_ids) {
@@ -120,8 +112,7 @@ TEST_F(SearchCoordinatorTest, NewQueryInvalidatesPreviousQueryId)
     EXPECT_EQ(coordinator.last_query_id(), second);
 }
 
-TEST_F(SearchCoordinatorTest, MaxResultsIsEnforced)
-{
+TEST_F(SearchCoordinatorTest, MaxResultsIsEnforced) {
     for (std::uint64_t id = 10; id < 40; ++id) {
         const spot_item item = MakeItem(id, "app entry", "C:/Tools/app.exe");
         ASSERT_EQ(engine->add(item), SPOT_OK);
@@ -131,16 +122,15 @@ TEST_F(SearchCoordinatorTest, MaxResultsIsEnforced)
     coordinator.SetMaxResults(3);
 
     std::vector<SearchBatch> batches;
-    coordinator.Submit("app", [&batches](const SearchBatch &batch) { batches.push_back(batch); });
+    coordinator.Submit("app", [&batches](const SearchBatch& batch) { batches.push_back(batch); });
 
     ASSERT_EQ(batches.size(), 1u);
     EXPECT_EQ(batches[0].items.size(), 3u);
 }
 
-TEST_F(SearchCoordinatorTest, SubmitAfterShutdownReturnsZero)
-{
+TEST_F(SearchCoordinatorTest, SubmitAfterShutdownReturnsZero) {
     SearchCoordinator coordinator(*engine, *cache, nullptr);
     coordinator.Shutdown();
 
-    EXPECT_EQ(coordinator.Submit("code", [](const SearchBatch &) {}), 0u);
+    EXPECT_EQ(coordinator.Submit("code", [](const SearchBatch&) {}), 0u);
 }

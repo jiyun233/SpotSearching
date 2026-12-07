@@ -47,24 +47,24 @@ typedef struct spot_result {
 } spot_result;
 
 typedef struct spot_result_list {
-    spot_result *items;
+    spot_result* items;
     size_t count;
     size_t capacity;
 } spot_result_list;
 
-void spot_result_list_init(spot_result_list *list);
-void spot_result_list_free(spot_result_list *list);
-void spot_result_list_clear(spot_result_list *list);
+void spot_result_list_init(spot_result_list* list);
+void spot_result_list_free(spot_result_list* list);
+void spot_result_list_clear(spot_result_list* list);
 
-spot_status spot_result_list_push(spot_result_list *list, const spot_result *result);
+spot_status spot_result_list_push(spot_result_list* list, const spot_result* result);
 
 /* 稳定归并排序：score 降序，同分按 id 升序。 */
-void spot_result_list_sort_by_score(spot_result_list *list);
+void spot_result_list_sort_by_score(spot_result_list* list);
 
 /* 按 id 去重，保留得分最高的一条，其余顺序不变。返回移除数量。 */
-size_t spot_result_list_dedup_by_id(spot_result_list *list);
+size_t spot_result_list_dedup_by_id(spot_result_list* list);
 
-void spot_result_list_truncate(spot_result_list *list, size_t limit);
+void spot_result_list_truncate(spot_result_list* list, size_t limit);
 
 #ifdef __cplusplus
 }

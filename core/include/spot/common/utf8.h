@@ -14,13 +14,13 @@ extern "C" {
  */
 
 typedef struct spot_rune {
-    uint32_t cp;   /* 解码失败时为 0xFFFD */
-    size_t size;   /* 消耗的字节数，至少 1 */
+    uint32_t cp; /* 解码失败时为 0xFFFD */
+    size_t size; /* 消耗的字节数，至少 1 */
 } spot_rune;
 
-spot_rune spot_utf8_decode(const char *data, size_t len);
+spot_rune spot_utf8_decode(const char* data, size_t len);
 
-size_t spot_utf8_codepoint_count(const char *data, size_t len);
+size_t spot_utf8_codepoint_count(const char* data, size_t len);
 
 /* 仅折叠 A-Z；其它码点原样返回。 */
 uint32_t spot_utf8_fold_ascii(uint32_t cp);

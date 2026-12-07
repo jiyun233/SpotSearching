@@ -4,8 +4,7 @@
 
 namespace spot::ui {
 
-std::wstring Strings::Get(std::wstring_view key) const
-{
+std::wstring Strings::Get(std::wstring_view key) const {
     if (lookup_) {
         if (std::wstring value = lookup_(key); !value.empty()) {
             return value;
@@ -14,8 +13,7 @@ std::wstring Strings::Get(std::wstring_view key) const
     return std::wstring(key);
 }
 
-std::wstring Strings::Format(std::wstring_view key, std::initializer_list<std::wstring_view> args) const
-{
+std::wstring Strings::Format(std::wstring_view key, std::initializer_list<std::wstring_view> args) const {
     const std::wstring pattern = Get(key);
     std::wstring result;
     result.reserve(pattern.size());

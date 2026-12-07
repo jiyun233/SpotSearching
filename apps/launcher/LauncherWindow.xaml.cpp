@@ -22,16 +22,15 @@ using namespace Microsoft::UI::Xaml::Controls;
 
 namespace winrt::SpotSearching::implementation {
 
-LauncherWindow::LauncherWindow()
-{
+LauncherWindow::LauncherWindow() {
     InitializeComponent();
     Title(L"SpotSearching");
     AppWindow().Resize({720, 480});
 
-    auto &services = ::SpotSearching::AppServices::Instance();
+    auto& services = ::SpotSearching::AppServices::Instance();
     view_model_ = services.launcher();
 
-    auto const &strings = services.strings();
+    auto const& strings = services.strings();
     Headline().Text(strings.Get(L"Launcher.Headline"));
     QueryBox().PlaceholderText(strings.Get(L"Launcher.Placeholder"));
     EmptyState().Text(strings.Get(L"Launcher.EmptyState"));
@@ -41,7 +40,7 @@ LauncherWindow::LauncherWindow()
     auto dispatcher = DispatcherQueue();
     auto weak_window = get_weak();
     view_model_->SetUpdateHandler(
-        [dispatcher, weak_window](std::vector<spot::ui::LauncherItem> const &items, bool is_final) {
+        [dispatcher, weak_window](std::vector<spot::ui::LauncherItem> const& items, bool is_final) {
             if (!dispatcher) {
                 return;
             }
@@ -61,12 +60,11 @@ LauncherWindow::LauncherWindow()
     QueryBox().Focus(FocusState::Programmatic);
 }
 
-void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const &items)
-{
+void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& items) {
     auto list = ResultsList();
     list.Items().Clear();
 
-    for (auto const &item : items) {
+    for (auto const& item : items) {
         StackPanel panel;
         panel.Spacing(2);
 
@@ -104,15 +102,13 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const &item
     EmptyState().Visibility(items.empty() ? Visibility::Visible : Visibility::Collapsed);
 }
 
-void LauncherWindow::UpdateStatus(std::size_t count)
-{
-    auto const &strings = ::SpotSearching::AppServices::Instance().strings();
+void LauncherWindow::UpdateStatus(std::size_t count) {
+    auto const& strings = ::SpotSearching::AppServices::Instance().strings();
     const std::wstring count_text = std::to_wstring(count);
     StatusText().Text(hstring{strings.Format(L"Launcher.Status.Results", {count_text})});
 }
 
-void LauncherWindow::OnQueryTextChanged(IInspectable const &, TextChangedEventArgs const &)
-{
+void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArgs const&) {
     if (!view_model_) {
         return;
     }
@@ -120,8 +116,7 @@ void LauncherWindow::OnQueryTextChanged(IInspectable const &, TextChangedEventAr
     view_model_->OnQueryChanged(std::wstring_view{text.c_str(), text.size()});
 }
 
-void LauncherWindow::OnQueryKeyDown(IInspectable const &, Input::KeyRoutedEventArgs const &args)
-{
+void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventArgs const& args) {
     if (!view_model_) {
         return;
     }
@@ -150,20 +145,18 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const &, Input::KeyRoutedEventA
     }
 }
 
-void LauncherWindow::OnResultClicked(IInspectable const &, ItemClickEventArgs const &args)
-{
+void LauncherWindow::OnResultClicked(IInspectable const&, ItemClickEventArgs const& args) {
     std::uint32_t index = 0;
     if (ResultsList().Items().IndexOf(args.ClickedItem(), index)) {
         InvokeSelection(static_cast<int>(index));
     }
 }
 
-void LauncherWindow::OnManageClicked(IInspectable const &, RoutedEventArgs const &)
-{
+void LauncherWindow::OnManageClicked(IInspectable const&, RoutedEventArgs const&) {
     if (!manager_window_) {
         manager_window_ = make<ManagerWindow>();
         auto weak_window = get_weak();
-        manager_window_.Closed([weak_window](Window const &, WindowEventArgs const &) {
+        manager_window_.Closed([weak_window](Window const&, WindowEventArgs const&) {
             if (auto window = weak_window.get()) {
                 window->manager_window_ = nullptr;
             }
@@ -172,8 +165,7 @@ void LauncherWindow::OnManageClicked(IInspectable const &, RoutedEventArgs const
     manager_window_.Activate();
 }
 
-void LauncherWindow::InvokeSelection(int index)
-{
+void LauncherWindow::InvokeSelection(int index) {
     if (!view_model_ || index < 0) {
         return;
     }
@@ -183,7 +175,7 @@ void LauncherWindow::InvokeSelection(int index)
         return;
     }
 
-    auto const &item = snapshot[static_cast<std::size_t>(index)];
+    auto const& item = snapshot[static_cast<std::size_t>(index)];
     if (item.target.empty()) {
         return;
     }
@@ -195,8 +187,7 @@ void LauncherWindow::InvokeSelection(int index)
     }
 
     auto const query = QueryBox().Text();
-    ::SpotSearching::AppServices::Instance().RecordInvocation(
-        std::wstring_view{query.c_str(), query.size()}, item);
+    ::SpotSearching::AppServices::Instance().RecordInvocation(std::wstring_view{query.c_str(), query.size()}, item);
     Close();
 }
 

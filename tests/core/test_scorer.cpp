@@ -6,8 +6,7 @@ namespace {
 
 constexpr std::uint64_t kNow = 1'700'000'000ull;
 
-spot_score_input MakeInput(std::uint16_t quality, std::uint32_t use_count, std::uint64_t last_used)
-{
+spot_score_input MakeInput(std::uint16_t quality, std::uint32_t use_count, std::uint64_t last_used) {
     spot_score_input input{};
     input.match_quality = quality;
     input.use_count = use_count;
@@ -19,8 +18,7 @@ spot_score_input MakeInput(std::uint16_t quality, std::uint32_t use_count, std::
 
 } // namespace
 
-TEST(Scorer, MatchQualityDominatesScore)
-{
+TEST(Scorer, MatchQualityDominatesScore) {
     spot_score_input exact_input = MakeInput(1000, 0, 0);
     spot_score_input weak_input = MakeInput(200, 0, 0);
 
@@ -31,8 +29,7 @@ TEST(Scorer, MatchQualityDominatesScore)
     EXPECT_GT(exact, weak);
 }
 
-TEST(Scorer, RecencyIsSegmented)
-{
+TEST(Scorer, RecencyIsSegmented) {
     spot_score_input fresh = MakeInput(500, 0, kNow);
     spot_score_input week_old = MakeInput(500, 0, kNow - 3u * 86400u);
     spot_score_input year_old = MakeInput(500, 0, kNow - 400u * 86400u);
@@ -43,8 +40,7 @@ TEST(Scorer, RecencyIsSegmented)
     EXPECT_EQ(spot_scorer_score(&never, kNow), spot_scorer_score(&year_old, kNow));
 }
 
-TEST(Scorer, FrequencySaturates)
-{
+TEST(Scorer, FrequencySaturates) {
     spot_score_input many = MakeInput(500, 1000, 0);
     spot_score_input saturated = MakeInput(500, SPOT_SCORE_FREQUENCY_SATURATION, 0);
     spot_score_input none = MakeInput(500, 0, 0);
@@ -53,8 +49,7 @@ TEST(Scorer, FrequencySaturates)
     EXPECT_GT(spot_scorer_score(&saturated, kNow), spot_scorer_score(&none, kNow));
 }
 
-TEST(Scorer, SourceRankingPrefersFasterLayers)
-{
+TEST(Scorer, SourceRankingPrefersFasterLayers) {
     spot_score_input cache = MakeInput(500, 0, 0);
     spot_score_input fast = MakeInput(500, 0, 0);
     spot_score_input deep = MakeInput(500, 0, 0);
@@ -67,8 +62,7 @@ TEST(Scorer, SourceRankingPrefersFasterLayers)
     EXPECT_GT(spot_scorer_score(&fast, kNow), spot_scorer_score(&deep, kNow));
 }
 
-TEST(Scorer, PinnedAlwaysOutranksUnpinnedMaximum)
-{
+TEST(Scorer, PinnedAlwaysOutranksUnpinnedMaximum) {
     spot_score_input best_unpinned = MakeInput(1000, SPOT_SCORE_FREQUENCY_SATURATION, kNow);
     best_unpinned.source = SPOT_SOURCE_CACHE;
 
@@ -79,7 +73,6 @@ TEST(Scorer, PinnedAlwaysOutranksUnpinnedMaximum)
     EXPECT_GT(spot_scorer_score(&worst_pinned, kNow), spot_scorer_score(&best_unpinned, kNow));
 }
 
-TEST(Scorer, NullInputScoresZero)
-{
+TEST(Scorer, NullInputScoresZero) {
     EXPECT_EQ(spot_scorer_score(nullptr, kNow), 0u);
 }

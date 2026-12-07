@@ -13,9 +13,8 @@ using spot::ui::Strings;
 namespace {
 
 class LauncherViewModelTest : public ::testing::Test {
-protected:
-    void SetUp() override
-    {
+  protected:
+    void SetUp() override {
         engine = std::make_unique<spot::interop::Engine>();
         cache = std::make_unique<spot::interop::QueryCache>(16);
 
@@ -29,7 +28,7 @@ protected:
 
         coordinator = std::make_unique<spot::services::SearchCoordinator>(*engine, *cache, nullptr);
         view_model = LauncherViewModel::Create(*coordinator, Strings{});
-        view_model->SetUpdateHandler([this](const std::vector<LauncherItem> &items, bool is_final) {
+        view_model->SetUpdateHandler([this](const std::vector<LauncherItem>& items, bool is_final) {
             latest = items;
             final = is_final;
             ++update_count;
@@ -48,8 +47,7 @@ protected:
 
 } // namespace
 
-TEST_F(LauncherViewModelTest, QueryPopulatesLocalizedItems)
-{
+TEST_F(LauncherViewModelTest, QueryPopulatesLocalizedItems) {
     view_model->OnQueryChanged(L"code");
 
     ASSERT_EQ(update_count, 1);
@@ -61,8 +59,7 @@ TEST_F(LauncherViewModelTest, QueryPopulatesLocalizedItems)
     EXPECT_EQ(view_model->selected_index(), 0);
 }
 
-TEST_F(LauncherViewModelTest, NewQueryReplacesPreviousResults)
-{
+TEST_F(LauncherViewModelTest, NewQueryReplacesPreviousResults) {
     view_model->OnQueryChanged(L"code");
     ASSERT_EQ(latest.size(), 1u);
 
@@ -71,8 +68,7 @@ TEST_F(LauncherViewModelTest, NewQueryReplacesPreviousResults)
     EXPECT_EQ(view_model->size(), 0u);
 }
 
-TEST_F(LauncherViewModelTest, SelectionStaysInsideBounds)
-{
+TEST_F(LauncherViewModelTest, SelectionStaysInsideBounds) {
     view_model->OnQueryChanged(L"code");
 
     view_model->MoveSelection(5);
@@ -82,8 +78,7 @@ TEST_F(LauncherViewModelTest, SelectionStaysInsideBounds)
     EXPECT_EQ(view_model->selected_index(), 0);
 }
 
-TEST_F(LauncherViewModelTest, ResetClearsResults)
-{
+TEST_F(LauncherViewModelTest, ResetClearsResults) {
     view_model->OnQueryChanged(L"code");
     ASSERT_EQ(view_model->size(), 1u);
 
@@ -91,14 +86,12 @@ TEST_F(LauncherViewModelTest, ResetClearsResults)
     EXPECT_EQ(view_model->size(), 0u);
 }
 
-TEST(StringsTest, MissingKeysFallBackToKey)
-{
+TEST(StringsTest, MissingKeysFallBackToKey) {
     const Strings strings{};
     EXPECT_EQ(strings.Get(L"Launcher.Placeholder"), L"Launcher.Placeholder");
 }
 
-TEST(StringsTest, FormatReplacesIndexedPlaceholders)
-{
+TEST(StringsTest, FormatReplacesIndexedPlaceholders) {
     const Strings strings{[](std::wstring_view key) -> std::wstring {
         if (key == L"Result.Summary") {
             return L"找到 {0} 个结果，用时 {1} 毫秒";
@@ -106,7 +99,6 @@ TEST(StringsTest, FormatReplacesIndexedPlaceholders)
         return {};
     }};
 
-    EXPECT_EQ(strings.Format(L"Result.Summary", {L"12", L"35"}),
-              L"找到 12 个结果，用时 35 毫秒");
+    EXPECT_EQ(strings.Format(L"Result.Summary", {L"12", L"35"}), L"找到 12 个结果，用时 35 毫秒");
     EXPECT_EQ(strings.Format(L"Unknown.Key", {}), L"Unknown.Key");
 }

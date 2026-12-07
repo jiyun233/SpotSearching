@@ -1,7 +1,6 @@
 #include "spot/search/scorer.h"
 
-static uint32_t match_component(uint16_t quality)
-{
+static uint32_t match_component(uint16_t quality) {
     uint32_t clamped = quality;
 
     if (clamped > SPOT_MATCH_QUALITY_MAX) {
@@ -11,8 +10,7 @@ static uint32_t match_component(uint16_t quality)
 }
 
 /* 分段衰减而非指数衰减：结果可预测，且不引入浮点误差。 */
-static uint32_t recency_component(uint64_t last_used_unix, uint64_t now_unix)
-{
+static uint32_t recency_component(uint64_t last_used_unix, uint64_t now_unix) {
     uint64_t age_seconds;
     const uint64_t day = 86400u;
 
@@ -42,8 +40,7 @@ static uint32_t recency_component(uint64_t last_used_unix, uint64_t now_unix)
     return 0;
 }
 
-static uint32_t frequency_component(uint32_t use_count)
-{
+static uint32_t frequency_component(uint32_t use_count) {
     uint32_t capped = use_count;
 
     if (capped > SPOT_SCORE_FREQUENCY_SATURATION) {
@@ -52,8 +49,7 @@ static uint32_t frequency_component(uint32_t use_count)
     return (SPOT_SCORE_WEIGHT_FREQUENCY * capped) / SPOT_SCORE_FREQUENCY_SATURATION;
 }
 
-static uint32_t source_component(spot_source source)
-{
+static uint32_t source_component(spot_source source) {
     switch (source) {
     case SPOT_SOURCE_CACHE:
         return 30u;
@@ -70,8 +66,7 @@ static uint32_t source_component(spot_source source)
     }
 }
 
-uint32_t spot_scorer_score(const spot_score_input *input, uint64_t now_unix)
-{
+uint32_t spot_scorer_score(const spot_score_input* input, uint64_t now_unix) {
     uint32_t score;
 
     if (input == NULL) {

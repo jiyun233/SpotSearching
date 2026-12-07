@@ -1,7 +1,6 @@
 #include "spot/common/status.h"
 
-const char *spot_status_name(spot_status status)
-{
+const char* spot_status_name(spot_status status) {
     switch (status) {
     case SPOT_OK:
         return "ok";
@@ -30,7 +29,6 @@ const char *spot_status_name(spot_status status)
     }
 }
 
-int spot_status_ok(spot_status status)
-{
+int spot_status_ok(spot_status status) {
     return status == SPOT_OK;
 }

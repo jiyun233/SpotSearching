@@ -21,39 +21,38 @@
  */
 namespace spot::interop {
 
-inline spot_str View(std::string_view text) noexcept
-{
+inline spot_str View(std::string_view text) noexcept {
     return spot_str_from(text.data(), text.size());
 }
 
-inline std::string_view View(spot_str text) noexcept
-{
+inline std::string_view View(spot_str text) noexcept {
     if (text.data == nullptr) {
         return std::string_view{};
     }
     return std::string_view{text.data, text.len};
 }
 
-inline spot_item_kind ToItemKind(int value) noexcept
-{
+inline spot_item_kind ToItemKind(int value) noexcept {
     return static_cast<spot_item_kind>(value);
 }
 
 class ResultList {
-public:
-    ResultList() noexcept { spot_result_list_init(&list_); }
-    ~ResultList() { spot_result_list_free(&list_); }
+  public:
+    ResultList() noexcept {
+        spot_result_list_init(&list_);
+    }
+    ~ResultList() {
+        spot_result_list_free(&list_);
+    }
 
-    ResultList(const ResultList &) = delete;
-    ResultList &operator=(const ResultList &) = delete;
+    ResultList(const ResultList&) = delete;
+    ResultList& operator=(const ResultList&) = delete;
 
-    ResultList(ResultList &&other) noexcept : list_(other.list_)
-    {
+    ResultList(ResultList&& other) noexcept : list_(other.list_) {
         spot_result_list_init(&other.list_);
     }
 
-    ResultList &operator=(ResultList &&other) noexcept
-    {
+    ResultList& operator=(ResultList&& other) noexcept {
         if (this != &other) {
             spot_result_list_free(&list_);
             list_ = other.list_;
@@ -62,34 +61,52 @@ public:
         return *this;
     }
 
-    spot_result_list *get() noexcept { return &list_; }
-    const spot_result_list *get() const noexcept { return &list_; }
+    spot_result_list* get() noexcept {
+        return &list_;
+    }
+    const spot_result_list* get() const noexcept {
+        return &list_;
+    }
 
-    std::size_t size() const noexcept { return list_.count; }
-    bool empty() const noexcept { return list_.count == 0; }
-    const spot_result *data() const noexcept { return list_.items; }
+    std::size_t size() const noexcept {
+        return list_.count;
+    }
+    bool empty() const noexcept {
+        return list_.count == 0;
+    }
+    const spot_result* data() const noexcept {
+        return list_.items;
+    }
 
-    void clear() noexcept { spot_result_list_clear(&list_); }
-    void sort() noexcept { spot_result_list_sort_by_score(&list_); }
-    std::size_t dedup() noexcept { return spot_result_list_dedup_by_id(&list_); }
-    void truncate(std::size_t limit) noexcept { spot_result_list_truncate(&list_, limit); }
+    void clear() noexcept {
+        spot_result_list_clear(&list_);
+    }
+    void sort() noexcept {
+        spot_result_list_sort_by_score(&list_);
+    }
+    std::size_t dedup() noexcept {
+        return spot_result_list_dedup_by_id(&list_);
+    }
+    void truncate(std::size_t limit) noexcept {
+        spot_result_list_truncate(&list_, limit);
+    }
 
-private:
+  private:
     spot_result_list list_{};
 };
 
 class CancelSource {
-public:
+  public:
     CancelSource() : handle_(spot_cancel_source_create()) {}
-    ~CancelSource() { spot_cancel_source_release(handle_); }
+    ~CancelSource() {
+        spot_cancel_source_release(handle_);
+    }
 
-    CancelSource(const CancelSource &other) noexcept : handle_(other.handle_)
-    {
+    CancelSource(const CancelSource& other) noexcept : handle_(other.handle_) {
         spot_cancel_source_retain(handle_);
     }
 
-    CancelSource &operator=(const CancelSource &other) noexcept
-    {
+    CancelSource& operator=(const CancelSource& other) noexcept {
         if (this != &other) {
             spot_cancel_source_retain(other.handle_);
             spot_cancel_source_release(handle_);
@@ -98,9 +115,8 @@ public:
         return *this;
     }
 
-    CancelSource(CancelSource &&other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
-    CancelSource &operator=(CancelSource &&other) noexcept
-    {
+    CancelSource(CancelSource&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
+    CancelSource& operator=(CancelSource&& other) noexcept {
         if (this != &other) {
             spot_cancel_source_release(handle_);
             handle_ = std::exchange(other.handle_, nullptr);
@@ -108,129 +124,150 @@ public:
         return *this;
     }
 
-    void cancel() noexcept { spot_cancel_source_cancel(handle_); }
-    bool cancelled() const noexcept { return spot_cancel_source_is_cancelled(handle_) != 0; }
+    void cancel() noexcept {
+        spot_cancel_source_cancel(handle_);
+    }
+    bool cancelled() const noexcept {
+        return spot_cancel_source_is_cancelled(handle_) != 0;
+    }
 
-    spot_cancel_source *raw() const noexcept { return handle_; }
+    spot_cancel_source* raw() const noexcept {
+        return handle_;
+    }
 
-private:
-    spot_cancel_source *handle_ = nullptr;
+  private:
+    spot_cancel_source* handle_ = nullptr;
 };
 
 class Engine {
-public:
+  public:
     Engine() : handle_(spot_fast_engine_create()) {}
-    ~Engine() { spot_fast_engine_destroy(handle_); }
+    ~Engine() {
+        spot_fast_engine_destroy(handle_);
+    }
 
-    Engine(const Engine &) = delete;
-    Engine &operator=(const Engine &) = delete;
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
 
-    bool valid() const noexcept { return handle_ != nullptr; }
+    bool valid() const noexcept {
+        return handle_ != nullptr;
+    }
 
-    spot_status add(const spot_item &item) noexcept
-    {
+    spot_status add(const spot_item& item) noexcept {
         return spot_fast_engine_add(handle_, &item);
     }
 
-    spot_status remove(std::uint64_t id) noexcept { return spot_fast_engine_remove(handle_, id); }
+    spot_status remove(std::uint64_t id) noexcept {
+        return spot_fast_engine_remove(handle_, id);
+    }
 
-    std::size_t size() const noexcept { return spot_fast_engine_size(handle_); }
+    std::size_t size() const noexcept {
+        return spot_fast_engine_size(handle_);
+    }
 
-    spot_status search(std::string_view query,
-                       std::uint64_t now_unix,
-                       std::size_t limit,
-                       const CancelSource *cancel,
-                       ResultList &out) const noexcept
-    {
+    spot_status search(std::string_view query, std::uint64_t now_unix, std::size_t limit, const CancelSource* cancel,
+                       ResultList& out) const noexcept {
         return spot_fast_engine_search(handle_, View(query), now_unix, limit,
                                        cancel != nullptr ? cancel->raw() : nullptr, out.get());
     }
 
-private:
-    spot_fast_engine *handle_ = nullptr;
+  private:
+    spot_fast_engine* handle_ = nullptr;
 };
 
 class QueryCache {
-public:
+  public:
     explicit QueryCache(std::size_t max_queries) : handle_(spot_query_cache_create(max_queries)) {}
-    ~QueryCache() { spot_query_cache_destroy(handle_); }
+    ~QueryCache() {
+        spot_query_cache_destroy(handle_);
+    }
 
-    QueryCache(const QueryCache &) = delete;
-    QueryCache &operator=(const QueryCache &) = delete;
+    QueryCache(const QueryCache&) = delete;
+    QueryCache& operator=(const QueryCache&) = delete;
 
-    bool valid() const noexcept { return handle_ != nullptr; }
+    bool valid() const noexcept {
+        return handle_ != nullptr;
+    }
 
-    spot_status record(std::string_view query, const spot_cache_hit &hit, std::uint64_t now_unix) noexcept
-    {
+    spot_status record(std::string_view query, const spot_cache_hit& hit, std::uint64_t now_unix) noexcept {
         return spot_query_cache_record(handle_, View(query), &hit, now_unix);
     }
 
-    spot_status lookup(std::string_view query,
-                       std::size_t limit,
-                       std::uint64_t now_unix,
-                       ResultList &out) noexcept
-    {
+    spot_status lookup(std::string_view query, std::size_t limit, std::uint64_t now_unix, ResultList& out) noexcept {
         return spot_query_cache_lookup(handle_, View(query), limit, now_unix, out.get());
     }
 
-    std::size_t size() const noexcept { return spot_query_cache_size(handle_); }
+    std::size_t size() const noexcept {
+        return spot_query_cache_size(handle_);
+    }
 
-private:
-    spot_query_cache *handle_ = nullptr;
+  private:
+    spot_query_cache* handle_ = nullptr;
 };
 
 class Config {
-public:
+  public:
     Config() : handle_(spot_config_create_default()) {}
-    ~Config() { spot_config_destroy(handle_); }
+    ~Config() {
+        spot_config_destroy(handle_);
+    }
 
-    Config(const Config &) = delete;
-    Config &operator=(const Config &) = delete;
+    Config(const Config&) = delete;
+    Config& operator=(const Config&) = delete;
 
-    bool valid() const noexcept { return handle_ != nullptr; }
+    bool valid() const noexcept {
+        return handle_ != nullptr;
+    }
 
-    spot_config *get() noexcept { return handle_; }
-    const spot_config *get() const noexcept { return handle_; }
+    spot_config* get() noexcept {
+        return handle_;
+    }
+    const spot_config* get() const noexcept {
+        return handle_;
+    }
 
-    spot_status load(const std::string &utf8_path) noexcept
-    {
+    spot_status load(const std::string& utf8_path) noexcept {
         return spot_config_load_json(handle_, utf8_path.c_str());
     }
 
-    spot_status save(const std::string &utf8_path) const noexcept
-    {
+    spot_status save(const std::string& utf8_path) const noexcept {
         return spot_config_save_json(handle_, utf8_path.c_str());
     }
 
-private:
-    spot_config *handle_ = nullptr;
+  private:
+    spot_config* handle_ = nullptr;
 };
 
 class ThreadPool {
-public:
+  public:
     ThreadPool(std::size_t thread_count, std::size_t queue_capacity)
-        : handle_(spot_thread_pool_create(thread_count, queue_capacity))
-    {
+        : handle_(spot_thread_pool_create(thread_count, queue_capacity)) {}
+
+    ~ThreadPool() {
+        spot_thread_pool_destroy(handle_);
     }
 
-    ~ThreadPool() { spot_thread_pool_destroy(handle_); }
+    ThreadPool(const ThreadPool&) = delete;
+    ThreadPool& operator=(const ThreadPool&) = delete;
 
-    ThreadPool(const ThreadPool &) = delete;
-    ThreadPool &operator=(const ThreadPool &) = delete;
+    bool valid() const noexcept {
+        return handle_ != nullptr;
+    }
 
-    bool valid() const noexcept { return handle_ != nullptr; }
-
-    spot_status submit(spot_task_fn fn, void *user, CancelSource *cancel) noexcept
-    {
+    spot_status submit(spot_task_fn fn, void* user, CancelSource* cancel) noexcept {
         return spot_thread_pool_submit(handle_, fn, user, cancel != nullptr ? cancel->raw() : nullptr);
     }
 
-    std::size_t pending() const noexcept { return spot_thread_pool_pending(handle_); }
+    std::size_t pending() const noexcept {
+        return spot_thread_pool_pending(handle_);
+    }
 
-    void cancel_pending() noexcept { spot_thread_pool_cancel_pending(handle_); }
+    void cancel_pending() noexcept {
+        spot_thread_pool_cancel_pending(handle_);
+    }
 
-private:
-    spot_thread_pool *handle_ = nullptr;
+  private:
+    spot_thread_pool* handle_ = nullptr;
 };
 
 } // namespace spot::interop

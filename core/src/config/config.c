@@ -11,8 +11,7 @@
 #include <windows.h>
 #endif
 
-static void copy_text(char *dest, size_t capacity, const char *source)
-{
+static void copy_text(char* dest, size_t capacity, const char* source) {
     size_t length;
 
     if (dest == NULL || capacity == 0) {
@@ -30,15 +29,14 @@ static void copy_text(char *dest, size_t capacity, const char *source)
     dest[length] = '\0';
 }
 
-static FILE *open_utf8(const char *utf8_path, const wchar_t *wide_mode, const char *narrow_mode)
-{
+static FILE* open_utf8(const char* utf8_path, const wchar_t* wide_mode, const char* narrow_mode) {
 #if defined(_WIN32)
     wchar_t wide_path[SPOT_CONFIG_PATH_MAX * 2];
     int written;
-    FILE *file = NULL;
+    FILE* file = NULL;
     (void)narrow_mode;
-    written = MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, wide_path,
-                                  (int)(sizeof(wide_path) / sizeof(wide_path[0])));
+    written =
+        MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, wide_path, (int)(sizeof(wide_path) / sizeof(wide_path[0])));
     if (written <= 0) {
         return NULL;
     }
@@ -52,11 +50,10 @@ static FILE *open_utf8(const char *utf8_path, const wchar_t *wide_mode, const ch
 #endif
 }
 
-static char *read_file(const char *utf8_path, size_t *out_size)
-{
-    FILE *file;
+static char* read_file(const char* utf8_path, size_t* out_size) {
+    FILE* file;
     long length;
-    char *buffer;
+    char* buffer;
     size_t read_size;
 
     *out_size = 0;
@@ -78,7 +75,7 @@ static char *read_file(const char *utf8_path, size_t *out_size)
         return NULL;
     }
 
-    buffer = (char *)malloc((size_t)length + 1);
+    buffer = (char*)malloc((size_t)length + 1);
     if (buffer == NULL) {
         fclose(file);
         return NULL;
@@ -90,9 +87,8 @@ static char *read_file(const char *utf8_path, size_t *out_size)
     return buffer;
 }
 
-spot_config *spot_config_create_default(void)
-{
-    spot_config *config = (spot_config *)calloc(1, sizeof(spot_config));
+spot_config* spot_config_create_default(void) {
+    spot_config* config = (spot_config*)calloc(1, sizeof(spot_config));
 
     if (config == NULL) {
         return NULL;
@@ -110,8 +106,7 @@ spot_config *spot_config_create_default(void)
     return config;
 }
 
-void spot_config_destroy(spot_config *config)
-{
+void spot_config_destroy(spot_config* config) {
     size_t i;
 
     if (config == NULL) {
@@ -124,8 +119,7 @@ void spot_config_destroy(spot_config *config)
     free(config);
 }
 
-int spot_config_has_index_dir(const spot_config *config, spot_str dir)
-{
+int spot_config_has_index_dir(const spot_config* config, spot_str dir) {
     size_t i;
 
     if (config == NULL) {
@@ -139,10 +133,9 @@ int spot_config_has_index_dir(const spot_config *config, spot_str dir)
     return 0;
 }
 
-spot_status spot_config_add_index_dir(spot_config *config, spot_str dir)
-{
-    char **grown;
-    char *copy;
+spot_status spot_config_add_index_dir(spot_config* config, spot_str dir) {
+    char** grown;
+    char* copy;
 
     if (config == NULL || spot_str_is_empty(dir)) {
         return SPOT_ERR_INVALID_ARGUMENT;
@@ -151,7 +144,7 @@ spot_status spot_config_add_index_dir(spot_config *config, spot_str dir)
         return SPOT_ERR_ALREADY_EXISTS;
     }
 
-    grown = (char **)realloc(config->index_dirs, (config->index_dir_count + 1) * sizeof(char *));
+    grown = (char**)realloc(config->index_dirs, (config->index_dir_count + 1) * sizeof(char*));
     if (grown == NULL) {
         return SPOT_ERR_OUT_OF_MEMORY;
     }
@@ -166,8 +159,7 @@ spot_status spot_config_add_index_dir(spot_config *config, spot_str dir)
     return SPOT_OK;
 }
 
-spot_status spot_config_remove_index_dir(spot_config *config, spot_str dir)
-{
+spot_status spot_config_remove_index_dir(spot_config* config, spot_str dir) {
     size_t i;
 
     if (config == NULL || spot_str_is_empty(dir)) {
@@ -186,9 +178,8 @@ spot_status spot_config_remove_index_dir(spot_config *config, spot_str dir)
     return SPOT_ERR_NOT_FOUND;
 }
 
-static int json_int_or(yyjson_val *object, const char *key, int fallback)
-{
-    yyjson_val *value = yyjson_obj_get(object, key);
+static int json_int_or(yyjson_val* object, const char* key, int fallback) {
+    yyjson_val* value = yyjson_obj_get(object, key);
 
     if (value == NULL || !yyjson_is_num(value)) {
         return fallback;
@@ -196,9 +187,8 @@ static int json_int_or(yyjson_val *object, const char *key, int fallback)
     return (int)yyjson_get_sint(value);
 }
 
-static int json_bool_or(yyjson_val *object, const char *key, int fallback)
-{
-    yyjson_val *value = yyjson_obj_get(object, key);
+static int json_bool_or(yyjson_val* object, const char* key, int fallback) {
+    yyjson_val* value = yyjson_obj_get(object, key);
 
     if (value == NULL || !yyjson_is_bool(value)) {
         return fallback;
@@ -206,9 +196,8 @@ static int json_bool_or(yyjson_val *object, const char *key, int fallback)
     return yyjson_get_bool(value) ? 1 : 0;
 }
 
-static void json_copy_str(yyjson_val *object, const char *key, char *dest, size_t capacity)
-{
-    yyjson_val *value = yyjson_obj_get(object, key);
+static void json_copy_str(yyjson_val* object, const char* key, char* dest, size_t capacity) {
+    yyjson_val* value = yyjson_obj_get(object, key);
 
     if (value == NULL || !yyjson_is_str(value)) {
         return;
@@ -216,16 +205,15 @@ static void json_copy_str(yyjson_val *object, const char *key, char *dest, size_
     copy_text(dest, capacity, yyjson_get_str(value));
 }
 
-spot_status spot_config_load_json(spot_config *config, const char *utf8_path)
-{
-    char *buffer;
+spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
+    char* buffer;
     size_t size;
-    yyjson_doc *doc;
-    yyjson_val *root;
-    yyjson_val *node;
-    yyjson_val *dirs;
+    yyjson_doc* doc;
+    yyjson_val* root;
+    yyjson_val* node;
+    yyjson_val* dirs;
     size_t max;
-    yyjson_val *value;
+    yyjson_val* value;
 
     if (config == NULL || utf8_path == NULL) {
         return SPOT_ERR_INVALID_ARGUMENT;
@@ -303,19 +291,18 @@ spot_status spot_config_load_json(spot_config *config, const char *utf8_path)
     return SPOT_OK;
 }
 
-spot_status spot_config_save_json(const spot_config *config, const char *utf8_path)
-{
-    yyjson_mut_doc *doc;
-    yyjson_mut_val *root;
-    yyjson_mut_val *search;
-    yyjson_mut_val *index_node;
-    yyjson_mut_val *dirs;
-    yyjson_mut_val *logging;
-    yyjson_mut_val *ai;
-    char *json;
+spot_status spot_config_save_json(const spot_config* config, const char* utf8_path) {
+    yyjson_mut_doc* doc;
+    yyjson_mut_val* root;
+    yyjson_mut_val* search;
+    yyjson_mut_val* index_node;
+    yyjson_mut_val* dirs;
+    yyjson_mut_val* logging;
+    yyjson_mut_val* ai;
+    char* json;
     size_t json_length = 0;
     yyjson_write_err write_error;
-    FILE *file;
+    FILE* file;
     size_t i;
     spot_status status = SPOT_OK;
 

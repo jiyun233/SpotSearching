@@ -6,8 +6,7 @@
 
 namespace spot::platform {
 
-std::string ToUtf8(std::wstring_view text)
-{
+std::string ToUtf8(std::wstring_view text) {
     if (text.empty() || text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         return {};
     }
@@ -23,8 +22,7 @@ std::string ToUtf8(std::wstring_view text)
     return result;
 }
 
-std::wstring FromUtf8(std::string_view text)
-{
+std::wstring FromUtf8(std::string_view text) {
     if (text.empty() || text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         return {};
     }

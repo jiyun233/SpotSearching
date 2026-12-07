@@ -5,19 +5,17 @@
 #include "spot/search/scorer.h"
 
 struct spot_fast_engine {
-    spot_item *items;
+    spot_item* items;
     size_t count;
     size_t capacity;
 };
 
-spot_fast_engine *spot_fast_engine_create(void)
-{
-    spot_fast_engine *engine = (spot_fast_engine *)calloc(1, sizeof(spot_fast_engine));
+spot_fast_engine* spot_fast_engine_create(void) {
+    spot_fast_engine* engine = (spot_fast_engine*)calloc(1, sizeof(spot_fast_engine));
     return engine;
 }
 
-void spot_fast_engine_destroy(spot_fast_engine *engine)
-{
+void spot_fast_engine_destroy(spot_fast_engine* engine) {
     if (engine == NULL) {
         return;
     }
@@ -25,8 +23,7 @@ void spot_fast_engine_destroy(spot_fast_engine *engine)
     free(engine);
 }
 
-static int find_index_by_id(const spot_fast_engine *engine, uint64_t id)
-{
+static int find_index_by_id(const spot_fast_engine* engine, uint64_t id) {
     size_t i;
 
     for (i = 0; i < engine->count; ++i) {
@@ -37,8 +34,7 @@ static int find_index_by_id(const spot_fast_engine *engine, uint64_t id)
     return -1;
 }
 
-spot_status spot_fast_engine_add(spot_fast_engine *engine, const spot_item *item)
-{
+spot_status spot_fast_engine_add(spot_fast_engine* engine, const spot_item* item) {
     if (engine == NULL || item == NULL || item->id == 0) {
         return SPOT_ERR_INVALID_ARGUMENT;
     }
@@ -48,7 +44,7 @@ spot_status spot_fast_engine_add(spot_fast_engine *engine, const spot_item *item
 
     if (engine->count == engine->capacity) {
         size_t next_capacity = engine->capacity == 0 ? 64 : engine->capacity * 2;
-        spot_item *grown = (spot_item *)realloc(engine->items, next_capacity * sizeof(spot_item));
+        spot_item* grown = (spot_item*)realloc(engine->items, next_capacity * sizeof(spot_item));
         if (grown == NULL) {
             return SPOT_ERR_OUT_OF_MEMORY;
         }
@@ -61,8 +57,7 @@ spot_status spot_fast_engine_add(spot_fast_engine *engine, const spot_item *item
     return SPOT_OK;
 }
 
-spot_status spot_fast_engine_remove(spot_fast_engine *engine, uint64_t id)
-{
+spot_status spot_fast_engine_remove(spot_fast_engine* engine, uint64_t id) {
     int index;
 
     if (engine == NULL) {
@@ -79,8 +74,7 @@ spot_status spot_fast_engine_remove(spot_fast_engine *engine, uint64_t id)
     return SPOT_OK;
 }
 
-size_t spot_fast_engine_size(const spot_fast_engine *engine)
-{
+size_t spot_fast_engine_size(const spot_fast_engine* engine) {
     return engine == NULL ? 0 : engine->count;
 }
 
@@ -93,8 +87,7 @@ typedef struct field_probe {
  * 同一查询在多个字段上命中时取加权最高者：
  * 标题 100%，别名 95%，副标题 90%，目标路径 85%。
  */
-static uint16_t best_field_quality(const spot_item *item, spot_str query, spot_match_kind *out_kind)
-{
+static uint16_t best_field_quality(const spot_item* item, spot_str query, spot_match_kind* out_kind) {
     field_probe probes[4];
     size_t probe_count = 0;
     size_t i;
@@ -139,13 +132,8 @@ static uint16_t best_field_quality(const spot_item *item, spot_str query, spot_m
     return best;
 }
 
-spot_status spot_fast_engine_search(const spot_fast_engine *engine,
-                                    spot_str query,
-                                    uint64_t now_unix,
-                                    size_t limit,
-                                    const spot_cancel_source *cancel,
-                                    spot_result_list *out)
-{
+spot_status spot_fast_engine_search(const spot_fast_engine* engine, spot_str query, uint64_t now_unix, size_t limit,
+                                    const spot_cancel_source* cancel, spot_result_list* out) {
     size_t i;
 
     if (engine == NULL || out == NULL) {
@@ -156,7 +144,7 @@ spot_status spot_fast_engine_search(const spot_fast_engine *engine,
     }
 
     for (i = 0; i < engine->count; ++i) {
-        const spot_item *item = &engine->items[i];
+        const spot_item* item = &engine->items[i];
         spot_match_kind kind = SPOT_MATCH_NONE;
         uint16_t quality;
         spot_score_input score_input;

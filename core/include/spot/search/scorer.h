@@ -24,9 +24,9 @@ extern "C" {
 #define SPOT_SCORE_FREQUENCY_SATURATION 50u
 
 typedef struct spot_score_input {
-    uint16_t match_quality;   /* 0..SPOT_MATCH_QUALITY_MAX */
+    uint16_t match_quality; /* 0..SPOT_MATCH_QUALITY_MAX */
     uint32_t use_count;
-    uint64_t last_used_unix;  /* 0 表示从未使用 */
+    uint64_t last_used_unix; /* 0 表示从未使用 */
     spot_source source;
     int pinned;
 } spot_score_input;
@@ -35,7 +35,7 @@ typedef struct spot_score_input {
  * now_unix 由调用方注入，保证排序可重现、便于测试。
  * 返回 0 时表示无法计算（input 为 NULL）。
  */
-uint32_t spot_scorer_score(const spot_score_input *input, uint64_t now_unix);
+uint32_t spot_scorer_score(const spot_score_input* input, uint64_t now_unix);
 
 #ifdef __cplusplus
 }

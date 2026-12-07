@@ -45,28 +45,24 @@ struct SearchBatch {
 
 /* L3 扩展点：Windows Search、插件、网络搜索都实现该接口后注册进来。 */
 class DeepSearchSource {
-public:
+  public:
     virtual ~DeepSearchSource() = default;
 
     virtual std::string_view Name() const noexcept = 0;
 
     /* 允许阻塞；必须周期性检查 cancel。返回的条目由调用方合并去重。 */
-    virtual void Search(std::string_view query,
-                        const interop::CancelSource &cancel,
-                        std::vector<SearchItem> &out) = 0;
+    virtual void Search(std::string_view query, const interop::CancelSource& cancel, std::vector<SearchItem>& out) = 0;
 };
 
 class SearchCoordinator {
-public:
-    using Sink = std::function<void(const SearchBatch &)>;
+  public:
+    using Sink = std::function<void(const SearchBatch&)>;
 
-    SearchCoordinator(interop::Engine &engine,
-                      interop::QueryCache &cache,
-                      std::shared_ptr<interop::ThreadPool> pool);
+    SearchCoordinator(interop::Engine& engine, interop::QueryCache& cache, std::shared_ptr<interop::ThreadPool> pool);
     ~SearchCoordinator();
 
-    SearchCoordinator(const SearchCoordinator &) = delete;
-    SearchCoordinator &operator=(const SearchCoordinator &) = delete;
+    SearchCoordinator(const SearchCoordinator&) = delete;
+    SearchCoordinator& operator=(const SearchCoordinator&) = delete;
 
     void SetMaxResults(std::size_t max_results) noexcept;
     std::size_t max_results() const noexcept;
@@ -81,15 +77,15 @@ public:
     /* 最近一次 Submit 分配的 Query ID，0 表示尚未查询。 */
     std::uint64_t last_query_id() const noexcept;
 
-private:
+  private:
     struct Job;
 
-    static void RunJob(void *user, const spot_cancel_source *cancel);
-    void Emit(std::uint64_t query_id, spot_source source, bool is_final, const interop::ResultList &results);
+    static void RunJob(void* user, const spot_cancel_source* cancel);
+    void Emit(std::uint64_t query_id, spot_source source, bool is_final, const interop::ResultList& results);
     bool IsCurrent(std::uint64_t query_id) const;
 
-    interop::Engine &engine_;
-    interop::QueryCache &cache_;
+    interop::Engine& engine_;
+    interop::QueryCache& cache_;
     std::shared_ptr<interop::ThreadPool> pool_;
 
     mutable std::mutex mutex_;

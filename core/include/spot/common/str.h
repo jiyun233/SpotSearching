@@ -13,36 +13,32 @@ extern "C" {
  * 所有权方永远是产出者（引擎条目 / 缓存 / 配置对象），调用方不得 free。
  */
 typedef struct spot_str {
-    const char *data;
+    const char* data;
     size_t len;
 } spot_str;
 
-static inline spot_str spot_str_empty(void)
-{
+static inline spot_str spot_str_empty(void) {
     spot_str s;
     s.data = NULL;
     s.len = 0;
     return s;
 }
 
-static inline spot_str spot_str_from(const char *data, size_t len)
-{
+static inline spot_str spot_str_from(const char* data, size_t len) {
     spot_str s;
     s.data = data;
     s.len = (data != NULL) ? len : 0;
     return s;
 }
 
-static inline spot_str spot_str_from_cstr(const char *cstr)
-{
+static inline spot_str spot_str_from_cstr(const char* cstr) {
     spot_str s;
     s.data = cstr;
     s.len = (cstr != NULL) ? strlen(cstr) : 0;
     return s;
 }
 
-static inline int spot_str_is_empty(spot_str s)
-{
+static inline int spot_str_is_empty(spot_str s) {
     return s.data == NULL || s.len == 0;
 }
 
@@ -61,10 +57,10 @@ int spot_str_starts_with_ascii_ci(spot_str s, spot_str prefix);
 size_t spot_str_hash_ascii_ci(spot_str s);
 
 /* 返回命中位置指针，未命中返回 NULL。 */
-const char *spot_str_find_ascii_ci(spot_str haystack, spot_str needle);
+const char* spot_str_find_ascii_ci(spot_str haystack, spot_str needle);
 
 /* malloc 一份以 '\0' 结尾的副本；失败返回 NULL。调用方负责 free。 */
-char *spot_str_dup(spot_str s);
+char* spot_str_dup(spot_str s);
 
 #ifdef __cplusplus
 }

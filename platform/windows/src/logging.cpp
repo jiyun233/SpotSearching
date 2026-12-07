@@ -18,8 +18,7 @@ std::shared_ptr<spdlog::logger> g_logger;
 constexpr std::size_t kMaxLogFileBytes = 5u * 1024u * 1024u;
 constexpr std::size_t kMaxLogFiles = 3u;
 
-spdlog::level::level_enum ToSpdlogLevel(spot_log_level level)
-{
+spdlog::level::level_enum ToSpdlogLevel(spot_log_level level) {
     switch (level) {
     case SPOT_LOG_LEVEL_TRACE:
         return spdlog::level::trace;
@@ -39,8 +38,7 @@ spdlog::level::level_enum ToSpdlogLevel(spot_log_level level)
 }
 
 /* core 的日志回调。必须做映射而不是直接透传字符串等级。 */
-void CoreLogSink(spot_log_level level, const char *utf8_message, void *user)
-{
+void CoreLogSink(spot_log_level level, const char* utf8_message, void* user) {
     (void)user;
     if (!g_logger || utf8_message == nullptr) {
         return;
@@ -50,8 +48,7 @@ void CoreLogSink(spot_log_level level, const char *utf8_message, void *user)
 
 } // namespace
 
-void InitLogging(const std::filesystem::path &log_file, int core_log_level)
-{
+void InitLogging(const std::filesystem::path& log_file, int core_log_level) {
     std::error_code error;
     if (!log_file.parent_path().empty()) {
         std::filesystem::create_directories(log_file.parent_path(), error);
@@ -60,7 +57,7 @@ void InitLogging(const std::filesystem::path &log_file, int core_log_level)
     const std::string utf8_path = ToUtf8(log_file.native());
     try {
         g_logger = spdlog::rotating_logger_mt("spotsearching", utf8_path, kMaxLogFileBytes, kMaxLogFiles);
-    } catch (const spdlog::spdlog_ex &) {
+    } catch (const spdlog::spdlog_ex&) {
         /* 日志目录不可写时降级为静默：不能因为日志失败阻止应用启动。 */
         g_logger.reset();
         return;
@@ -74,8 +71,7 @@ void InitLogging(const std::filesystem::path &log_file, int core_log_level)
     spot_log_set_sink(&CoreLogSink, nullptr);
 }
 
-void ShutdownLogging()
-{
+void ShutdownLogging() {
     spot_log_set_sink(nullptr, nullptr);
     spdlog::drop("spotsearching");
     g_logger.reset();

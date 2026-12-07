@@ -8,8 +8,7 @@
 namespace spot::services {
 namespace {
 
-std::uint64_t NowUnixSeconds()
-{
+std::uint64_t NowUnixSeconds() {
     using namespace std::chrono;
     return static_cast<std::uint64_t>(duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
 }
@@ -17,26 +16,21 @@ std::uint64_t NowUnixSeconds()
 } // namespace
 
 struct SearchCoordinator::Job {
-    SearchCoordinator *coordinator = nullptr;
+    SearchCoordinator* coordinator = nullptr;
     std::string query;
     std::uint64_t query_id = 0;
     std::shared_ptr<interop::CancelSource> cancel;
 };
 
-SearchCoordinator::SearchCoordinator(interop::Engine &engine,
-                                     interop::QueryCache &cache,
+SearchCoordinator::SearchCoordinator(interop::Engine& engine, interop::QueryCache& cache,
                                      std::shared_ptr<interop::ThreadPool> pool)
-    : engine_(engine), cache_(cache), pool_(std::move(pool))
-{
-}
+    : engine_(engine), cache_(cache), pool_(std::move(pool)) {}
 
-SearchCoordinator::~SearchCoordinator()
-{
+SearchCoordinator::~SearchCoordinator() {
     Shutdown();
 }
 
-void SearchCoordinator::SetMaxResults(std::size_t max_results) noexcept
-{
+void SearchCoordinator::SetMaxResults(std::size_t max_results) noexcept {
     if (max_results == 0) {
         return;
     }
@@ -44,26 +38,22 @@ void SearchCoordinator::SetMaxResults(std::size_t max_results) noexcept
     max_results_ = max_results;
 }
 
-std::size_t SearchCoordinator::max_results() const noexcept
-{
+std::size_t SearchCoordinator::max_results() const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     return max_results_;
 }
 
-std::uint64_t SearchCoordinator::last_query_id() const noexcept
-{
+std::uint64_t SearchCoordinator::last_query_id() const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     return last_query_id_;
 }
 
-bool SearchCoordinator::IsCurrent(std::uint64_t query_id) const
-{
+bool SearchCoordinator::IsCurrent(std::uint64_t query_id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return query_id == last_query_id_;
 }
 
-std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink)
-{
+std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink) {
     if (shutting_down_.load(std::memory_order_acquire)) {
         return 0;
     }
@@ -116,30 +106,25 @@ std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink)
         return query_id;
     }
 
-    SPOT_LOG_WARN("search task submit failed (%s), falling back to inline execution",
-                  spot_status_name(submitted));
+    SPOT_LOG_WARN("search task submit failed (%s), falling back to inline execution", spot_status_name(submitted));
     RunJob(job.release(), cancel->raw());
     return query_id;
 }
 
-void SearchCoordinator::RunJob(void *user, const spot_cancel_source *cancel)
-{
-    std::unique_ptr<Job> job(static_cast<Job *>(user));
+void SearchCoordinator::RunJob(void* user, const spot_cancel_source* cancel) {
+    std::unique_ptr<Job> job(static_cast<Job*>(user));
     if (!job || job->coordinator == nullptr) {
         return;
     }
 
-    SearchCoordinator *self = job->coordinator;
+    SearchCoordinator* self = job->coordinator;
     if (self->shutting_down_.load(std::memory_order_acquire) || !self->IsCurrent(job->query_id)) {
         return;
     }
 
     interop::ResultList results;
-    const spot_status status = self->engine_.search(job->query,
-                                                    NowUnixSeconds(),
-                                                    self->max_results(),
-                                                    job->cancel.get(),
-                                                    results);
+    const spot_status status =
+        self->engine_.search(job->query, NowUnixSeconds(), self->max_results(), job->cancel.get(), results);
     if (status == SPOT_ERR_CANCELLED) {
         return;
     }
@@ -156,11 +141,8 @@ void SearchCoordinator::RunJob(void *user, const spot_cancel_source *cancel)
     self->Emit(job->query_id, SPOT_SOURCE_FAST, true, results);
 }
 
-void SearchCoordinator::Emit(std::uint64_t query_id,
-                             spot_source source,
-                             bool is_final,
-                             const interop::ResultList &results)
-{
+void SearchCoordinator::Emit(std::uint64_t query_id, spot_source source, bool is_final,
+                             const interop::ResultList& results) {
     SearchBatch batch;
     batch.query_id = query_id;
     batch.source = source;
@@ -168,7 +150,7 @@ void SearchCoordinator::Emit(std::uint64_t query_id,
     batch.items.reserve(results.size());
 
     for (std::size_t i = 0; i < results.size(); ++i) {
-        const spot_result &raw = results.data()[i];
+        const spot_result& raw = results.data()[i];
         SearchItem item;
         item.id = raw.id;
         item.kind = raw.kind;
@@ -195,16 +177,14 @@ void SearchCoordinator::Emit(std::uint64_t query_id,
     }
 }
 
-void SearchCoordinator::Cancel(std::uint64_t query_id)
-{
+void SearchCoordinator::Cancel(std::uint64_t query_id) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (query_id == last_query_id_ && active_cancel_) {
         active_cancel_->cancel();
     }
 }
 
-void SearchCoordinator::Shutdown()
-{
+void SearchCoordinator::Shutdown() {
     shutting_down_.store(true, std::memory_order_release);
 
     std::lock_guard<std::mutex> lock(mutex_);

@@ -1,7 +1,6 @@
 #include "spot/common/utf8.h"
 
-spot_rune spot_utf8_decode(const char *data, size_t len)
-{
+spot_rune spot_utf8_decode(const char* data, size_t len) {
     spot_rune rune;
     unsigned char c0;
     uint32_t min_cp;
@@ -58,8 +57,7 @@ spot_rune spot_utf8_decode(const char *data, size_t len)
     return rune;
 }
 
-size_t spot_utf8_codepoint_count(const char *data, size_t len)
-{
+size_t spot_utf8_codepoint_count(const char* data, size_t len) {
     size_t count = 0;
     size_t i = 0;
 
@@ -74,16 +72,14 @@ size_t spot_utf8_codepoint_count(const char *data, size_t len)
     return count;
 }
 
-uint32_t spot_utf8_fold_ascii(uint32_t cp)
-{
+uint32_t spot_utf8_fold_ascii(uint32_t cp) {
     if (cp >= (uint32_t)'A' && cp <= (uint32_t)'Z') {
         return cp + 32u;
     }
     return cp;
 }
 
-int spot_utf8_is_ascii_alnum(uint32_t cp)
-{
+int spot_utf8_is_ascii_alnum(uint32_t cp) {
     if (cp >= (uint32_t)'0' && cp <= (uint32_t)'9') {
         return 1;
     }
@@ -96,8 +92,7 @@ int spot_utf8_is_ascii_alnum(uint32_t cp)
     return 0;
 }
 
-int spot_utf8_is_separator(uint32_t cp)
-{
+int spot_utf8_is_separator(uint32_t cp) {
     if (cp < 0x80u) {
         return !spot_utf8_is_ascii_alnum(cp);
     }

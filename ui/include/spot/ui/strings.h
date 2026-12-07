@@ -15,7 +15,7 @@
 namespace spot::ui {
 
 class Strings {
-public:
+  public:
     using Lookup = std::function<std::wstring(std::wstring_view key)>;
 
     Strings() = default;
@@ -27,7 +27,7 @@ public:
     /* 占位符为 {0}、{1}…；禁止在调用点用字符串拼接构造句子。 */
     std::wstring Format(std::wstring_view key, std::initializer_list<std::wstring_view> args) const;
 
-private:
+  private:
     Lookup lookup_;
 };
 

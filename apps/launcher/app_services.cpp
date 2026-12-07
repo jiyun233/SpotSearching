@@ -14,8 +14,7 @@ namespace {
 std::unique_ptr<SpotSearching::AppServices> g_services;
 
 /* 用 .resw + ResourceLoader 注入文案；取不到资源时回退为 key。 */
-spot::ui::Strings BuildStrings()
-{
+spot::ui::Strings BuildStrings() {
     using winrt::Windows::ApplicationModel::Resources::ResourceLoader;
 
     ResourceLoader loader{nullptr};
@@ -35,8 +34,7 @@ spot::ui::Strings BuildStrings()
     }};
 }
 
-std::uint64_t NowUnixSeconds()
-{
+std::uint64_t NowUnixSeconds() {
     using namespace std::chrono;
     return static_cast<std::uint64_t>(duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
 }
@@ -45,21 +43,18 @@ std::uint64_t NowUnixSeconds()
 
 namespace SpotSearching {
 
-AppServices &AppServices::Instance()
-{
+AppServices& AppServices::Instance() {
     if (!g_services) {
         g_services = std::unique_ptr<AppServices>(new AppServices());
     }
     return *g_services;
 }
 
-void AppServices::Teardown()
-{
+void AppServices::Teardown() {
     g_services.reset();
 }
 
-AppServices::AppServices() : strings_(BuildStrings())
-{
+AppServices::AppServices() : strings_(BuildStrings()) {
     paths_ = std::make_unique<spot::platform::AppPaths>(spot::platform::AppPaths::Resolve());
     if (!paths_->EnsureDirectories()) {
         SPOT_LOG_WARN("部分应用目录创建失败，日志或缓存可能不可用");
@@ -91,8 +86,7 @@ AppServices::AppServices() : strings_(BuildStrings())
     SPOT_LOG_INFO("核心服务就绪，L1 索引条目数=%zu", engine_->size());
 }
 
-AppServices::~AppServices()
-{
+AppServices::~AppServices() {
     if (coordinator_) {
         coordinator_->Shutdown();
     }
@@ -106,8 +100,7 @@ AppServices::~AppServices()
     spot::platform::ShutdownLogging();
 }
 
-void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem &item)
-{
+void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item) {
     if (!cache_ || item.id == 0 || query.empty()) {
         return;
     }

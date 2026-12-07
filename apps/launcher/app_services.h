@@ -18,27 +18,35 @@
 namespace SpotSearching {
 
 class AppServices {
-public:
-    static AppServices &Instance();
+  public:
+    static AppServices& Instance();
 
     /* 显式销毁：确保 coordinator / 线程池先于日志与静态对象析构。 */
     static void Teardown();
 
-    AppServices(const AppServices &) = delete;
-    AppServices &operator=(const AppServices &) = delete;
+    AppServices(const AppServices&) = delete;
+    AppServices& operator=(const AppServices&) = delete;
 
     /* 公开析构：unique_ptr 的默认删除器需要访问权限；构造仍然只在 Instance() 内部。 */
     ~AppServices();
 
-    spot::ui::Strings &strings() noexcept { return strings_; }
-    spot::services::ConfigurationManager &configuration() noexcept { return *configuration_; }
-    spot::services::SearchCoordinator &coordinator() noexcept { return *coordinator_; }
-    const std::shared_ptr<spot::ui::LauncherViewModel> &launcher() const noexcept { return launcher_; }
+    spot::ui::Strings& strings() noexcept {
+        return strings_;
+    }
+    spot::services::ConfigurationManager& configuration() noexcept {
+        return *configuration_;
+    }
+    spot::services::SearchCoordinator& coordinator() noexcept {
+        return *coordinator_;
+    }
+    const std::shared_ptr<spot::ui::LauncherViewModel>& launcher() const noexcept {
+        return launcher_;
+    }
 
     /* L0 学习回路：用户选中某条结果后写回查询缓存。 */
-    void RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem &item);
+    void RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item);
 
-private:
+  private:
     AppServices();
 
     spot::ui::Strings strings_;

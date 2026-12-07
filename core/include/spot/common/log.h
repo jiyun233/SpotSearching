@@ -20,17 +20,17 @@ typedef enum spot_log_level {
     SPOT_LOG_LEVEL_CRITICAL = 5
 } spot_log_level;
 
-typedef void (*spot_log_sink_fn)(spot_log_level level, const char *utf8_message, void *user);
+typedef void (*spot_log_sink_fn)(spot_log_level level, const char* utf8_message, void* user);
 
 /* sink 由 C++ 层在启动时安装；传 NULL 表示丢弃日志。 */
-void spot_log_set_sink(spot_log_sink_fn sink, void *user);
+void spot_log_set_sink(spot_log_sink_fn sink, void* user);
 
-void spot_log_write(spot_log_level level, const char *utf8_message);
+void spot_log_write(spot_log_level level, const char* utf8_message);
 
 /* 单条日志超过 1023 字节会被截断。 */
-void spot_log_printf(spot_log_level level, const char *fmt, ...);
+void spot_log_printf(spot_log_level level, const char* fmt, ...);
 
-void spot_log_vprintf(spot_log_level level, const char *fmt, va_list args);
+void spot_log_vprintf(spot_log_level level, const char* fmt, va_list args);
 
 #define SPOT_LOG_TRACE(...) spot_log_printf(SPOT_LOG_LEVEL_TRACE, __VA_ARGS__)
 #define SPOT_LOG_DEBUG(...) spot_log_printf(SPOT_LOG_LEVEL_DEBUG, __VA_ARGS__)

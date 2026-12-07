@@ -7,9 +7,9 @@ namespace winrt::SpotSearching::implementation {
 struct App : AppT<App> {
     App();
 
-    void OnLaunched(winrt::Microsoft::UI::Xaml::LaunchActivatedEventArgs const &args);
+    void OnLaunched(winrt::Microsoft::UI::Xaml::LaunchActivatedEventArgs const& args);
 
-private:
+  private:
     bool EnsureSingleInstance();
 
     winrt::Microsoft::UI::Xaml::Window window_{nullptr};
@@ -20,7 +20,6 @@ private:
 
 namespace winrt::SpotSearching::factory_implementation {
 
-struct App : AppT<App, implementation::App> {
-};
+struct App : AppT<App, implementation::App> {};
 
 } // namespace winrt::SpotSearching::factory_implementation

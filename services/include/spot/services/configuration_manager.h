@@ -13,25 +13,31 @@
 namespace spot::services {
 
 class ConfigurationManager {
-public:
+  public:
     explicit ConfigurationManager(std::filesystem::path config_file);
 
     ~ConfigurationManager() = default;
 
-    ConfigurationManager(const ConfigurationManager &) = delete;
-    ConfigurationManager &operator=(const ConfigurationManager &) = delete;
+    ConfigurationManager(const ConfigurationManager&) = delete;
+    ConfigurationManager& operator=(const ConfigurationManager&) = delete;
 
     /* 文件不存在时写入默认配置并返回 OK；解析失败时保留默认值并返回原错误码。 */
     spot_status Load();
 
     spot_status Save() const;
 
-    spot_config &config() noexcept { return *config_.get(); }
-    const spot_config &config() const noexcept { return *config_.get(); }
+    spot_config& config() noexcept {
+        return *config_.get();
+    }
+    const spot_config& config() const noexcept {
+        return *config_.get();
+    }
 
-    const std::filesystem::path &path() const noexcept { return path_; }
+    const std::filesystem::path& path() const noexcept {
+        return path_;
+    }
 
-private:
+  private:
     interop::Config config_;
     std::filesystem::path path_;
 };

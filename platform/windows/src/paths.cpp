@@ -9,8 +9,7 @@
 namespace spot::platform {
 namespace {
 
-std::filesystem::path LocalAppDataDirectory()
-{
+std::filesystem::path LocalAppDataDirectory() {
     PWSTR raw_path = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &raw_path))) {
         throw std::runtime_error("SHGetKnownFolderPath(FOLDERID_LocalAppData) failed");
@@ -22,8 +21,7 @@ std::filesystem::path LocalAppDataDirectory()
 
 } // namespace
 
-AppPaths AppPaths::Resolve()
-{
+AppPaths AppPaths::Resolve() {
     AppPaths paths;
     paths.root = LocalAppDataDirectory() / L"SpotSearching";
     paths.config_dir = paths.root / L"config";
@@ -35,29 +33,25 @@ AppPaths AppPaths::Resolve()
     return paths;
 }
 
-std::filesystem::path AppPaths::ConfigFile() const
-{
+std::filesystem::path AppPaths::ConfigFile() const {
     return config_dir / L"settings.json";
 }
 
-std::filesystem::path AppPaths::DatabaseFile() const
-{
+std::filesystem::path AppPaths::DatabaseFile() const {
     return data_dir / L"spotsearching.db";
 }
 
-std::filesystem::path AppPaths::LogFile() const
-{
+std::filesystem::path AppPaths::LogFile() const {
     return log_dir / L"spotsearching.log";
 }
 
-bool AppPaths::EnsureDirectories() const
-{
+bool AppPaths::EnsureDirectories() const {
     std::error_code error;
-    const std::filesystem::path *directories[] = {
+    const std::filesystem::path* directories[] = {
         &config_dir, &data_dir, &cache_dir, &log_dir, &model_dir, &plugin_dir,
     };
 
-    for (const std::filesystem::path *directory : directories) {
+    for (const std::filesystem::path* directory : directories) {
         std::filesystem::create_directories(*directory, error);
         if (error) {
             return false;
