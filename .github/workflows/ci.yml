@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  format:
+    name: clang-format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # 固定版本，避免不同 clang-format 版本产生格式漂移
+      - name: 安装 clang-format
+        run: pip install clang-format==18.1.8
+
+      - name: 检查代码格式
+        run: |
+          clang-format --version
+          files=$(git ls-files '*.c' '*.h' '*.cpp' '*.hpp')
+          clang-format --dry-run --Werror $files
+
+  windows:
+    name: build & test (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # build.ps1 负责：vcpkg bootstrap、MSBuild 环境激活、CMake 配置与编译
+      - name: 编译（警告即错误）
+        run: pwsh -NoProfile -File scripts/build.ps1 -Config Debug -SkipUi -WarningsAsErrors
+
+      - name: 测试
+        run: pwsh -NoProfile -File scripts/test.ps1 -Config Debug -NoBuild

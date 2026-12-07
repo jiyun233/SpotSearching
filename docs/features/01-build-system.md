@@ -35,6 +35,40 @@ WinUI 外壳由 MSBuild 构建，CMake 侧看不到它，CLion 会对这些文�
 注意：CMake 侧解析不到 `winrt/*` 头属于预期（只有 MSBuild + WindowsAppSDK 才有），
 在 CLion 中这些文件仅作导航用途。
 
+为减少 IDE 红线，`apps/CMakeLists.txt` 还会在存在时自动挂上两条索引路径：
+
+| 路径 | 覆盖范围 | 来源 |
+| --- | --- | --- |
+| `…\Windows Kits\10\Include\<ver>\cppwinrt` | `winrt/Windows.*` | Windows SDK |
+| `apps/launcher/obj/x64/<cfg>/Generated Files` | `winrt/Microsoft.UI.*` | cppwinrt 生成物（需跑过一次 MSBuild） |
+
+## CLion 配置
+
+CLion 可能同时存在两个 CMake profile，务必使用 **Visual Studio 工具链** 的那个（或直接启用
+`CMakePresets.json` 里的 `debug`）：
+
+| profile | 结果 |
+| --- | --- |
+| Visual Studio + vcpkg | ✅ 配置成功，符号可解析 |
+| 自带 MinGW | ❌ `yyjson_DIR-NOTFOUND`，配置失败后全项目显示 "Cannot resolve symbol" |
+
+MinGW profile 失败是预期行为：本项目依赖 vcpkg 的 `x64-windows` 三元组（MSVC 产物），
+且技术决策指定 MSVC 作为主编译器。切换方式：`Settings → Build, Execution, Deployment → CMake`，
+把 profile 的 Toolchain 改为 Visual Studio，或删除该 profile。
+
+## 检查与 CI
+
+| 入口 | 内容 |
+| --- | --- |
+| `scripts/check.ps1` | 编译（`/W4` + `/WX`）+ clang-format 检查；`-Tidy` 追加 clang-tidy |
+| `.clang-format` | 风格唯一来源（clang-format 18.1.8） |
+| `.clang-tidy` | 静态检查规则集 |
+| `.editorconfig` | 缩进/字符集/换行；`.ps1` 强制 UTF-8 BOM |
+| `.github/workflows/ci.yml` | `format` job（ubuntu，格式检查）+ `windows` job（构建 + CTest） |
+
+CI 的 windows job 调用 `build.ps1 -WarningsAsErrors`，即 `SPOT_WARNINGS_AS_ERRORS=ON`；
+本地默认关闭该选项，避免第三方头文件告警阻断日常开发。
+
 ## build.ps1 流程
 
 1. `vswhere` 定位含 `VC.Tools.x86.x64` 的 VS 安装

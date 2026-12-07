@@ -53,6 +53,7 @@ Windows 桌面搜索启动器（类 macOS Spotlight），渐进式搜索 + 应�
 | i18n | `.resw` + `ResourceLoader`；core 只返回错误码 | `apps/launcher/Strings/`、`ui/strings.h` |
 | 许可证 | Apache-2.0 | `LICENSE` |
 | 工具链 | VS 2026 Build Tools（MSVC 14.52）+ Windows SDK 10.0.26100 + CMake 4.4 + Ninja | `scripts/build.ps1` |
+| 代码质量门禁 | `/W4` + 警告即错误（CI）、clang-format 18.1.8、clang-tidy、GitHub Actions | `.clang-format`、`.clang-tidy`、`scripts/check.ps1`、`.github/workflows/ci.yml` |
 | 命名 | 产品 `SpotSearching`，exe `SpotSearching.exe`，C ABI 前缀 `spot_`，C++ 命名空间 `spot::` | 全仓库 |
 
 ---
@@ -104,6 +105,7 @@ LICENSE                  Apache-2.0
 ./scripts/build.ps1 -Config Debug -SkipUi  # 只构建原生库与测试
 ./scripts/run.ps1                          # 构建并启动 exe（-NoBuild 跳过构建）
 ./scripts/test.ps1                         # 构建 Debug 并跑 ctest
+./scripts/check.ps1                        # 编译检查（警告即错误）+ 格式检查；-Tidy 追加 clang-tidy
 ```
 
 CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
@@ -144,6 +146,20 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 - 头文件用 `#pragma once`（platform/services/ui）或 include guard（core 对外 C 头）。
 - 命名：类型 `PascalCase`，函数/变量 `camelCase`，成员变量尾下划线，常量 `kPascalCase`。
 - 依赖注入优先：`SearchCoordinator` 不自己创建引擎/线程池。
+
+### 语法与风格（强制）
+
+- **优先使用语言现有的高级特性，写出尽量精简的表达**，不要沿用 C89 式的冗长写法：
+  - C17：`static_assert`、指定初始化器、`stdbool.h`/`stdint.h`、复合字面量、`inline`、
+    `_Generic` 做类型分派；不要用宏替代类型安全的常量。
+  - C++20：`std::string_view`、`constexpr`、`[[nodiscard]]`、`std::span`、`if constexpr`、
+    结构化绑定、`std::bit_cast`、范围 for；不要裸 `new/delete`，不要手工管理 C 字符串。
+- 精简不等于炫技：一处写法如果让审查者要停顿才能读懂，就换成直白版本。
+- 语言版本已是上限（C17 / C++20），不要为了"更新"使用未确定的 C23 特性；升级需要先改本节决策。
+- 格式由 `.clang-format`（clang-format 18.1.8）唯一决定，提交前必须通过 `scripts/check.ps1`；
+  不要手工对齐或用 IDE 私有格式覆盖。
+- 静态检查配置在 `.clang-tidy`；新增告警要么修复，要么在该文件里显式豁免并注明原因。
+- 禁止用 `#pragma warning(disable)` 静默警告；确需抑制时在评审说明并在最近位置注释。
 
 ### 日志
 
@@ -266,6 +282,7 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 ## 10. 提交前自检
 
 - [ ] `./scripts/build.ps1 -Config Debug` 与 `./scripts/test.ps1` 通过
+- [ ] `./scripts/check.ps1` 通过（零编译警告、格式无差异；`-Tidy` 无新增问题）
 - [ ] 新增文案在中英文 resw 中都存在
 - [ ] 新增错误码在 UI 映射表中有对应资源键
 - [ ] 新公共 C API 有 `interop.hpp` 封装与测试

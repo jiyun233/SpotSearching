@@ -208,6 +208,13 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
   Windows Store 应用类型工具）。缺失该组件时只允许构建原生层，不允许为此把 XAML 迁出 MSBuild。
 - 依赖固定走 vcpkg manifest；禁止手工拷贝第三方源码到 `third_party/`。
 
+### 质量门禁
+
+- 编译基线 `/W4`（GCC 下 `-Wall -Wextra -Wpedantic`），CI 以警告即错误运行；本地默认不阻断。
+- 格式由 `.clang-format` 唯一决定；`.clang-tidy` 的告警必须修复或显式豁免并注明原因。
+- `scripts/check.ps1` 与 CI 的 `format` / `windows` job 任一失败，视为改动不可合并。
+- 禁止用 `#pragma warning(disable)` 或局部关检查绕过门禁；确需抑制时在评审中说明。
+
 ---
 
 ## 13. 性能边界（可验证的承诺，不虚构数字）

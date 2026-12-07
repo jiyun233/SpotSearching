@@ -23,6 +23,13 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 option(SPOT_BUILD_TESTS "构建单元测试（CTest + GoogleTest）" ON)
+option(SPOT_WARNINGS_AS_ERRORS "把编译警告视为错误（CI 开启）" OFF)
+
+if(WIN32 AND NOT MSVC)
+    message(STATUS
+        "非 MSVC 工具链：本项目的官方构建使用 MSVC（见 AGENTS.md 技术决策）。"
+        "CLion 请在 CMake 配置中选择 Visual Studio 工具链，或直接启用 CMakePresets。")
+endif()
 
 # 源码含中文注释与中文字符串字面量，必须显式声明源与执行字符集为 UTF-8。
 if(MSVC)
@@ -33,8 +40,14 @@ endif()
 function(spot_enable_warnings target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus)
+        if(SPOT_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        if(SPOT_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE -Werror)
+        endif()
     endif()
 endfunction()
 

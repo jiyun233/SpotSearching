@@ -26,6 +26,9 @@ param(
     [switch]$SkipNative,
     [switch]$Clean,
 
+    # 警告视为错误（CI 使用）
+    [switch]$WarningsAsErrors,
+
     # WinUI 外壳需要 Windows 应用（UWP/WinUI）生成工具；缺失时默认跳过并给出提示。
     [switch]$RequireUi
 )
@@ -43,7 +46,7 @@ function Get-VsInstallationPath {
     }
     $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if (-not $path) {
-        throw '未找到 MSVC x64 工具集。请在 Visual Studio Installer 中安装“使用 C++ 的桌面开发”工作负载（含 Windows SDK 与 C++/WinRT）。'
+        throw '未找到 MSVC x64 工具集。请在 Visual Studio Installer 中安装“使用 C++ 的桌面开发”工作负载（含 Windows SDK 与 C++/WinRT）。若正在安装或更新 Visual Studio，请等待完成后再试。'
     }
     return $path.Trim()
 }
@@ -136,7 +139,8 @@ Enter-DevShell -VsPath $vsPath
 if (-not $SkipNative) {
     $null = Ensure-Vcpkg
     Write-Host "==> CMake 配置（preset: $preset）" -ForegroundColor Cyan
-    & cmake --preset $preset
+    $warningsStance = if ($WarningsAsErrors) { 'ON' } else { 'OFF' }
+    & cmake --preset $preset "-DSPOT_WARNINGS_AS_ERRORS=$warningsStance"
     if ($LASTEXITCODE -ne 0) {
         throw 'CMake 配置失败。'
     }
