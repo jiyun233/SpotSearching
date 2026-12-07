@@ -19,6 +19,22 @@
 
 WinUI 外壳不进 CMake：`apps/launcher/SpotSearching.vcxproj` 直接链接上述 `.lib`。
 
+## IDE 索引（CLion）
+
+WinUI 外壳由 MSBuild 构建，CMake 侧看不到它，CLion 会对这些文件提示
+"This file does not belong to any project target"。为此 `apps/CMakeLists.txt` 注册了一个
+**纯索引目标** `spot_shell_ide`：
+
+- `add_library(... OBJECT EXCLUDE_FROM_ALL)`：不参与任何构建；
+- 所有源文件设为 `HEADER_FILE_ONLY`：CMake 不编译，但会写进 File API 的 target 模型；
+- 同时给出与 `.vcxproj` 一致的 include 目录，便于跳转与补全。
+
+另外各库通过 `target_sources(... PUBLIC ...)` 登记公开头文件，解决"未被任何 .cpp 引用的接口头"
+（如 `plugin_host.h`）同样不属于任何 target 的问题。
+
+注意：CMake 侧解析不到 `winrt/*` 头属于预期（只有 MSBuild + WindowsAppSDK 才有），
+在 CLion 中这些文件仅作导航用途。
+
 ## build.ps1 流程
 
 1. `vswhere` 定位含 `VC.Tools.x86.x64` 的 VS 安装

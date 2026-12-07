@@ -52,6 +52,9 @@ if(WIN32)
     add_subdirectory(platform/windows)
     add_subdirectory(services)
     add_subdirectory(ui)
+
+    # 仅用于 IDE 索引：WinUI 外壳本身由 MSBuild 构建
+    add_subdirectory(apps)
 endif()
 
 if(SPOT_BUILD_TESTS)

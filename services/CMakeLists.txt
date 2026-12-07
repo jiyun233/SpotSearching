@@ -3,6 +3,15 @@ add_library(spot_services STATIC
     src/configuration_manager.cpp
 )
 
+# 头文件不编译，仅登记进 target 供 IDE 归属（含尚未被引用的接口）
+target_sources(spot_services PRIVATE
+    include/spot/services/search_coordinator.h
+    include/spot/services/configuration_manager.h
+    include/spot/services/ai_provider.h
+    include/spot/services/index_coordinator.h
+    include/spot/services/plugin_host.h
+)
+
 target_include_directories(spot_services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 target_link_libraries(spot_services

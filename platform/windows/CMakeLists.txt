@@ -7,6 +7,14 @@ add_library(spot_platform STATIC
     src/logging.cpp
 )
 
+# 头文件不编译，仅登记进 target 供 IDE 归属
+target_sources(spot_platform PRIVATE
+    include/spot/platform/paths.h
+    include/spot/platform/utf.h
+    include/spot/platform/logging.h
+    include/spot/platform/shell.h
+)
+
 target_include_directories(spot_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 target_link_libraries(spot_platform
