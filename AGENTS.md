@@ -74,7 +74,7 @@ services/                C++20 应用服务（spot_services）：SearchCoordinat
 ui/                      与 WinUI 无关的 UI 逻辑（spot_ui）：Strings、LauncherViewModel
 apps/launcher/           WinUI 3 外壳（MSBuild），含全部 XAML 与 .resw
 tests/                   GoogleTest 用例（core / services / ui 三组）
-scripts/                 build.ps1、run.ps1、test.ps1
+scripts/                 build.ps1、run.ps1、test.ps1、sync.ps1
 .idea/runConfigurations/ CLion 运行按钮（其余 .idea 状态不入库）
 docs/planning/           todolist.md（功能清单）、progress.md（进度与验证）
 docs/features/           每个功能的实现细节
@@ -239,10 +239,35 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 ---
 
-## 9. 提交前自检
+## 9. 提交与同步约束（强制）
+
+**任何新增或修改的文件，改完必须立即入库**：不允许把未跟踪或未提交的改动留在工作区跨任务累积。
+
+执行方式（二选一）：
+
+```powershell
+./scripts/sync.ps1                                    # 自动 add + 提交，按文件数生成提交信息
+./scripts/sync.ps1 -Message "feat(core): 支持前缀索引"  # 指定提交信息
+./scripts/sync.ps1 -DryRun                            # 只预览将要提交的内容
+```
+
+规则：
+
+1. 一个逻辑变更一个提交；提交信息用 `type(scope): 摘要`（feat / fix / build / chore / docs / test）。
+2. **不需要入库的文件，先补 `.gitignore` 再提交**，不靠"先 add 再 reset"掩盖。
+   典型产物：`out/`、`build/`、`cmake-build-*/`、`.vcpkg/`、`vcpkg_installed/`、
+   `apps/launcher/x64/`、`obj/`、`*.winmd`、`*.pri`、`*.log`、`*.exe|dll|lib|pdb`。
+3. `sync.ps1` 会拦截疑似构建产物：命中就中止，并列出文件；确认是例外才用 `-Force`。
+4. 只做本地提交，**禁止自动 push**；推送由人决定。
+5. 脚本编码保持 **UTF-8 with BOM**，否则 Windows PowerShell 5.1 解析中文会报语法错误。
+
+---
+
+## 10. 提交前自检
 
 - [ ] `./scripts/build.ps1 -Config Debug` 与 `./scripts/test.ps1` 通过
 - [ ] 新增文案在中英文 resw 中都存在
 - [ ] 新增错误码在 UI 映射表中有对应资源键
 - [ ] 新公共 C API 有 `interop.hpp` 封装与测试
 - [ ] 未在 core 中引入被禁止的依赖
+- [ ] 改动已同步入库，`git status` 干净（或已补全 `.gitignore`）
