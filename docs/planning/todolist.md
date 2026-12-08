@@ -91,7 +91,7 @@
 - [x] 未知字段忽略，向前兼容
 - [x] 索引目录增删与去重
 - [x] round-trip / 损坏文件 / 缺失文件测试
-- [ ] 原子写（临时文件 + rename，F21）
+- [x] 原子写（临时文件 + rename，F21）
 - [ ] 运行时热生效（F21）
 
 细节：[08-configuration.md](../features/08-configuration.md)
@@ -262,10 +262,10 @@
 
 ## P7 · 数据与运行时
 
-### F21 历史记录与持久化 `[ ]`
+### F21 历史记录与持久化 `[~]`
 - [ ] 查询历史、启动历史（SQLite）
 - [ ] L0 缓存持久化与启动加载
-- [ ] 配置原子写（临时文件 + rename）
+- [x] 配置原子写（同目录临时文件、刷盘、原子替换）
 - [ ] 配置热生效（保存后无需重启）
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)

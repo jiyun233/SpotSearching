@@ -1,6 +1,6 @@
 # F20/F21/F22/F28 设置、持久化、外观与交付
 
-**状态**：未开始 · 对应清单：[todolist](../planning/todolist.md#f20-设置页控件-)
+**状态**：部分完成 · 对应清单：[todolist](../planning/todolist.md#f20-设置页控件-)
 
 ## F20 设置页控件
 
@@ -25,7 +25,7 @@
 - 表：`query_history(query, last_used, count)`、`launch_history(item_id, last_used, count)`。
 - L0 缓存当前是易失的：启动后第一次输入没有"最近"来源。持久化方案有两种，
   二选一需实测：写入 SQLite（与 F17 同库）或单独的 JSON 快照。
-- 配置原子写：写临时文件 → `MoveFileEx(MOVEFILE_REPLACE_EXISTING)`，避免断电损坏。
+- `ConfigurationManager` 将 JSON 写入同目录的独立临时文件，刷盘后通过 `MoveFileEx` 替换正式文件。目标被占用导致替换失败时，保留旧配置并清理本次临时文件，该路径已有回归测试。
 - 热生效：配置保存后由 `ConfigurationManager` 发出变更通知，UI 与搜索层分别订阅。
 
 ## F22 外观

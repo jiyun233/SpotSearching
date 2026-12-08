@@ -151,7 +151,7 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 - 语义错误（如目录不存在）不在 core 中校验，由服务/UI 层判断。
 - **API Key 等敏感信息禁止明文写入 JSON**：必须使用 Windows Credential Manager 或 DPAPI，
   该实现属于 P9，在此之前不得提供"把 key 写进配置"的通路。
-- 当前配置文件为直接覆盖写，缺少原子替换（临时文件 + rename），属于已知待改进项。
+- 应用配置保存经由 `ConfigurationManager`，先写同目录临时文件并刷盘，再原子替换当前配置。失败时保留原配置。
 
 ---
 
@@ -268,7 +268,6 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 | 自动更新与安装包 | 未定 | P14 | 影响 unpackaged 分发方式 |
 | 交付 CI | 原生层构建、测试与格式检查已配置 | P14 | 补 WinUI 外壳构建与产物归档 |
 | vcpkg `builtin-baseline` | 未固定（manifest 无 baseline） | 首次 bootstrap 后 | 用 `vcpkg x-update-baseline` 写入 |
-| 配置原子写 | 直接覆盖 | P7 | 临时文件 + rename |
 | 错误码 → 资源键映射表 | 尚未建立 | P6 | UI 目前只处理成功路径 |
 
 ---

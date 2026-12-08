@@ -1,5 +1,8 @@
 #include "spot/services/configuration_manager.h"
 
+#include <windows.h>
+
+#include <atomic>
 #include <system_error>
 
 #include "spot/common/log.h"
@@ -10,6 +13,36 @@ namespace {
 
 std::string ToUtf8Path(const std::filesystem::path& path) {
     return platform::ToUtf8(path.native());
+}
+
+/* Keep staging and destination on the same volume for a single rename. */
+std::filesystem::path ReserveConfigFile(const std::filesystem::path& destination) {
+    static std::atomic<unsigned long long> next_id{0};
+    const auto process = std::to_wstring(GetCurrentProcessId());
+    for (;;) {
+        auto path = destination;
+        path += L"." + process + L"." + std::to_wstring(next_id.fetch_add(1, std::memory_order_relaxed)) + L".tmp";
+        const HANDLE file =
+            CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) {
+            CloseHandle(file);
+            return path;
+        }
+        if (GetLastError() != ERROR_FILE_EXISTS) {
+            return {};
+        }
+    }
+}
+
+bool FlushConfigFile(const std::filesystem::path& path) {
+    const HANDLE file =
+        CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const bool flushed = FlushFileBuffers(file) != FALSE;
+    CloseHandle(file);
+    return flushed;
 }
 
 } // namespace
@@ -43,8 +76,20 @@ spot_status ConfigurationManager::Save() const {
         }
     }
 
-    const spot_status status = config_.save(ToUtf8Path(path_));
+    const auto temporary = ReserveConfigFile(path_);
+    if (temporary.empty()) {
+        SPOT_LOG_ERROR("cannot create a staging file for configuration");
+        return SPOT_ERR_IO;
+    }
+
+    spot_status status = config_.save(ToUtf8Path(temporary));
+    if (spot_status_ok(status) &&
+        (!FlushConfigFile(temporary) ||
+         MoveFileExW(temporary.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == FALSE)) {
+        status = SPOT_ERR_IO;
+    }
     if (!spot_status_ok(status)) {
+        std::filesystem::remove(temporary, error);
         SPOT_LOG_ERROR("configuration save failed (%s)", spot_status_name(status));
     }
     return status;

@@ -1,3 +1,5 @@
+#include <windows.h>
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -5,41 +7,42 @@
 
 #include "spot/services/configuration_manager.h"
 
-namespace {
-
-const char* kTestFile = "spot_config_manager_test.json";
-
-} // namespace
-
 class ConfigurationManagerTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        std::filesystem::remove(kTestFile);
+        directory_ = std::filesystem::path{"spot_configuration_manager"} /
+                     testing::UnitTest::GetInstance()->current_test_info()->name();
+        std::filesystem::remove_all(directory_);
+        ASSERT_TRUE(std::filesystem::create_directories(directory_));
+        file_ = directory_ / "settings.json";
     }
 
     void TearDown() override {
-        std::filesystem::remove(kTestFile);
+        std::filesystem::remove_all(directory_);
     }
+
+    std::filesystem::path directory_;
+    std::filesystem::path file_;
 };
 
 TEST_F(ConfigurationManagerTest, LoadWritesDefaultsWhenFileMissing) {
-    spot::services::ConfigurationManager manager{kTestFile};
+    spot::services::ConfigurationManager manager{file_};
 
     EXPECT_EQ(manager.Load(), SPOT_OK);
-    EXPECT_TRUE(std::filesystem::exists(kTestFile));
+    EXPECT_TRUE(std::filesystem::exists(file_));
     EXPECT_EQ(manager.config().max_results, 20);
 }
 
 TEST_F(ConfigurationManagerTest, SaveThenReloadKeepsValues) {
     {
-        spot::services::ConfigurationManager manager{kTestFile};
+        spot::services::ConfigurationManager manager{file_};
         ASSERT_EQ(manager.Load(), SPOT_OK);
         manager.config().max_results = 33;
         ASSERT_EQ(spot_config_add_index_dir(&manager.config(), spot_str_from_cstr("D:/Work")), SPOT_OK);
         ASSERT_EQ(manager.Save(), SPOT_OK);
     }
 
-    spot::services::ConfigurationManager reloaded{kTestFile};
+    spot::services::ConfigurationManager reloaded{file_};
     ASSERT_EQ(reloaded.Load(), SPOT_OK);
     EXPECT_EQ(reloaded.config().max_results, 33);
     ASSERT_EQ(reloaded.config().index_dir_count, 1u);
@@ -48,11 +51,29 @@ TEST_F(ConfigurationManagerTest, SaveThenReloadKeepsValues) {
 
 TEST_F(ConfigurationManagerTest, InvalidFileKeepsDefaultsAndReportsError) {
     {
-        std::ofstream broken(kTestFile, std::ios::binary | std::ios::trunc);
+        std::ofstream broken(file_, std::ios::binary | std::ios::trunc);
         broken << "{ broken";
     }
 
-    spot::services::ConfigurationManager manager{kTestFile};
+    spot::services::ConfigurationManager manager{file_};
     EXPECT_EQ(manager.Load(), SPOT_ERR_PARSE);
     EXPECT_EQ(manager.config().max_results, 20);
+}
+
+TEST_F(ConfigurationManagerTest, FailedReplacementPreservesSettingsAndCleansStagingFile) {
+    spot::services::ConfigurationManager manager{file_};
+    manager.config().max_results = 37;
+    ASSERT_EQ(manager.Save(), SPOT_OK);
+
+    const HANDLE locked = CreateFileW(file_.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(locked, INVALID_HANDLE_VALUE);
+    manager.config().max_results = 91;
+    EXPECT_EQ(manager.Save(), SPOT_ERR_IO);
+    ASSERT_NE(CloseHandle(locked), FALSE);
+
+    spot::services::ConfigurationManager reloaded{file_};
+    ASSERT_EQ(reloaded.Load(), SPOT_OK);
+    EXPECT_EQ(reloaded.config().max_results, 37);
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator{directory_}, std::filesystem::directory_iterator{}), 1);
 }

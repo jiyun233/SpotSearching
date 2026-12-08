@@ -361,7 +361,9 @@ spot_status spot_config_save_json(const spot_config* config, const char* utf8_pa
     if (fwrite(json, 1, json_length, file) != json_length) {
         status = SPOT_ERR_IO;
     }
-    fclose(file);
+    if (fclose(file) != 0) {
+        status = SPOT_ERR_IO;
+    }
     free(json);
     return status;
 }
