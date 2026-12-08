@@ -1,6 +1,6 @@
 # F14 Manager 窗口
 
-**状态**：骨架完成 · 对应清单：[todolist](../planning/todolist.md#f14-manager-窗口-)
+**状态**：常规、索引与搜索可用 · 对应清单：[todolist](../planning/todolist.md#f14-manager-窗口-)
 
 ## 结构
 
@@ -24,6 +24,9 @@ PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + �
   消息线程返回实际注册结果，新键注册成功后才注销旧键。解析失败或注册冲突时保留旧值，并显示 `Manager.general.Hotkey.Invalid`；
 - 主题下拉框选中后调用 `AppServices::ApplyTheme()`：写 `spot_config.theme` → 保存 →
   触发外壳的 `theme_changed_` 回调 → App 把新主题应用到所有窗口（Launcher 常驻，所以也要一起刷）；
+- 「索引」页显示默认目录、自定义目录、快照条目数和当前状态，支持暂停、恢复和重建。通过系统目录选择器添加自定义目录，选择现有条目后可以从索引范围移除。
+- 「搜索」页支持设置 1 到 200 项结果的总上限，确认保存后立即生效。
+- 目录和结果上限变更先在后台保存配置，保存成功后才更新运行状态。索引范围缩小时立即丢弃旧文件快照，后台重新构建。
 - 其余分区仍显示 `PagePlaceholder`。
 
 ## 外观与动效
@@ -33,7 +36,7 @@ PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + �
 - 标题栏：`ExtendsContentIntoTitleBar(true)` + `SetTitleBar(TitleBarDragArea)`，
   标题按钮保持系统绘制（跟随系统主题，避免浅色/深色下按钮看不见）；
 - 卡片：`CardBackgroundFillColorDefaultBrush` + `CardStrokeColorDefaultBrush` + 8 DIP 圆角；
-- 动效：切换分区时 `PageHost` 淡入（0→1）+ 上浮（10→0），200 ms `CubicEase(EaseOut)`；
+- 动效：切换分区时 `PageHost` 淡入（0→1）+ 上浮（10→0），200 ms `CubicEase(EaseOut)`，跟随 Windows 动画设置；
 - 尺寸 980×700 DIP，`ScaleForDpi` 换算后 Resize（高 DPI 下不换算会裁掉右侧内容）。
 
 ## 本地化规则

@@ -320,6 +320,10 @@ class QueryCache {
         return spot_query_cache_lookup(handle_, View(query), limit, now_unix, out.get());
     }
 
+    void clear() noexcept {
+        spot_query_cache_clear(handle_);
+    }
+
     std::size_t size() const noexcept {
         return spot_query_cache_size(handle_);
     }

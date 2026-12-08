@@ -186,4 +186,67 @@
   <data name="Manager.advanced.Description" xml:space="preserve">
     <value>Cache, logs and diagnostics.</value>
   </data>
+  <data name="Settings.Index.State.idle" xml:space="preserve">
+    <value>Index ready</value>
+  </data>
+  <data name="Settings.Index.State.scanning" xml:space="preserve">
+    <value>Updating the index…</value>
+  </data>
+  <data name="Settings.Index.State.paused" xml:space="preserve">
+    <value>Indexing paused</value>
+  </data>
+  <data name="Settings.Index.State.error" xml:space="preserve">
+    <value>Indexing failed. Try rebuilding the index.</value>
+  </data>
+  <data name="Settings.Index.State.disabled" xml:space="preserve">
+    <value>File indexing is disabled</value>
+  </data>
+  <data name="Settings.Index.Count" xml:space="preserve">
+    <value>{0} files and folders indexed</value>
+  </data>
+  <data name="Settings.Index.Pause" xml:space="preserve">
+    <value>Pause indexing</value>
+  </data>
+  <data name="Settings.Index.Resume" xml:space="preserve">
+    <value>Resume indexing</value>
+  </data>
+  <data name="Settings.Index.Rebuild" xml:space="preserve">
+    <value>Rebuild index</value>
+  </data>
+  <data name="Settings.Index.Default" xml:space="preserve">
+    <value>Default folders</value>
+  </data>
+  <data name="Settings.Index.Custom" xml:space="preserve">
+    <value>Additional folders</value>
+  </data>
+  <data name="Settings.Index.Add" xml:space="preserve">
+    <value>Add folder</value>
+  </data>
+  <data name="Settings.Index.Remove" xml:space="preserve">
+    <value>Remove from index</value>
+  </data>
+  <data name="Settings.Index.PickerFailed" xml:space="preserve">
+    <value>Could not open the folder picker.</value>
+  </data>
+  <data name="Settings.Index.AlreadyCovered" xml:space="preserve">
+    <value>This folder is already in the search scope.</value>
+  </data>
+  <data name="Settings.Search.Limit" xml:space="preserve">
+    <value>Maximum search results</value>
+  </data>
+  <data name="Settings.Search.LimitHint" xml:space="preserve">
+    <value>Choose 1 to 200 results across all categories. Changes apply immediately after saving.</value>
+  </data>
+  <data name="Settings.Search.InvalidLimit" xml:space="preserve">
+    <value>Enter a whole number from 1 to 200.</value>
+  </data>
+  <data name="Settings.Saving" xml:space="preserve">
+    <value>Saving…</value>
+  </data>
+  <data name="Settings.Saved" xml:space="preserve">
+    <value>Saved.</value>
+  </data>
+  <data name="Settings.SaveFailed" xml:space="preserve">
+    <value>Could not save the change. Try again.</value>
+  </data>
 </root>

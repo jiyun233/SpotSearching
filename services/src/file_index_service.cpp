@@ -128,10 +128,34 @@ spot_status FileIndexService::Search(std::string_view query, std::size_t limit, 
 
 void FileIndexService::Invalidate() {
     ++revision_;
+    if (!paused_) {
+        state_.store(StateCode::Scanning);
+    }
     if (active_cancel_) {
         active_cancel_->cancel();
     }
     wake_.notify_all();
+}
+
+void FileIndexService::SetDirectories(std::vector<std::filesystem::path> directories) {
+    directories = platform::NormalizeIndexDirectories(std::move(directories));
+    bool dropped = false;
+    {
+        std::lock_guard lock(mutex_);
+        if (directories == options_.directories) {
+            return;
+        }
+        auto combined = directories;
+        combined.insert(combined.end(), options_.directories.begin(), options_.directories.end());
+        if (platform::NormalizeIndexDirectories(std::move(combined)) != directories) {
+            dropped = snapshot_.exchange(nullptr, std::memory_order_acq_rel) != nullptr;
+        }
+        options_.directories = std::move(directories);
+        Invalidate();
+    }
+    if (dropped) {
+        NotifyChanged();
+    }
 }
 
 spot_status FileIndexService::RegisterDirectory(const std::filesystem::path& directory) {

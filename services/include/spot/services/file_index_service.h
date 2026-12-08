@@ -31,6 +31,7 @@ class FileIndexService final : public DeepSearchSource, public IndexCoordinator 
     }
     spot_status Search(std::string_view query, std::size_t limit, const interop::CancelSource& cancel,
                        std::vector<SearchItem>& out) override;
+    void SetDirectories(std::vector<std::filesystem::path> directories);
     spot_status RegisterDirectory(const std::filesystem::path& directory) override;
     spot_status UnregisterDirectory(const std::filesystem::path& directory) override;
     spot_status Start() override;

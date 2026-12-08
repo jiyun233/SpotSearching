@@ -2,12 +2,18 @@
 
 #include "ManagerWindow.h"
 
+#include <charconv>
 #include <chrono>
 #include <string>
 
+#include <shobjidl.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Windows.Storage.Pickers.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include "app_services.h"
+#include "spot/platform/file_catalog.h"
 #include "spot/platform/shell_events.h"
 #include "spot/platform/utf.h"
 #include "window_utils.h"
@@ -72,6 +78,7 @@ ManagerWindow::ManagerWindow() {
     hotkey_save_button_.Click({this, &ManagerWindow::OnSaveHotkey});
     theme_box_.SelectionChanged({this, &ManagerWindow::OnThemeSelectionChanged});
 
+    BindSearchSettings();
     ApplyLocalizedNavigation();
     ApplyTheme(::SpotSearching::AppServices::Instance().theme());
 
@@ -163,10 +170,22 @@ void ManagerWindow::ShowPage(std::wstring const& tag) {
     page_description_.Text(hstring{strings.Get(description_key)});
 
     const bool is_general = tag == L"general";
+    const bool is_index = tag == L"indexing";
+    const bool is_search = tag == L"search";
     general_panel_.Visibility(is_general ? Visibility::Visible : Visibility::Collapsed);
-    page_placeholder_.Visibility(is_general ? Visibility::Collapsed : Visibility::Visible);
+    index_panel_.Visibility(is_index ? Visibility::Visible : Visibility::Collapsed);
+    search_panel_.Visibility(is_search ? Visibility::Visible : Visibility::Collapsed);
+    page_placeholder_.Visibility(is_general || is_index || is_search ? Visibility::Collapsed : Visibility::Visible);
+    index_timer_.Stop();
     if (is_general) {
         LoadGeneralPage();
+    } else if (is_index) {
+        LoadIndexDirectories();
+        RefreshIndexStatus();
+        index_timer_.Start();
+    } else if (is_search && !saving_) {
+        const auto limit = AppServices::Instance().configuration().config().max_results;
+        result_limit_.Text(hstring{std::to_wstring(limit)});
     }
     PlayPageAnimation();
 }
@@ -187,6 +206,12 @@ void ManagerWindow::LoadGeneralPage() {
 }
 
 void ManagerWindow::PlayPageAnimation() {
+    if (!Windows::UI::ViewManagement::UISettings{}.AnimationsEnabled()) {
+        if (page_storyboard_) {
+            page_storyboard_.Stop();
+        }
+        return;
+    }
     if (!page_storyboard_) {
         auto offset = TranslateTransform{};
         if (page_host_) {
@@ -243,7 +268,243 @@ void ManagerWindow::OnThemeSelectionChanged(IInspectable const&, SelectionChange
 
     const int index = theme_box_.SelectedIndex();
     const ThemeChoice choice = index == 1 ? ThemeChoice::Light : (index == 2 ? ThemeChoice::Dark : ThemeChoice::System);
-    ::SpotSearching::AppServices::Instance().ApplyTheme(choice);
+    if (!AppServices::Instance().ApplyTheme(choice)) {
+        SyncThemeSelection();
+    }
+}
+
+void ManagerWindow::BindSearchSettings() {
+    auto& services = AppServices::Instance();
+    const auto& strings = services.strings();
+    const auto label = [&](const wchar_t* name, const wchar_t* key) {
+        auto text = FindNamed<TextBlock>(root_, name);
+        text.Text(hstring{strings.Get(key)});
+        return text;
+    };
+    const auto button = [&](const wchar_t* name, const wchar_t* key) {
+        auto control = FindNamed<Button>(root_, name);
+        control.Content(box_value(strings.Get(key)));
+        return control;
+    };
+    index_panel_ = FindNamed<StackPanel>(root_, L"IndexPanel");
+    search_panel_ = FindNamed<StackPanel>(root_, L"SearchPanel");
+    index_state_ = FindNamed<TextBlock>(root_, L"IndexState");
+    index_count_ = FindNamed<TextBlock>(root_, L"IndexCount");
+    custom_locations_ = FindNamed<ListView>(root_, L"CustomLocations");
+    index_feedback_ = FindNamed<TextBlock>(root_, L"IndexFeedback");
+    search_feedback_ = FindNamed<TextBlock>(root_, L"SearchFeedback");
+    result_limit_ = FindNamed<TextBox>(root_, L"ResultLimit");
+    index_pause_ = button(L"IndexPause", L"Settings.Index.Pause");
+    index_rebuild_ = button(L"IndexRebuild", L"Settings.Index.Rebuild");
+    add_location_ = button(L"AddLocation", L"Settings.Index.Add");
+    remove_location_ = button(L"RemoveLocation", L"Settings.Index.Remove");
+    save_result_limit_ = button(L"SaveResultLimit", L"Manager.general.Hotkey.Save");
+
+    label(L"DefaultLocationsLabel", L"Settings.Index.Default");
+    const auto custom_label = label(L"CustomLocationsLabel", L"Settings.Index.Custom");
+    const auto limit_label = label(L"ResultLimitLabel", L"Settings.Search.Limit");
+    const auto limit_hint = label(L"ResultLimitHint", L"Settings.Search.LimitHint");
+    Automation::AutomationProperties::SetLabeledBy(custom_locations_, custom_label);
+    Automation::AutomationProperties::SetLabeledBy(result_limit_, limit_label);
+    Automation::AutomationProperties::SetHelpText(result_limit_, limit_hint.Text());
+
+    std::wstring defaults;
+    for (const auto& path : services.default_index_directories()) {
+        if (!defaults.empty()) {
+            defaults += L'\n';
+        }
+        defaults += path.native();
+    }
+    FindNamed<TextBlock>(root_, L"DefaultLocations").Text(hstring{defaults});
+
+    const auto weak = get_weak();
+    add_location_.Click([weak](auto&&, auto&&) {
+        if (auto self = weak.get()) {
+            self->PickDirectory();
+        }
+    });
+    remove_location_.Click([this](auto&&, auto&&) { RemoveDirectory(); });
+    save_result_limit_.Click([this](auto&&, auto&&) { SaveResultLimit(); });
+    result_limit_.KeyDown([this](auto&&, Input::KeyRoutedEventArgs const& args) {
+        if (args.Key() == Windows::System::VirtualKey::Enter && save_result_limit_.IsEnabled()) {
+            args.Handled(true);
+            SaveResultLimit();
+        }
+    });
+    custom_locations_.SelectionChanged([this](auto&&, auto&&) { UpdateSettingsControls(); });
+    index_pause_.Click([this](auto&&, auto&&) {
+        if (const auto files = AppServices::Instance().files()) {
+            if (files->State() == "paused") {
+                files->Resume();
+            } else {
+                files->Pause();
+            }
+            RefreshIndexStatus();
+        }
+    });
+    index_rebuild_.Click([this](auto&&, auto&&) {
+        if (const auto files = AppServices::Instance().files()) {
+            files->Rebuild();
+            index_feedback_.Text(L"");
+            RefreshIndexStatus();
+        }
+    });
+    index_timer_ = DispatcherTimer{};
+    index_timer_.Interval(std::chrono::milliseconds{500});
+    index_timer_.Tick([weak](auto&&, auto&&) {
+        if (auto self = weak.get()) {
+            self->RefreshIndexStatus();
+        }
+    });
+    window_.Closed([weak](auto&&, auto&&) {
+        if (auto self = weak.get()) {
+            self->closed_ = true;
+            self->index_timer_.Stop();
+        }
+    });
+}
+
+void ManagerWindow::LoadIndexDirectories() {
+    const auto& config = AppServices::Instance().configuration().config();
+    custom_directories_.clear();
+    custom_locations_.Items().Clear();
+    for (std::size_t i = 0; i < config.index_dir_count; ++i) {
+        custom_directories_.emplace_back(config.index_dirs[i]);
+        TextBlock entry;
+        entry.Text(hstring{spot::platform::FromUtf8(custom_directories_.back())});
+        entry.TextWrapping(TextWrapping::Wrap);
+        custom_locations_.Items().Append(entry);
+    }
+    UpdateSettingsControls();
+}
+
+void ManagerWindow::RefreshIndexStatus() {
+    auto& services = AppServices::Instance();
+    const auto* files = services.files();
+    const auto state = files ? files->State() : "disabled";
+    const auto& strings = services.strings();
+    const hstring status{strings.Get(L"Settings.Index.State." + spot::platform::FromUtf8(state))};
+    if (index_state_.Text() != status) {
+        index_state_.Text(status);
+    }
+    const auto snapshot = files ? files->Snapshot() : nullptr;
+    const hstring count{strings.Format(L"Settings.Index.Count", {std::to_wstring(snapshot ? snapshot->size() : 0)})};
+    if (index_count_.Text() != count) {
+        index_count_.Text(count);
+    }
+    const auto pause_text = strings.Get(state == "paused" ? L"Settings.Index.Resume" : L"Settings.Index.Pause");
+    if (unbox_value<hstring>(index_pause_.Content()) != pause_text) {
+        index_pause_.Content(box_value(pause_text));
+    }
+    UpdateSettingsControls();
+}
+
+void ManagerWindow::UpdateSettingsControls() {
+    const auto files = AppServices::Instance().files();
+    const auto state = files ? files->State() : "disabled";
+    const bool idle = !saving_ && !picking_;
+    add_location_.IsEnabled(idle);
+    remove_location_.IsEnabled(idle && custom_locations_.SelectedIndex() >= 0);
+    index_pause_.IsEnabled(files && idle);
+    index_rebuild_.IsEnabled(files && idle && state != "paused" && state != "scanning");
+    result_limit_.IsEnabled(idle);
+    save_result_limit_.IsEnabled(idle);
+    hotkey_save_button_.IsEnabled(idle);
+    theme_box_.IsEnabled(idle);
+}
+
+winrt::fire_and_forget ManagerWindow::PickDirectory() {
+    auto lifetime = get_strong();
+    picking_ = true;
+    index_feedback_.Text(L"");
+    UpdateSettingsControls();
+    std::wstring picked;
+    try {
+        Windows::Storage::Pickers::FolderPicker picker;
+        winrt::check_hresult(picker.as<IInitializeWithWindow>()->Initialize(WindowHandleOf(window_)));
+        picker.FileTypeFilter().Append(L"*");
+        if (const auto folder = co_await picker.PickSingleFolderAsync()) {
+            picked = TextOf(folder.Path());
+        }
+    } catch (const hresult_error&) {
+        if (!closed_) {
+            index_feedback_.Text(hstring{AppServices::Instance().strings().Get(L"Settings.Index.PickerFailed")});
+        }
+    }
+    if (closed_) {
+        co_return;
+    }
+    picking_ = false;
+    UpdateSettingsControls();
+    if (picked.empty()) {
+        co_return;
+    }
+    LoadIndexDirectories();
+    auto& services = AppServices::Instance();
+    const auto normalized = spot::platform::NormalizeFilePath(picked);
+    auto configured = services.default_index_directories();
+    for (const auto& directory : custom_directories_) {
+        configured.emplace_back(spot::platform::FromUtf8(directory));
+    }
+    const auto existing = spot::platform::NormalizeIndexDirectories(configured);
+    configured.push_back(normalized);
+    if (normalized.empty() || spot::platform::NormalizeIndexDirectories(std::move(configured)) == existing) {
+        index_feedback_.Text(hstring{services.strings().Get(L"Settings.Index.AlreadyCovered")});
+        co_return;
+    }
+    auto directories = custom_directories_;
+    directories.push_back(spot::platform::ToUtf8(picked));
+    SaveSettings(services.configuration().config().max_results, std::move(directories));
+}
+
+void ManagerWindow::RemoveDirectory() {
+    const int index = custom_locations_.SelectedIndex();
+    if (index < 0 || static_cast<std::size_t>(index) >= custom_directories_.size()) {
+        return;
+    }
+    auto directories = custom_directories_;
+    directories.erase(directories.begin() + index);
+    SaveSettings(AppServices::Instance().configuration().config().max_results, std::move(directories));
+}
+
+void ManagerWindow::SaveResultLimit() {
+    const auto input = spot::platform::ToUtf8(TextOf(result_limit_.Text()));
+    int limit = 0;
+    const auto [end, error] = std::from_chars(input.data(), input.data() + input.size(), limit);
+    if (error != std::errc{} || end != input.data() + input.size() || limit < 1 || limit > 200) {
+        search_feedback_.Text(hstring{AppServices::Instance().strings().Get(L"Settings.Search.InvalidLimit")});
+        return;
+    }
+    SaveSettings(limit, std::nullopt);
+}
+
+winrt::fire_and_forget ManagerWindow::SaveSettings(int max_results,
+                                                   std::optional<std::vector<std::string>> directories) {
+    auto lifetime = get_strong();
+    auto& feedback = directories ? index_feedback_ : search_feedback_;
+    auto& services = AppServices::Instance();
+    const bool update_index = directories.has_value();
+    saving_ = true;
+    feedback.Text(hstring{services.strings().Get(L"Settings.Saving")});
+    UpdateSettingsControls();
+    spot_status status = SPOT_ERR_INTERNAL;
+    try {
+        status = static_cast<spot_status>(co_await services.SaveSearchSettings(max_results, std::move(directories)));
+    } catch (const hresult_error&) {
+    }
+    saving_ = false;
+    if (closed_) {
+        co_return;
+    }
+    feedback.Text(
+        hstring{AppServices::Instance().strings().Get(status == SPOT_OK ? L"Settings.Saved" : L"Settings.SaveFailed")});
+    if (status == SPOT_OK && update_index) {
+        LoadIndexDirectories();
+        RefreshIndexStatus();
+    } else if (status == SPOT_OK) {
+        result_limit_.Text(hstring{std::to_wstring(max_results)});
+    }
+    UpdateSettingsControls();
 }
 
 void ManagerWindow::OnNavigationSelectionChanged(IInspectable const&,

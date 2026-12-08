@@ -1,11 +1,15 @@
 #pragma once
 
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include <winrt/Windows.Foundation.h>
 
 #include "spot/core/interop.hpp"
 #include "spot/platform/paths.h"
@@ -56,6 +60,15 @@ class AppServices {
         return index_.get();
     }
 
+    const std::vector<std::filesystem::path>& default_index_directories() const noexcept {
+        return default_index_directories_;
+    }
+    spot::services::FileIndexService* files() noexcept {
+        return files_.get();
+    }
+    winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveSearchSettings(
+        int max_results, std::optional<std::vector<std::string>> directories = std::nullopt);
+
     /* L0 学习回路：用户选中某条结果后写回查询缓存。 */
     void RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item);
 
@@ -91,11 +104,13 @@ class AppServices {
     std::unique_ptr<spot::interop::Engine> engine_;
     std::unique_ptr<spot::interop::QueryCache> cache_;
     std::unique_ptr<spot::interop::SqliteIndex> index_;
+    std::vector<std::filesystem::path> default_index_directories_;
     std::shared_ptr<spot::services::FileIndexService> files_;
     std::shared_ptr<spot::interop::ThreadPool> pool_;
     std::unique_ptr<spot::services::SearchCoordinator> coordinator_;
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;
     std::function<void()> theme_changed_;
+    bool settings_saving_ = false;
     /* 声明在最后：析构时最先停止托盘消息线程，避免回调再触碰已销毁的服务。 */
     spot::platform::ShellEvents shell_events_;
 };

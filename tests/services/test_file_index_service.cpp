@@ -109,6 +109,32 @@ TEST_F(FileIndexServiceTest, RemovingRootReplacesResultsAndCacheRespectsScope) {
     other.Stop();
 }
 
+TEST_F(FileIndexServiceTest, ReplacingScopeWhilePausedDropsRemovedResultsImmediately) {
+    const auto added = root / L"new";
+    std::filesystem::create_directories(added);
+    std::ofstream(root / L"files" / L"Former scope.txt") << "old";
+    std::ofstream(added / L"New scope.txt") << "new";
+
+    std::atomic<unsigned> notifications{0};
+    FileIndexService service({{root / L"files"}, {}, false});
+    service.SetChangedHandler([&] { notifications.fetch_add(1); });
+    ASSERT_EQ(service.Start(), SPOT_OK);
+    ASSERT_TRUE(Until([&] { return notifications.load() == 1; }));
+    service.Pause();
+    service.SetDirectories({added});
+    EXPECT_EQ(service.State(), "paused");
+    EXPECT_FALSE(service.Snapshot());
+    EXPECT_EQ(notifications.load(), 2u);
+
+    service.Resume();
+    spot::interop::CancelSource cancel;
+    std::vector<spot::services::SearchItem> results;
+    ASSERT_TRUE(
+        Until([&] { return service.Search("new scope", 20, cancel, results) == SPOT_OK && results.size() == 1; }));
+    ASSERT_EQ(service.Search("former scope", 20, cancel, results), SPOT_OK);
+    EXPECT_TRUE(results.empty());
+}
+
 TEST_F(FileIndexServiceTest, RejectsCacheContainingExcludedTreeAndAvoidsCacheWriteFeedback) {
     const auto internal = root / L"files" / L"internal";
     const auto cache = internal / L"snapshot.db";

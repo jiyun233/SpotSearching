@@ -9,8 +9,8 @@
 | 分区 | 绑定字段 | 控件要点 |
 | --- | --- | --- |
 | General | `hotkey`、开机启动（待加字段） | 快捷键捕获控件需识别冲突与保留键 |
-| Indexing | `index.enableFileIndex`、`index.directories` | 目录列表增删、索引状态、手动重建 |
-| Search | `search.maxResults`、`index.enableWindowsSearch` | 数值范围与来源开关 |
+| Indexing | `index.enableFileIndex`、`index.directories` | 已接入自定义目录增删、索引状态与条目数、暂停/恢复和重建 |
+| Search | `search.maxResults`、`index.enableWindowsSearch` | 结果上限已接入并即时生效，来源开关待实现 |
 | AI | `ai.enabled`、`ai.provider`、`ai.baseUrl`、`ai.model` | Provider 下拉 + 能力位提示；密钥走凭据存储 |
 | Web Search | 待加字段 | 默认关闭，开启时明确网络提示 |
 | Plugins | 插件目录与启用状态 | ABI/能力展示，加载失败原因可见 |
@@ -26,7 +26,7 @@
 - L0 缓存当前是易失的：启动后第一次输入没有"最近"来源。持久化方案有两种，
   二选一需实测：写入 SQLite（与 F17 同库）或单独的 JSON 快照。
 - `ConfigurationManager` 将 JSON 写入同目录的独立临时文件，刷盘后通过 `MoveFileEx` 替换正式文件。目标被占用导致替换失败时，保留旧配置并清理本次临时文件，该路径已有回归测试。
-- 热生效：配置保存后由 `ConfigurationManager` 发出变更通知，UI 与搜索层分别订阅。
+- 热生效：结果上限和自定义目录在后台保存成功后立即更新，快捷键和主题已可在设置页调整。其他字段的运行时应用待实现。
 
 ## F22 外观
 

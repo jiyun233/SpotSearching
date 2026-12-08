@@ -1,12 +1,15 @@
 #pragma once
 
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <winrt/Microsoft.UI.Xaml.Controls.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Windows.Foundation.h>
 
+#include "spot/common/status.h"
 #include "theme.h"
 
 namespace SpotSearching {
@@ -14,7 +17,7 @@ namespace SpotSearching {
 /*
  * 管理窗口：布局来自 xaml\ManagerWindow.xaml（运行时载入）。
  * 使用 Mica 材质 + 自定义标题栏（拖动区是 XAML 里的 TitleBarDragArea）。
- * 「常规」页已接入全局快捷键与主题，其余分区仍是占位（P6 继续补）。
+ * 现有设置页涵盖快捷键、主题、本地索引与搜索。
  */
 struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundation::IInspectable> {
     ManagerWindow();
@@ -35,6 +38,15 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     void LoadGeneralPage();
     void PlayPageAnimation();
     void SyncThemeSelection();
+
+    void BindSearchSettings();
+    void LoadIndexDirectories();
+    void RefreshIndexStatus();
+    void UpdateSettingsControls();
+    winrt::fire_and_forget PickDirectory();
+    winrt::fire_and_forget SaveSettings(int max_results, std::optional<std::vector<std::string>> directories);
+    void SaveResultLimit();
+    void RemoveDirectory();
 
     void OnNavigationSelectionChanged(
         winrt::Windows::Foundation::IInspectable const& sender,
@@ -66,6 +78,25 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     winrt::Microsoft::UI::Xaml::Controls::ComboBoxItem theme_system_item_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ComboBoxItem theme_light_item_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ComboBoxItem theme_dark_item_{nullptr};
+
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel index_panel_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel search_panel_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock index_state_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock index_count_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ListView custom_locations_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button index_pause_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button index_rebuild_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button add_location_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button remove_location_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock index_feedback_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBox result_limit_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button save_result_limit_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock search_feedback_{nullptr};
+    winrt::Microsoft::UI::Xaml::DispatcherTimer index_timer_{nullptr};
+    std::vector<std::string> custom_directories_;
+    bool saving_ = false;
+    bool picking_ = false;
+    bool closed_ = false;
 
     winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard page_storyboard_{nullptr};
     bool has_backdrop_ = false;

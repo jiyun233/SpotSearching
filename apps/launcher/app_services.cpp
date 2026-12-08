@@ -114,9 +114,10 @@ AppServices::AppServices() : strings_(BuildStrings()) {
     coordinator_->SetMaxResults(static_cast<std::size_t>(configuration_->config().max_results));
     coordinator_->SetIndexSource(index_.get());
 
+    default_index_directories_ = spot::platform::AppPaths::DefaultIndexDirectories();
     if (configuration_->config().enable_file_index) {
         spot::services::FileIndexOptions options;
-        options.directories = spot::platform::AppPaths::DefaultIndexDirectories();
+        options.directories = default_index_directories_;
         const auto& config = configuration_->config();
         for (std::size_t i = 0; i < config.index_dir_count; ++i) {
             options.directories.emplace_back(spot::platform::FromUtf8(config.index_dirs[i]));
@@ -295,7 +296,78 @@ void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::Laun
     }
 }
 
+winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveSearchSettings(
+    int max_results, std::optional<std::vector<std::string>> directories) {
+    if (max_results < 1 || max_results > 200) {
+        co_return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    if (settings_saving_) {
+        co_return SPOT_ERR_CANCELLED;
+    }
+
+    auto candidate = std::make_unique<spot::services::ConfigurationManager>(configuration_->path());
+    const auto& original = configuration_->config();
+    auto& updated = candidate->config();
+    updated = original;
+    updated.index_dirs = nullptr;
+    updated.index_dir_count = 0;
+    updated.max_results = max_results;
+    if (!directories) {
+        for (std::size_t i = 0; i < original.index_dir_count; ++i) {
+            const auto status = spot_config_add_index_dir(&updated, spot_str_from_cstr(original.index_dirs[i]));
+            if (status != SPOT_OK) {
+                co_return status;
+            }
+        }
+    } else {
+        for (const auto& directory : *directories) {
+            const auto status = spot_config_add_index_dir(&updated, spot_str_from_cstr(directory.c_str()));
+            if (status != SPOT_OK) {
+                co_return status;
+            }
+        }
+    }
+
+    auto roots = default_index_directories_;
+    if (directories) {
+        for (const auto& directory : *directories) {
+            roots.emplace_back(spot::platform::FromUtf8(directory));
+        }
+    }
+    const winrt::apartment_context ui;
+    const auto alive = index_alive_;
+    settings_saving_ = true;
+    co_await winrt::resume_background();
+    spot_status status = SPOT_ERR_IO;
+    try {
+        status = candidate->Save();
+    } catch (const std::exception& error) {
+        SPOT_LOG_WARN("settings save failed: %s", error.what());
+    }
+    co_await ui;
+    if (!alive->load(std::memory_order_acquire)) {
+        co_return SPOT_ERR_CANCELLED;
+    }
+    settings_saving_ = false;
+    if (status == SPOT_OK) {
+        configuration_ = std::move(candidate);
+        if (directories && files_) {
+            /* L0 may remember a file opened under the previous scope. */
+            cache_->clear();
+            files_->SetDirectories(std::move(roots));
+        }
+        if (const auto limit = static_cast<std::size_t>(max_results); limit != coordinator_->max_results()) {
+            coordinator_->SetMaxResults(limit);
+            coordinator_->Refresh();
+        }
+    }
+    co_return status;
+}
+
 bool AppServices::ApplyHotkey(std::wstring_view text) {
+    if (settings_saving_) {
+        return false;
+    }
     const spot::platform::HotkeySpec spec = spot::platform::ParseHotkey(text);
     if (!spec.valid()) {
         return false;
@@ -322,6 +394,9 @@ ThemeChoice AppServices::theme() const noexcept {
 }
 
 bool AppServices::ApplyTheme(ThemeChoice choice) {
+    if (settings_saving_) {
+        return false;
+    }
     const std::string key{ThemeKeyOf(choice)};
     std::snprintf(configuration_->config().theme, sizeof(configuration_->config().theme), "%s", key.c_str());
 

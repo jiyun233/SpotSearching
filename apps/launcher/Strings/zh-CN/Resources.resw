@@ -186,4 +186,67 @@
   <data name="Manager.advanced.Description" xml:space="preserve">
     <value>缓存、日志与诊断。</value>
   </data>
+  <data name="Settings.Index.State.idle" xml:space="preserve">
+    <value>索引已就绪</value>
+  </data>
+  <data name="Settings.Index.State.scanning" xml:space="preserve">
+    <value>正在更新索引…</value>
+  </data>
+  <data name="Settings.Index.State.paused" xml:space="preserve">
+    <value>索引已暂停</value>
+  </data>
+  <data name="Settings.Index.State.error" xml:space="preserve">
+    <value>索引更新失败，可以尝试重建。</value>
+  </data>
+  <data name="Settings.Index.State.disabled" xml:space="preserve">
+    <value>文件索引已关闭</value>
+  </data>
+  <data name="Settings.Index.Count" xml:space="preserve">
+    <value>已索引 {0} 个文件和文件夹</value>
+  </data>
+  <data name="Settings.Index.Pause" xml:space="preserve">
+    <value>暂停索引</value>
+  </data>
+  <data name="Settings.Index.Resume" xml:space="preserve">
+    <value>恢复索引</value>
+  </data>
+  <data name="Settings.Index.Rebuild" xml:space="preserve">
+    <value>重建索引</value>
+  </data>
+  <data name="Settings.Index.Default" xml:space="preserve">
+    <value>默认目录</value>
+  </data>
+  <data name="Settings.Index.Custom" xml:space="preserve">
+    <value>自定义目录</value>
+  </data>
+  <data name="Settings.Index.Add" xml:space="preserve">
+    <value>添加目录</value>
+  </data>
+  <data name="Settings.Index.Remove" xml:space="preserve">
+    <value>从索引中移除</value>
+  </data>
+  <data name="Settings.Index.PickerFailed" xml:space="preserve">
+    <value>无法打开目录选择器。</value>
+  </data>
+  <data name="Settings.Index.AlreadyCovered" xml:space="preserve">
+    <value>这个目录已在搜索范围内。</value>
+  </data>
+  <data name="Settings.Search.Limit" xml:space="preserve">
+    <value>最多显示的结果数</value>
+  </data>
+  <data name="Settings.Search.LimitHint" xml:space="preserve">
+    <value>所有类别合计可显示 1 到 200 项结果。保存后立即生效。</value>
+  </data>
+  <data name="Settings.Search.InvalidLimit" xml:space="preserve">
+    <value>请输入 1 到 200 之间的整数。</value>
+  </data>
+  <data name="Settings.Saving" xml:space="preserve">
+    <value>正在保存…</value>
+  </data>
+  <data name="Settings.Saved" xml:space="preserve">
+    <value>已保存。</value>
+  </data>
+  <data name="Settings.SaveFailed" xml:space="preserve">
+    <value>无法保存更改，请重试。</value>
+  </data>
 </root>
