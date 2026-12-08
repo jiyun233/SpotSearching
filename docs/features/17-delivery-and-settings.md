@@ -45,7 +45,7 @@
 | 运行时依赖 | WinAppSDK 自包含已开启 | 需确认自包含模式下 `resources.pri` 与 DLL 布局 |
 | vcpkg DLL | `spdlog`/`sqlite3`/`yyjson` 为动态库 | 打包时必须随 exe 分发（或改用 static-md triplet） |
 | 自动更新 | 未定 | 渠道、签名、回滚策略 |
-| CI | 未建 | 构建 + ctest + 产物归档；vcpkg 二进制缓存可显著缩短时间 |
+| CI | 已配置 clang-format、Windows 原生层 Debug 构建和 CTest | WinUI 外壳构建、可运行产物归档 |
 | 诊断 | 只有日志 | 崩溃转储（`MiniDumpWriteDump`）与日志打包 |
 
 ## 验收标准

@@ -74,20 +74,6 @@ void App::ApplyThemeResources() {
     resources.MergedDictionaries().Append(Controls::XamlControlsResources{});
 }
 
-bool App::EnsureSingleInstance() {
-    /* P2：已存在实例时应激活旧实例，当前实现为直接退出。 */
-    single_instance_mutex_ = CreateMutexW(nullptr, TRUE, L"SpotSearching.Launcher.SingleInstance");
-    if (single_instance_mutex_ == nullptr) {
-        return true;
-    }
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        CloseHandle(single_instance_mutex_);
-        single_instance_mutex_ = nullptr;
-        return false;
-    }
-    return true;
-}
-
 void App::StartShellEvents() {
     auto& services = ::SpotSearching::AppServices::Instance();
     auto const& config = services.configuration().config();
@@ -168,11 +154,6 @@ void App::ExitApp() {
 }
 
 void App::OnLaunched(LaunchActivatedEventArgs const&) {
-    if (!EnsureSingleInstance()) {
-        Exit();
-        return;
-    }
-
     try {
         ApplyThemeResources();
 

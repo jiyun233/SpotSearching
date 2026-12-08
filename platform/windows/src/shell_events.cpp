@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cwchar>
 #include <cwctype>
@@ -17,9 +18,12 @@
 namespace spot::platform {
 namespace {
 
-constexpr UINT kHotkeyId = 0x5350; /* 'SP' */
+/* Alternate IDs so a conflicting request leaves the old registration untouched. */
+constexpr int kFirstHotkeyId = 0x5350;
+constexpr int kSecondHotkeyId = 0x5351;
 constexpr UINT kTrayCallbackMessage = WM_APP + 1;
 constexpr UINT kUpdateHotkeyMessage = WM_APP + 2;
+constexpr UINT kActivateLauncherMessage = WM_APP + 3;
 constexpr UINT kTrayIconId = 1;
 constexpr wchar_t kWindowClassName[] = L"SpotSearching.ShellEvents.Window";
 
@@ -220,6 +224,7 @@ struct ShellEvents::Impl {
     void ShowTrayMenu();
 
     HotkeySpec hotkey_{};
+    int hotkey_id_ = kFirstHotkeyId;
     TrayText text_;
     Callback on_show_launcher_;
     Callback on_open_settings_;
@@ -283,7 +288,8 @@ bool ShellEvents::Impl::UpdateHotkey(HotkeySpec hotkey) {
     if (window == nullptr) {
         return false;
     }
-    return PostMessageW(window, kUpdateHotkeyMessage, static_cast<WPARAM>(hotkey.modifiers),
+    /* The window procedure replies with the actual RegisterHotKey result. */
+    return SendMessageW(window, kUpdateHotkeyMessage, static_cast<WPARAM>(hotkey.modifiers),
                         static_cast<LPARAM>(hotkey.virtual_key)) != FALSE;
 }
 
@@ -314,10 +320,12 @@ void ShellEvents::Impl::Run() {
         window_ = window;
     }
 
-    if (window != nullptr) {
-        RegisterHotkey(hotkey_);
-        AddTrayIcon();
+    if (window == nullptr) {
+        SetEvent(ready_event_);
+        return;
     }
+    RegisterHotkey(hotkey_);
+    AddTrayIcon();
     SetEvent(ready_event_);
 
     MSG message{};
@@ -338,23 +346,27 @@ bool ShellEvents::Impl::RegisterHotkey(HotkeySpec spec) {
     if (!spec.valid()) {
         return false;
     }
-    UnregisterHotkey();
-
+    if (hotkey_registered_ && spec.modifiers == hotkey_.modifiers && spec.virtual_key == hotkey_.virtual_key) {
+        return true;
+    }
+    const int next_id = hotkey_id_ == kFirstHotkeyId ? kSecondHotkeyId : kFirstHotkeyId;
     const UINT modifiers = ToWin32Modifiers(spec.modifiers);
-    if (RegisterHotKey(window_, kHotkeyId, modifiers, spec.virtual_key) == FALSE) {
+    if (RegisterHotKey(window_, next_id, modifiers, spec.virtual_key) == FALSE) {
         SPOT_LOG_WARN("注册全局快捷键失败（可能已被其它程序占用）：0x%08lX", GetLastError());
         return false;
     }
+    UnregisterHotkey();
+    hotkey_id_ = next_id;
     hotkey_ = spec;
     hotkey_registered_ = true;
     return true;
 }
 
 void ShellEvents::Impl::UnregisterHotkey() {
-    if (window_ == nullptr) {
+    if (window_ == nullptr || !hotkey_registered_) {
         return;
     }
-    UnregisterHotKey(window_, kHotkeyId);
+    UnregisterHotKey(window_, hotkey_id_);
     hotkey_registered_ = false;
 }
 
@@ -417,15 +429,19 @@ LRESULT CALLBACK ShellEvents::Impl::WindowProc(HWND window, UINT message, WPARAM
         return TRUE;
     }
     case WM_HOTKEY:
-        if (wparam == kHotkeyId && self != nullptr && self->on_show_launcher_) {
+        if (self != nullptr && self->hotkey_registered_ && wparam == static_cast<WPARAM>(self->hotkey_id_) &&
+            self->on_show_launcher_) {
+            self->on_show_launcher_();
+        }
+        return 0;
+    case kActivateLauncherMessage:
+        if (self != nullptr && self->on_show_launcher_) {
             self->on_show_launcher_();
         }
         return 0;
     case kUpdateHotkeyMessage:
-        if (self != nullptr) {
-            self->RegisterHotkey(HotkeySpec{static_cast<unsigned>(wparam), static_cast<unsigned>(lparam)});
-        }
-        return 0;
+        return self != nullptr &&
+               self->RegisterHotkey(HotkeySpec{static_cast<unsigned>(wparam), static_cast<unsigned>(lparam)});
     case kTrayCallbackMessage:
         if (self != nullptr) {
             switch (LOWORD(lparam)) {
@@ -468,6 +484,29 @@ bool ShellEvents::Start(HotkeySpec hotkey, TrayText text, Callback on_show_launc
                         Callback on_exit) {
     return impl_->Start(hotkey, std::move(text), std::move(on_show_launcher), std::move(on_open_settings),
                         std::move(on_exit));
+}
+
+bool ShellEvents::RequestLauncherActivation() {
+    using namespace std::chrono_literals;
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    do {
+        if (const HWND window = FindWindowW(kWindowClassName, nullptr)) {
+            DWORD process = 0;
+            GetWindowThreadProcessId(window, &process);
+            if (process != 0) {
+                /* Explorer may have granted the newly launched process foreground access. */
+                (void)AllowSetForegroundWindow(process);
+                if (PostMessageW(window, kActivateLauncherMessage, 0, 0) != FALSE) {
+                    return true;
+                }
+                if (GetLastError() == ERROR_ACCESS_DENIED) {
+                    return false;
+                }
+            }
+        }
+        std::this_thread::sleep_for(50ms);
+    } while (std::chrono::steady_clock::now() < deadline);
+    return false;
 }
 
 bool ShellEvents::UpdateHotkey(HotkeySpec hotkey) {

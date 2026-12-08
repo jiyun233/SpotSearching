@@ -266,11 +266,10 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 | 向量索引实现 | 未定 | P11 | 元数据表已在规划中 |
 | 插件权限与沙箱 | 未定，插件默认不加载 | P13 | 见第 11 节 |
 | 自动更新与安装包 | 未定 | P14 | 影响 unpackaged 分发方式 |
-| CI/CD | 未定 | P14 | 需先固定 vcpkg baseline |
+| 交付 CI | 原生层构建、测试与格式检查已配置 | P14 | 补 WinUI 外壳构建与产物归档 |
 | vcpkg `builtin-baseline` | 未固定（manifest 无 baseline） | 首次 bootstrap 后 | 用 `vcpkg x-update-baseline` 写入 |
 | 配置原子写 | 直接覆盖 | P7 | 临时文件 + rename |
 | 错误码 → 资源键映射表 | 尚未建立 | P6 | UI 目前只处理成功路径 |
-| 全局快捷键与旧实例激活 | 仅注册单实例互斥体，重复启动直接退出 | P2 | 需窗口激活 + 焦点策略 |
 
 ---
 

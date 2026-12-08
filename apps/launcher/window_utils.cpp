@@ -33,7 +33,7 @@ void ForceForeground(HWND window) {
     if (window == nullptr) {
         return;
     }
-    if (GetForegroundWindow() == window) {
+    if (GetForegroundWindow() == window || SetForegroundWindow(window) != FALSE) {
         return;
     }
 

@@ -21,7 +21,7 @@ PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + �
 
 - 打开该页时从 `spot_config.hotkey` 读取并按规范写法回填（如 `Ctrl+Alt+Space`）；
 - 保存时 `AppServices::ApplyHotkey()`：解析 → `ShellEvents::UpdateHotkey` 注册 → 成功后才写配置；
-  解析失败或注册被占用则保留原值并显示 `Manager.general.Hotkey.Invalid`；
+  消息线程返回实际注册结果，新键注册成功后才注销旧键。解析失败或注册冲突时保留旧值，并显示 `Manager.general.Hotkey.Invalid`；
 - 主题下拉框选中后调用 `AppServices::ApplyTheme()`：写 `spot_config.theme` → 保存 →
   触发外壳的 `theme_changed_` 回调 → App 把新主题应用到所有窗口（Launcher 常驻，所以也要一起刷）；
 - 其余分区仍显示 `PagePlaceholder`。

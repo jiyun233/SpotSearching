@@ -253,14 +253,13 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 | 阶段 | 内容 |
 | --- | --- |
-| P2 | 全局快捷键（已做，默认 `Ctrl+Alt+Space`）、托盘常驻（已做）、旧实例激活（未做）、窗口激活与焦点策略 |
 | P3 | UWP 应用枚举（`shell:AppsFolder`）、索引增量刷新 |
 | P5 | 原生文件搜索已接入；NTFS 特权卷实测、权限服务、增量压实待完成 |
 | P6 | 管理窗口的真实控件（当前仅标题 + 描述 + 占位） |
 | P7 | 历史记录、缓存持久化、配置运行时生效 |
 | P9–P11 | AI Provider、llama.cpp sidecar、Embedding 与语义搜索 |
 | P13 | 插件宿主实现 |
-| P14 | 安装、更新、CI |
+| P14 | 安装、更新、WinUI 外壳 CI 与产物归档 |
 
 环境与验证现状：
 
@@ -277,7 +276,7 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
   - 构建期把 vcpkg 运行库 DLL 复制到 exe 同目录，否则启动报「找不到 yyjson.dll」；
   - PRI 必须命名为 `resources.pri`（`ProjectPriFileName`）：非打包应用的 MRT 只认这个名字。
   细节与踩坑记录见 `docs/features/01-build-system.md`。
-- 启动即打开设置窗口；搜索面板（Launcher）无标题栏、常驻隐藏，由 `Ctrl+Alt+Space` 或托盘唤起；
+- 首次启动打开设置窗口；搜索面板（Launcher）无标题栏、常驻隐藏，由 `Ctrl+Alt+Space`、托盘或再次运行程序唤起；
   托盘菜单提供「打开设置 / 退出」，关闭设置不退出进程（见 `platform::ShellEvents`）。
 - 首次在新机器构建时优先排查：`PlatformToolset`、`WindowsTargetPlatformVersion`、vcpkg 目录
 

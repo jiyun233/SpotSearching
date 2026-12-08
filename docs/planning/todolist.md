@@ -180,16 +180,16 @@
 
 ## P2 · 窗口行为
 
-### F15 全局快捷键、托盘与单实例 `[~]`
+### F15 全局快捷键、托盘与单实例 `[x]`
 - [x] 命名互斥体检测重复启动
 - [x] 全局快捷键注册/注销（独立消息线程，默认 `Ctrl+Alt+Space`）
 - [x] 快捷键冲突或格式非法时保留原值并提示
 - [x] Launcher 失焦隐藏、再次唤起时清空并聚焦
 - [x] 托盘图标 + 右键菜单（打开设置 / 退出）
-- [ ] 重复启动时激活已有实例（窗口枚举 + `SetForegroundWindow` 回退策略）
-- [ ] 单实例互斥体在退出/崩溃后的清理验证
+- [x] 重复启动时通过托盘消息窗口唤起已有搜索面板并聚焦输入框
+- [x] 现有进程退出后释放单实例互斥体，强制结束主进程后实测可重新启动
 
-细节：[12-launcher-window.md](../features/12-launcher-window.md#待办-f15-窗口行为)
+细节：[12-launcher-window.md](../features/12-launcher-window.md#单实例-f15)
 
 ---
 
@@ -332,10 +332,11 @@
 
 ## P14 · 交付
 
-### F28 打包、更新与 CI `[ ]`
+### F28 打包、更新与 CI `[~]`
 - [ ] 安装包方案（MSIX 受限，需评估 unpackaged 安装器）
 - [ ] 自动更新机制（渠道、签名、回滚）
-- [ ] CI：构建 + 测试 + 产物归档
+- [x] CI 已配置 clang-format、MSVC 原生层编译和 CTest
+- [ ] CI 构建 WinUI 外壳并归档可运行产物
 - [ ] 崩溃转储与诊断日志收集
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)

@@ -1,12 +1,24 @@
 #include "shell_common.h"
 
 #include "App.h"
+#include "spot/platform/shell_events.h"
 
 /*
  * 进程入口：WinUI 3 桌面应用要求先初始化单线程套间，再交给 Application::Start 跑消息循环。
  * 没有 XAML 代码生成，所以入口由本文件提供（原 App.g.cpp 里的 wWinMain）。
  */
 int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    const HANDLE mutex = CreateMutexW(nullptr, FALSE, L"SpotSearching.Launcher.SingleInstance");
+    const DWORD mutex_status = GetLastError();
+    const winrt::handle instance{mutex};
+    if (!instance) {
+        OutputDebugStringW(L"SpotSearching: could not create the single-instance mutex.\n");
+        return 1;
+    }
+    if (mutex_status == ERROR_ALREADY_EXISTS) {
+        return spot::platform::ShellEvents::RequestLauncherActivation() ? 0 : 1;
+    }
+
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         winrt::Microsoft::UI::Xaml::Application::Start(

@@ -60,7 +60,10 @@ class ShellEvents {
     bool Start(HotkeySpec hotkey, TrayText text, Callback on_show_launcher, Callback on_open_settings,
                Callback on_exit);
 
-    /* 运行期换绑快捷键；未启动时返回 false。 */
+    /* 二次启动时请求已有进程显示 Launcher，短暂等待其消息窗口就绪。 */
+    static bool RequestLauncherActivation();
+
+    /* 等待消息线程完成换绑；注册冲突时保留之前的快捷键。 */
     bool UpdateHotkey(HotkeySpec hotkey);
 
     /* 幂等；会摘掉托盘图标并退出消息线程。 */

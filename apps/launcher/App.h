@@ -34,7 +34,6 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI:
     winrt::com_array<winrt::Microsoft::UI::Xaml::Markup::XmlnsDefinition> GetXmlnsDefinitions();
 
   private:
-    bool EnsureSingleInstance();
     void ApplyThemeResources();
     void StartShellEvents();
 
@@ -48,7 +47,6 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI:
     winrt::Microsoft::UI::Xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider metadata_provider_{nullptr};
     winrt::com_ptr<::SpotSearching::LauncherWindow> launcher_;
     winrt::com_ptr<::SpotSearching::ManagerWindow> manager_;
-    HANDLE single_instance_mutex_{nullptr};
 };
 
 } // namespace winrt::SpotSearching::implementation
