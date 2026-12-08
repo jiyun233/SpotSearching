@@ -10,8 +10,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <cwctype>
 #include <cstring>
+#include <cwctype>
 #include <deque>
 #include <mutex>
 #include <unordered_set>
@@ -25,7 +25,7 @@ using namespace winrt::Microsoft::UI::Xaml::Media::Imaging;
 namespace SpotSearching {
 namespace {
 
-constexpr int kIconSize = 32;
+constexpr int kIconSize = 64;
 constexpr std::size_t kCacheCapacity = 256;
 constexpr std::size_t kWorkerCount = 2;
 
@@ -134,22 +134,22 @@ IconProvider::Pixels IconProvider::Load(std::wstring const& target) {
 void IconProvider::Update(const std::vector<Request>& requests) {
     targets_.clear();
     std::deque<std::wstring> pending;
-    for (const auto& request : requests) {
-        if (request.target.empty()) {
-            request.image.Source(nullptr);
+    for (const auto& [target, image] : requests) {
+        if (target.empty()) {
+            image.Source(nullptr);
             continue;
         }
-        const std::wstring key = CacheKey(request.target);
+        const std::wstring key = CacheKey(target);
         if (const auto found = cache_.find(key); found != cache_.end()) {
-            request.image.Source(found->second);
+            image.Source(found->second);
             continue;
         }
         auto& images = targets_[key];
         if (images.empty()) {
             pending.push_back(key);
         }
-        images.push_back(winrt::make_weak(request.image));
-        request.image.Source(nullptr);
+        images.push_back(winrt::make_weak(image));
+        image.Source(nullptr);
     }
 
     {
@@ -172,8 +172,8 @@ void IconProvider::StartWorkers() {
         state_->loading.insert(worker->key);
         ++state_->workers;
         /* 任务不传 CancelSource，保证即使查询已过期也会执行清理。 */
-        const spot_status status = pool_->submit(&IconProvider::RunWorker, worker.get(), nullptr);
-        if (!spot_status_ok(status)) {
+        if (const spot_status status = pool_->submit(&IconProvider::RunWorker, worker.get(), nullptr);
+            !spot_status_ok(status)) {
             --state_->workers;
             state_->loading.erase(worker->key);
             SPOT_LOG_WARN("icon worker submit failed (%s)", spot_status_name(status));

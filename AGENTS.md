@@ -241,12 +241,12 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 - `LauncherViewModel`（批次合并、排序、选中项钳制）、`Strings`（占位符格式化）
 - 应用发现（开始菜单 `.lnk` + App Paths）→ 后台任务异步填充 L1 与 L2 索引；
   `interop::Engine` 用 `shared_mutex` 保证索引写入与查询并发安全
-- 搜索结果 32×32 Shell 图标（独立后台池提取像素，UI 线程位图缓存最多 256 项）
+- 分类 Grid 展示应用、文件、文件夹与其他结果，图标下显示名称；请求 64×64 Shell 图标（独立后台池提取像素，UI 线程位图缓存最多 256 项）
 - Fluent 外观：Launcher 用 `DesktopAcrylicController`（Thin，按主题调 Tint/Luminosity）+ 窗口区域圆角，
   不画面板描边、并用 `DWMWA_BORDER_COLOR = NONE` 去掉 Win11 的 1px 窗口边框；
   设置窗口用 `MicaBackdrop` + 自定义标题栏；
   颜色全部走 WinUI 主题资源，`spot_config.theme`（system/light/dark）由设置页切换并即时应用到所有窗口
-- 动效：面板缩放+上浮+淡入、收起淡出后才隐藏、结果增删 `AddDeleteThemeTransition`、搜索框聚焦光晕、设置页分区切换淡入
+- 动效：面板缩放+上浮+淡入、收起淡出后才隐藏、结果图标选中时抬升、底部高亮展开、搜索框聚焦光晕、设置页分区切换淡入
 - WinUI 外壳源码：App、LauncherWindow、ManagerWindow（常规页含快捷键与主题，其余分区占位）、中英文资源
 
 尚未实现（按阶段，详见 [todolist](docs/planning/todolist.md)）：

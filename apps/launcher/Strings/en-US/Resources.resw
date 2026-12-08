@@ -24,7 +24,19 @@
     <value>No results</value>
   </data>
   <data name="Launcher.Hint" xml:space="preserve">
-    <value>Enter to open  ·  Esc to close</value>
+    <value>Arrows to select  ·  Enter to open  ·  Esc to close</value>
+  </data>
+  <data name="Launcher.Category.Apps" xml:space="preserve">
+    <value>Applications</value>
+  </data>
+  <data name="Launcher.Category.Files" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="Launcher.Category.Folders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
+  <data name="Launcher.Category.Other" xml:space="preserve">
+    <value>Other results</value>
   </data>
 
   <data name="Tray.Tooltip" xml:space="preserve">

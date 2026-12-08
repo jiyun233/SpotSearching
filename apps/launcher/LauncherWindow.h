@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -11,6 +13,7 @@
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.System.h>
 
 #include "icon_provider.h"
 #include "spot/ui/launcher_view_model.h"
@@ -57,19 +60,34 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     void PlayHideAnimation();
     void ActuallyHide();
     void SetVisible(bool visible);
-    struct ResultRow {
-        winrt::Microsoft::UI::Xaml::Controls::ListViewItem container;
-        winrt::Microsoft::UI::Xaml::Controls::Image icon;
-        winrt::Microsoft::UI::Xaml::Controls::TextBlock title;
-        winrt::Microsoft::UI::Xaml::Controls::TextBlock subtitle;
-        winrt::Microsoft::UI::Xaml::Controls::TextBlock badge;
+    struct ResultTile {
+        winrt::Microsoft::UI::Xaml::Controls::Button button{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::Image icon{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::FontIcon fallback{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock title{nullptr};
+        winrt::Microsoft::UI::Xaml::FrameworkElement highlight{nullptr};
+        winrt::Microsoft::UI::Xaml::Media::ScaleTransform highlight_scale{nullptr};
+        winrt::Microsoft::UI::Xaml::Media::TranslateTransform icon_offset{nullptr};
+        winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard motion{nullptr};
+        std::size_t section = 0;
     };
-    static ResultRow CreateResultRow();
-    void WarmResultRows();
+    struct ResultSection {
+        winrt::Microsoft::UI::Xaml::FrameworkElement container{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::Grid grid{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::Border divider{nullptr};
+    };
+    void BuildResultSections();
+    ResultTile CreateResultTile();
+    void WarmResultTiles();
     void RenderItems(std::vector<spot::ui::LauncherItem> const& items);
+    void DetachTile(ResultTile const& tile);
+    void SelectResult(std::optional<std::size_t> index, bool scroll = false);
+    void AnimateTile(ResultTile& tile, bool selected, bool animate);
+    void MoveGridSelection(winrt::Windows::System::VirtualKey key);
+    std::optional<std::size_t> ResultIndex(winrt::Windows::Foundation::IInspectable const& sender) const;
     void AnimateFocusGlow(bool focused);
     void AnimateEmptyState();
-    void InvokeSelection(int index);
+    void InvokeSelection(std::optional<std::size_t> index);
 
     void OnQueryTextChanged(winrt::Windows::Foundation::IInspectable const& sender,
                             winrt::Microsoft::UI::Xaml::Controls::TextChangedEventArgs const& args);
@@ -80,7 +98,9 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     void OnQueryLostFocus(winrt::Windows::Foundation::IInspectable const& sender,
                           winrt::Microsoft::UI::Xaml::RoutedEventArgs const& args);
     void OnResultClicked(winrt::Windows::Foundation::IInspectable const& sender,
-                         winrt::Microsoft::UI::Xaml::Controls::ItemClickEventArgs const& args);
+                         winrt::Microsoft::UI::Xaml::RoutedEventArgs const& args);
+    void OnResultDoubleTapped(winrt::Windows::Foundation::IInspectable const& sender,
+                              winrt::Microsoft::UI::Xaml::Input::DoubleTappedRoutedEventArgs const& args);
     void OnActivated(winrt::Windows::Foundation::IInspectable const& sender,
                      winrt::Microsoft::UI::Xaml::WindowActivatedEventArgs const& args);
 
@@ -89,7 +109,9 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     winrt::Microsoft::UI::Xaml::Controls::Border query_glow_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Border results_separator_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox query_box_{nullptr};
-    winrt::Microsoft::UI::Xaml::Controls::ListView results_list_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ScrollViewer results_scroll_{nullptr};
+    winrt::Microsoft::UI::Xaml::DataTemplate result_tile_template_{nullptr};
+    std::array<ResultSection, 4> sections_;
     winrt::Microsoft::UI::Xaml::Controls::StackPanel empty_state_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock empty_state_text_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock footer_hint_{nullptr};
@@ -107,10 +129,13 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
 
     std::shared_ptr<spot::ui::LauncherViewModel> view_model_;
     winrt::com_ptr<IconProvider> icons_;
-    std::unordered_map<std::uint64_t, ResultRow> rows_;
-    std::vector<ResultRow> spare_rows_;
+    std::unordered_map<std::uint64_t, ResultTile> tiles_;
+    std::vector<ResultTile> spare_tiles_;
     std::vector<spot::ui::LauncherItem> rendered_items_;
-    winrt::hstring rendered_query_;
+    std::vector<std::size_t> row_starts_;
+    std::optional<std::size_t> selected_index_;
+    bool results_current_ = false;
+    bool navigating_results_ = false;
 };
 
 } // namespace SpotSearching

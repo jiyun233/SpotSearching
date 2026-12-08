@@ -21,6 +21,50 @@
         <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
         <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="Transparent" />
         <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="Transparent" />
+        <DataTemplate x:Key="ResultSectionTemplate">
+            <StackPanel Spacing="5" Padding="0,0,0,6">
+                <Border x:Name="SectionDivider" Height="1" Margin="4,0,4,4"
+                    Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                <TextBlock x:Name="SectionTitle" Margin="8,0,8,0" FontSize="13" FontWeight="SemiBold"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Grid x:Name="SectionGrid" ColumnSpacing="4" RowSpacing="3" />
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="ResultTileTemplate">
+            <Button MinWidth="0" MinHeight="0" Height="105" Padding="0" BorderThickness="0"
+                CornerRadius="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Stretch" Background="Transparent" AllowFocusOnInteraction="False"
+                IsTabStop="False">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="64" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="TileHighlight" Width="72" Height="54" Margin="0,0,0,1"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom" IsHitTestVisible="False"
+                        Opacity="0" RenderTransformOrigin="0.5,1">
+                        <Grid.RenderTransform>
+                            <ScaleTransform ScaleX="0.72" />
+                        </Grid.RenderTransform>
+                        <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="15" Opacity="0.22" />
+                        <Border Width="22" Height="3" Margin="0,0,0,4" HorizontalAlignment="Center"
+                            VerticalAlignment="Bottom" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="1.5" />
+                    </Grid>
+                    <Grid x:Name="TileIconSurface" Width="48" Height="48" HorizontalAlignment="Center"
+                        VerticalAlignment="Center" IsHitTestVisible="False">
+                        <Grid.RenderTransform>
+                            <TranslateTransform />
+                        </Grid.RenderTransform>
+                        <Border x:Name="TilePlaceholder" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="11">
+                            <FontIcon x:Name="TileFallback" FontSize="25" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Border>
+                        <Image x:Name="TileIcon" Stretch="Uniform" />
+                    </Grid>
+                    <TextBlock x:Name="TileTitle" Grid.Row="1" Margin="4,2,4,0" FontSize="12" MaxLines="2"
+                        TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
+                </Grid>
+            </Button>
+        </DataTemplate>
     </Grid.Resources>
 
     <!--
@@ -84,12 +128,11 @@
             Visibility="Collapsed" />
 
         <Grid Grid.Row="2">
-            <ListView
-                x:Name="ResultsList"
-                Padding="0,2,0,6"
-                Background="Transparent"
-                IsItemClickEnabled="True"
-                SelectionMode="Single" />
+            <ScrollViewer x:Name="ResultsScroll" HorizontalScrollBarVisibility="Disabled"
+                HorizontalScrollMode="Disabled" IsTabStop="False" VerticalScrollBarVisibility="Auto"
+                VerticalScrollMode="Enabled" Visibility="Collapsed">
+                <StackPanel x:Name="ResultSections" Padding="0,0,8,4" Spacing="5" />
+            </ScrollViewer>
 
             <StackPanel
                 x:Name="EmptyState"

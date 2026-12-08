@@ -24,7 +24,19 @@
     <value>没有结果</value>
   </data>
   <data name="Launcher.Hint" xml:space="preserve">
-    <value>↵ 打开　·　Esc 关闭</value>
+    <value>方向键选择　·　↵ 打开　·　Esc 关闭</value>
+  </data>
+  <data name="Launcher.Category.Apps" xml:space="preserve">
+    <value>应用程序</value>
+  </data>
+  <data name="Launcher.Category.Files" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="Launcher.Category.Folders" xml:space="preserve">
+    <value>文件夹</value>
+  </data>
+  <data name="Launcher.Category.Other" xml:space="preserve">
+    <value>其他结果</value>
   </data>
 
   <data name="Tray.Tooltip" xml:space="preserve">

@@ -2,15 +2,18 @@
 
 #include "LauncherWindow.h"
 
+#include <algorithm>
 #include <chrono>
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <utility>
 #include <unordered_set>
 
 #include <winrt/Microsoft.UI.Composition.h>
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
@@ -32,8 +35,36 @@ namespace {
 
 constexpr int kWindowWidth = 680;
 constexpr int kWindowHeight = 420;
-constexpr int kItemCornerRadius = 10;
-constexpr std::size_t kWarmRowCount = 20;
+constexpr std::size_t kResultColumns = 6;
+constexpr std::size_t kWarmTileCount = 20;
+constexpr std::array kSectionLabels{L"Launcher.Category.Apps", L"Launcher.Category.Files", L"Launcher.Category.Folders",
+                                    L"Launcher.Category.Other"};
+
+std::size_t ResultSectionIndex(spot_item_kind kind) {
+    switch (kind) {
+    case SPOT_ITEM_APP:
+        return 0;
+    case SPOT_ITEM_FILE:
+        return 1;
+    case SPOT_ITEM_FOLDER:
+        return 2;
+    default:
+        return 3;
+    }
+}
+
+wchar_t const* ResultGlyph(spot_item_kind kind) {
+    switch (kind) {
+    case SPOT_ITEM_APP:
+        return L"\uE71D";
+    case SPOT_ITEM_FOLDER:
+        return L"\uE8B7";
+    case SPOT_ITEM_WEB:
+        return L"\uE774";
+    default:
+        return L"\uE8A5";
+    }
+}
 /* 无边框窗口只能靠窗口区域做圆角，半径与 XAML 里的视觉圆角保持一致。 */
 constexpr int kWindowCornerRadius = 14;
 
@@ -69,13 +100,14 @@ LauncherWindow::LauncherWindow() {
     query_glow_ = FindNamed<Border>(root_, L"QueryGlow");
     results_separator_ = FindNamed<Border>(root_, L"ResultsSeparator");
     query_box_ = FindNamed<TextBox>(root_, L"QueryBox");
-    results_list_ = FindNamed<ListView>(root_, L"ResultsList");
+    results_scroll_ = FindNamed<ScrollViewer>(root_, L"ResultsScroll");
     empty_state_ = FindNamed<StackPanel>(root_, L"EmptyState");
     empty_state_text_ = FindNamed<TextBlock>(root_, L"EmptyStateText");
     footer_hint_ = FindNamed<TextBlock>(root_, L"FooterHint");
 
     ApplyChrome();
     ApplyLocalizedText();
+    BuildResultSections();
     BindEvents();
     BuildMotion();
     ApplyTheme(AppServices::Instance().theme());
@@ -108,7 +140,7 @@ LauncherWindow::LauncherWindow() {
         });
     dispatcher.TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak_self] {
         if (const auto self = weak_self.get()) {
-            self->WarmResultRows();
+            self->WarmResultTiles();
         }
     });
 }
@@ -219,21 +251,13 @@ void LauncherWindow::ApplyTheme(ThemeChoice choice) {
 
 void LauncherWindow::BindEvents() {
     query_box_.TextChanged({this, &LauncherWindow::OnQueryTextChanged});
-    query_box_.KeyDown({this, &LauncherWindow::OnQueryKeyDown});
+    query_box_.PreviewKeyDown({this, &LauncherWindow::OnQueryKeyDown});
     query_box_.GotFocus({this, &LauncherWindow::OnQueryGotFocus});
     query_box_.LostFocus({this, &LauncherWindow::OnQueryLostFocus});
-    results_list_.ItemClick({this, &LauncherWindow::OnResultClicked});
     window_.Activated({this, &LauncherWindow::OnActivated});
 }
 
 void LauncherWindow::BuildMotion() {
-    /* 结果增删用 WinUI 主题过渡：新条目淡入、旧条目淡出，不需要手写计时器。 */
-    TransitionCollection transitions;
-    if (AnimationsEnabled()) {
-        transitions.Append(AddDeleteThemeTransition{});
-    }
-    results_list_.ItemContainerTransitions(transitions);
-
     /* 锚点靠近搜索行；只设置终值，让被打断的动画能从当前画面接续。 */
     panel_transform_ = CompositeTransform{};
     root_.RenderTransform(panel_transform_);
@@ -358,13 +382,21 @@ void LauncherWindow::ActuallyHide() {
     if (view_model_) {
         view_model_->Reset();
     }
-    results_list_.Items().Clear();
-    for (auto& [id, row] : rows_) {
-        (void)id;
-        spare_rows_.push_back(std::move(row));
+    SelectResult(std::nullopt);
+    for (auto& section : sections_) {
+        section.grid.Children().Clear();
+        section.container.Visibility(Visibility::Collapsed);
     }
-    rows_.clear();
+    for (auto& entry : tiles_) {
+        spare_tiles_.push_back(std::move(entry.second));
+    }
+    tiles_.clear();
     rendered_items_.clear();
+    row_starts_.clear();
+    results_current_ = false;
+    navigating_results_ = false;
+    results_scroll_.ChangeView(nullptr, 0.0, nullptr, true);
+    results_scroll_.Visibility(Visibility::Collapsed);
     icons_->Update({});
     empty_state_.Visibility(Visibility::Collapsed);
     results_separator_.Visibility(Visibility::Collapsed);
@@ -478,69 +510,74 @@ void LauncherWindow::OnQueryLostFocus(IInspectable const&, RoutedEventArgs const
     AnimateFocusGlow(false);
 }
 
-LauncherWindow::ResultRow LauncherWindow::CreateResultRow() {
-    ResultRow row;
-    Grid content;
-    content.ColumnSpacing(12);
-    content.VerticalAlignment(VerticalAlignment::Center);
-
-    ColumnDefinition icon_column;
-    icon_column.Width(GridLengthHelper::Auto());
-    ColumnDefinition text_column;
-    text_column.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
-    ColumnDefinition badge_column;
-    badge_column.Width(GridLengthHelper::Auto());
-    content.ColumnDefinitions().Append(icon_column);
-    content.ColumnDefinitions().Append(text_column);
-    content.ColumnDefinitions().Append(badge_column);
-
-    row.icon.Width(32);
-    row.icon.Height(32);
-    content.Children().Append(row.icon);
-
-    StackPanel text;
-    text.Spacing(2);
-    text.VerticalAlignment(VerticalAlignment::Center);
-    row.title.FontSize(15);
-    row.title.TextTrimming(TextTrimming::CharacterEllipsis);
-    text.Children().Append(row.title);
-    row.subtitle.FontSize(12);
-    row.subtitle.Opacity(0.6);
-    row.subtitle.TextTrimming(TextTrimming::CharacterEllipsis);
-    text.Children().Append(row.subtitle);
-    Grid::SetColumn(text, 1);
-    content.Children().Append(text);
-
-    row.badge.FontSize(11);
-    row.badge.Opacity(0.45);
-    row.badge.VerticalAlignment(VerticalAlignment::Center);
-    Grid::SetColumn(row.badge, 2);
-    content.Children().Append(row.badge);
-
-    row.container.Content(content);
-    row.container.Padding({12, 8, 12, 8});
-    row.container.Margin({0, 2, 0, 2});
-    row.container.CornerRadius({kItemCornerRadius, kItemCornerRadius, kItemCornerRadius, kItemCornerRadius});
-    row.container.HorizontalContentAlignment(HorizontalAlignment::Stretch);
-    return row;
+void LauncherWindow::BuildResultSections() {
+    auto const resources = root_.Resources();
+    result_tile_template_ = resources.Lookup(box_value(L"ResultTileTemplate")).as<DataTemplate>();
+    auto const section_template = resources.Lookup(box_value(L"ResultSectionTemplate")).as<DataTemplate>();
+    auto const host = FindNamed<StackPanel>(root_, L"ResultSections");
+    auto const& strings = AppServices::Instance().strings();
+    for (std::size_t i = 0; i < sections_.size(); ++i) {
+        auto& section = sections_[i];
+        section.container = section_template.LoadContent().as<FrameworkElement>();
+        auto const title = FindNamed<TextBlock>(section.container, L"SectionTitle");
+        title.Text(hstring{strings.Get(kSectionLabels[i])});
+        Automation::AutomationProperties::SetHeadingLevel(title, Automation::Peers::AutomationHeadingLevel::Level1);
+        section.grid = FindNamed<Grid>(section.container, L"SectionGrid");
+        section.divider = FindNamed<Border>(section.container, L"SectionDivider");
+        section.container.Visibility(Visibility::Collapsed);
+        for (std::size_t column = 0; column < kResultColumns; ++column) {
+            ColumnDefinition definition;
+            definition.Width(GridLengthHelper::FromValueAndType(1.0, GridUnitType::Star));
+            section.grid.ColumnDefinitions().Append(definition);
+        }
+        host.Children().Append(section.container);
+    }
 }
 
-void LauncherWindow::WarmResultRows() {
-    /* 空闲时每次只准备一行，把首次控件激活开销移出第一次输入。 */
+LauncherWindow::ResultTile LauncherWindow::CreateResultTile() {
+    ResultTile tile;
+    tile.button = result_tile_template_.LoadContent().as<Button>();
+    tile.icon = FindNamed<Image>(tile.button, L"TileIcon");
+    tile.fallback = FindNamed<FontIcon>(tile.button, L"TileFallback");
+    tile.title = FindNamed<TextBlock>(tile.button, L"TileTitle");
+    tile.highlight = FindNamed<Grid>(tile.button, L"TileHighlight");
+    tile.highlight_scale = tile.highlight.RenderTransform().as<ScaleTransform>();
+    tile.icon_offset = FindNamed<Grid>(tile.button, L"TileIconSurface").RenderTransform().as<TranslateTransform>();
+    auto const placeholder = FindNamed<Border>(tile.button, L"TilePlaceholder");
+    tile.icon.RegisterPropertyChangedCallback(
+        Image::SourceProperty(), [weak = make_weak(placeholder)](auto const& sender, auto const&) {
+            if (const auto layer = weak.get()) {
+                layer.Visibility(sender.template as<Image>().Source() ? Visibility::Collapsed : Visibility::Visible);
+            }
+        });
+    tile.button.Click({this, &LauncherWindow::OnResultClicked});
+    tile.button.DoubleTapped({this, &LauncherWindow::OnResultDoubleTapped});
+    return tile;
+}
+
+void LauncherWindow::WarmResultTiles() {
     if (visible_ || !view_model_) {
         return;
     }
-    const auto limit = std::min(kWarmRowCount, AppServices::Instance().coordinator().max_results());
-    if (spare_rows_.size() >= limit) {
+    const auto limit = std::min(kWarmTileCount, AppServices::Instance().coordinator().max_results());
+    if (spare_tiles_.size() >= limit) {
         return;
     }
-    spare_rows_.push_back(CreateResultRow());
+    spare_tiles_.push_back(CreateResultTile());
     auto weak_self = get_weak();
     window_.DispatcherQueue().TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak_self] {
         if (const auto self = weak_self.get()) {
-            self->WarmResultRows();
+            self->WarmResultTiles();
         }
     });
+}
+
+void LauncherWindow::DetachTile(ResultTile const& tile) {
+    auto const children = sections_[tile.section].grid.Children();
+    std::uint32_t position = 0;
+    if (children.IndexOf(tile.button, position)) {
+        children.RemoveAt(position);
+    }
 }
 
 void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& items) {
@@ -548,66 +585,96 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
         return;
     }
     const auto started = std::chrono::steady_clock::now();
-    auto list = results_list_.Items();
+    std::array<std::vector<std::reference_wrapper<spot::ui::LauncherItem const>>, kSectionLabels.size()> grouped;
     std::unordered_set<std::uint64_t> wanted;
-    for (const auto& item : items) {
+    for (auto const& item : items) {
+        grouped[ResultSectionIndex(item.kind)].push_back(std::cref(item));
         wanted.insert(item.id);
     }
-    /* 当前查询不再需要的行先回收，供新的 ID 复用；总控件数保持在结果规模内。 */
-    for (auto row = rows_.begin(); row != rows_.end();) {
-        if (!wanted.contains(row->first)) {
-            spare_rows_.push_back(std::move(row->second));
-            row = rows_.erase(row);
-        } else {
-            ++row;
-        }
+    /* Result IDs keep their controls and selection through progressive batches. */
+    const auto previous = selected_index_ ? std::optional{rendered_items_[*selected_index_].id} : std::nullopt;
+    if (previous && !wanted.contains(*previous)) {
+        SelectResult(std::nullopt);
     }
-    std::unordered_map<std::uint64_t, ResultRow> next_rows;
-    std::vector<IconProvider::Request> icon_requests;
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        auto const& item = items[i];
-        auto found = rows_.find(item.id);
-        if (found == rows_.end() && spare_rows_.empty()) {
-            spare_rows_.push_back(CreateResultRow());
+    for (auto it = tiles_.begin(); it != tiles_.end();) {
+        if (wanted.contains(it->first)) {
+            ++it;
+            continue;
         }
-        ResultRow row = found != rows_.end() ? std::move(found->second) : std::move(spare_rows_.back());
-        if (found == rows_.end()) {
-            spare_rows_.pop_back();
-        }
-        row.title.Text(hstring{item.title});
-        row.subtitle.Text(hstring{item.subtitle});
-        row.subtitle.Visibility(item.subtitle.empty() ? Visibility::Collapsed : Visibility::Visible);
-        row.badge.Text(hstring{item.badge});
-        row.badge.Visibility(item.badge.empty() ? Visibility::Collapsed : Visibility::Visible);
-        icon_requests.push_back({item.target, row.icon});
+        DetachTile(it->second);
+        spare_tiles_.push_back(std::move(it->second));
+        it = tiles_.erase(it);
+    }
 
-        /* 只移动/插入发生变化的行；L1/L2 同一批结果不会反复 Clear 和重播动效。 */
-        const auto position = static_cast<std::uint32_t>(i);
-        if (position >= list.Size() || list.GetAt(position) != row.container) {
-            std::uint32_t previous = 0;
-            if (list.IndexOf(row.container, previous)) {
-                list.RemoveAt(previous);
+    rendered_items_.clear();
+    rendered_items_.reserve(items.size());
+    row_starts_.clear();
+    std::vector<IconProvider::Request> icons;
+    icons.reserve(items.size());
+    std::optional<std::size_t> retained;
+    for (std::size_t section_index = 0; section_index < sections_.size(); ++section_index) {
+        auto const& section = sections_[section_index];
+        auto const& group = grouped[section_index];
+        section.container.Visibility(group.empty() ? Visibility::Collapsed : Visibility::Visible);
+        section.divider.Visibility(rendered_items_.empty() ? Visibility::Collapsed : Visibility::Visible);
+        auto const rows = section.grid.RowDefinitions();
+        const auto row_count = (group.size() + kResultColumns - 1) / kResultColumns;
+        while (rows.Size() < row_count) {
+            RowDefinition definition;
+            definition.Height(GridLengthHelper::Auto());
+            rows.Append(definition);
+        }
+        while (rows.Size() > row_count) {
+            rows.RemoveAtEnd();
+        }
+        for (std::size_t position = 0; position < group.size(); ++position) {
+            auto const& item = group[position].get();
+            const std::size_t index = rendered_items_.size();
+            if (position % kResultColumns == 0) {
+                row_starts_.push_back(index);
             }
-            list.InsertAt(position, row.container);
+            auto it = tiles_.find(item.id);
+            if (it == tiles_.end()) {
+                if (spare_tiles_.empty()) {
+                    spare_tiles_.push_back(CreateResultTile());
+                }
+                it = tiles_.emplace(item.id, std::move(spare_tiles_.back())).first;
+                spare_tiles_.pop_back();
+                AnimateTile(it->second, false, false);
+                section.grid.Children().Append(it->second.button);
+            } else if (it->second.section != section_index) {
+                DetachTile(it->second);
+                section.grid.Children().Append(it->second.button);
+            }
+            auto& tile = it->second;
+            tile.section = section_index;
+            tile.button.Tag(box_value(static_cast<std::uint32_t>(index)));
+            const hstring title{item.title};
+            tile.title.Text(title);
+            Automation::AutomationProperties::SetName(tile.button, title);
+            ToolTipService::SetToolTip(tile.button, box_value(item.target.empty() ? title : hstring{item.target}));
+            tile.fallback.Glyph(ResultGlyph(item.kind));
+            Grid::SetColumn(tile.button, static_cast<int>(position % kResultColumns));
+            Grid::SetRow(tile.button, static_cast<int>(position / kResultColumns));
+            icons.push_back({item.target, tile.icon});
+            rendered_items_.push_back(item);
+            if (item.id == previous) {
+                retained = index;
+            }
         }
-        next_rows.emplace(item.id, std::move(row));
     }
-    while (list.Size() > items.size()) {
-        list.RemoveAtEnd();
-    }
-    rows_ = std::move(next_rows);
-    rendered_items_ = items;
-    rendered_query_ = query_box_.Text();
-    icons_->Update(icon_requests);
-    results_list_.SelectedIndex(items.empty() ? -1 : view_model_->selected_index());
-
+    row_starts_.push_back(rendered_items_.size());
+    results_current_ = true;
     const bool has_results = !items.empty();
+    results_scroll_.Visibility(has_results ? Visibility::Visible : Visibility::Collapsed);
+    selected_index_ = retained;
+    SelectResult(has_results ? std::optional{navigating_results_ && retained ? *retained : std::size_t{0}}
+                             : std::nullopt);
+    icons_->Update(icons);
     results_separator_.Visibility(has_results ? Visibility::Visible : Visibility::Collapsed);
     footer_hint_.Visibility(has_results ? Visibility::Visible : Visibility::Collapsed);
 
-    /* 空状态只在用户输入过内容时提示，空面板保持干净（Spotlight 的样子）。 */
-    const bool has_query = query_box_.Text().size() > 0;
-    const bool show_empty = !has_results && has_query;
+    const bool show_empty = !has_results && !query_box_.Text().empty();
     const bool was_empty_visible = empty_state_.Visibility() == Visibility::Visible;
     empty_state_.Visibility(show_empty ? Visibility::Visible : Visibility::Collapsed);
     if (show_empty && !was_empty_visible) {
@@ -615,7 +682,102 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
     }
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started);
-    SPOT_LOG_DEBUG("result render: %zu rows, %lld us", items.size(), static_cast<long long>(elapsed.count()));
+    SPOT_LOG_DEBUG("result render: %zu tiles, %lld us", items.size(), static_cast<long long>(elapsed.count()));
+}
+
+void LauncherWindow::AnimateTile(ResultTile& tile, bool selected, bool animate) {
+    const double opacity = tile.highlight.Opacity();
+    const double scale = tile.highlight_scale.ScaleX();
+    const double offset = tile.icon_offset.Y();
+    if (tile.motion) {
+        tile.motion.Stop();
+        tile.motion = nullptr;
+    }
+    const double target_opacity = selected ? 1.0 : 0.0;
+    const double target_scale = selected ? 1.0 : 0.72;
+    const double target_offset = selected ? -4.0 : 0.0;
+    tile.highlight.Opacity(target_opacity);
+    tile.highlight_scale.ScaleX(target_scale);
+    tile.icon_offset.Y(target_offset);
+    if (!animate) {
+        return;
+    }
+    tile.motion = Storyboard{};
+    auto const ease = EaseOut();
+    auto add = [&](DependencyObject const& target, wchar_t const* property, double from, double to) {
+        DoubleAnimation animation;
+        animation.From(from);
+        animation.To(to);
+        animation.Duration(Milliseconds(selected ? 175 : 120));
+        animation.EasingFunction(ease);
+        animation.FillBehavior(FillBehavior::Stop);
+        Storyboard::SetTarget(animation, target);
+        Storyboard::SetTargetProperty(animation, property);
+        tile.motion.Children().Append(animation);
+    };
+    add(tile.highlight, L"Opacity", opacity, target_opacity);
+    add(tile.highlight_scale, L"ScaleX", scale, target_scale);
+    add(tile.icon_offset, L"Y", offset, target_offset);
+    tile.motion.Begin();
+}
+
+void LauncherWindow::SelectResult(std::optional<std::size_t> index, bool scroll) {
+    if (selected_index_ != index) {
+        const bool animate = visible_ && AnimationsEnabled();
+        if (selected_index_) {
+            AnimateTile(tiles_.at(rendered_items_[*selected_index_].id), false, animate);
+        }
+        selected_index_ = index;
+        if (selected_index_) {
+            AnimateTile(tiles_.at(rendered_items_[*selected_index_].id), true, animate);
+        }
+    }
+    if (scroll && selected_index_) {
+        tiles_.at(rendered_items_[*selected_index_].id).button.StartBringIntoView();
+    }
+}
+
+void LauncherWindow::MoveGridSelection(winrt::Windows::System::VirtualKey key) {
+    if (!results_current_ || !selected_index_) {
+        return;
+    }
+    using winrt::Windows::System::VirtualKey;
+    const auto index = *selected_index_;
+    const auto next_row = std::upper_bound(row_starts_.begin(), row_starts_.end(), index);
+    const auto row = next_row - 1;
+    const auto column = index - *row;
+    navigating_results_ = true;
+    switch (key) {
+    case VirtualKey::Left:
+        if (index > *row) {
+            SelectResult(index - 1, true);
+        }
+        break;
+    case VirtualKey::Right:
+        if (index + 1 < *next_row) {
+            SelectResult(index + 1, true);
+        }
+        break;
+    case VirtualKey::Up:
+        if (row != row_starts_.begin()) {
+            SelectResult(std::min(*(row - 1) + column, *row - 1), true);
+        } else {
+            navigating_results_ = false;
+        }
+        break;
+    case VirtualKey::Down:
+        if (next_row + 1 != row_starts_.end()) {
+            SelectResult(std::min(*next_row + column, *(next_row + 1) - 1), true);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+std::optional<std::size_t> LauncherWindow::ResultIndex(IInspectable const& sender) const {
+    const auto index = unbox_value<std::uint32_t>(sender.as<Button>().Tag());
+    return results_current_ && index < rendered_items_.size() ? std::optional<std::size_t>{index} : std::nullopt;
 }
 
 void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArgs const&) {
@@ -626,7 +788,10 @@ void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArg
     auto const text = query_box_.Text();
     /* 立即丢弃过期图标排队项；新批次到来后再绑定当前结果。 */
     icons_->Update({});
-    results_list_.SelectedIndex(-1);
+    SelectResult(std::nullopt);
+    results_current_ = false;
+    navigating_results_ = false;
+    results_scroll_.ChangeView(nullptr, 0.0, nullptr, true);
     view_model_->OnQueryChanged(std::wstring_view{text.c_str(), text.size()});
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started);
@@ -638,22 +803,26 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventAr
         return;
     }
 
-    switch (args.Key()) {
-    case winrt::Windows::System::VirtualKey::Enter:
-        InvokeSelection(results_list_.SelectedIndex());
+    using winrt::Windows::System::VirtualKey;
+    switch (const auto key = args.Key()) {
+    case VirtualKey::Enter:
+        InvokeSelection(selected_index_);
         args.Handled(true);
         break;
-    case winrt::Windows::System::VirtualKey::Down:
-        view_model_->MoveSelection(1);
-        results_list_.SelectedIndex(view_model_->selected_index());
-        args.Handled(true);
+    case VirtualKey::Left:
+    case VirtualKey::Right:
+        if (!navigating_results_) {
+            break;
+        }
+        [[fallthrough]];
+    case VirtualKey::Up:
+    case VirtualKey::Down:
+        if (results_current_ && selected_index_) {
+            MoveGridSelection(key);
+            args.Handled(true);
+        }
         break;
-    case winrt::Windows::System::VirtualKey::Up:
-        view_model_->MoveSelection(-1);
-        results_list_.SelectedIndex(view_model_->selected_index());
-        args.Handled(true);
-        break;
-    case winrt::Windows::System::VirtualKey::Escape:
+    case VirtualKey::Escape:
         Hide();
         args.Handled(true);
         break;
@@ -662,11 +831,16 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventAr
     }
 }
 
-void LauncherWindow::OnResultClicked(IInspectable const&, ItemClickEventArgs const& args) {
-    std::uint32_t index = 0;
-    if (results_list_.Items().IndexOf(args.ClickedItem(), index)) {
-        InvokeSelection(static_cast<int>(index));
+void LauncherWindow::OnResultClicked(IInspectable const& sender, RoutedEventArgs const&) {
+    if (const auto index = ResultIndex(sender)) {
+        navigating_results_ = true;
+        SelectResult(index);
     }
+}
+
+void LauncherWindow::OnResultDoubleTapped(IInspectable const& sender, Input::DoubleTappedRoutedEventArgs const& args) {
+    InvokeSelection(ResultIndex(sender));
+    args.Handled(true);
 }
 
 void LauncherWindow::OnActivated(IInspectable const&, WindowActivatedEventArgs const& args) {
@@ -678,16 +852,11 @@ void LauncherWindow::OnActivated(IInspectable const&, WindowActivatedEventArgs c
     query_box_.Focus(FocusState::Programmatic);
 }
 
-void LauncherWindow::InvokeSelection(int index) {
-    if (!view_model_ || index < 0 || rendered_query_ != query_box_.Text()) {
+void LauncherWindow::InvokeSelection(std::optional<std::size_t> index) {
+    if (!view_model_ || !results_current_ || !index || *index >= rendered_items_.size()) {
         return;
     }
-
-    if (static_cast<std::size_t>(index) >= rendered_items_.size()) {
-        return;
-    }
-
-    auto const& item = rendered_items_[static_cast<std::size_t>(index)];
+    auto const& item = rendered_items_[*index];
     if (item.target.empty()) {
         return;
     }
