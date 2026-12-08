@@ -63,11 +63,8 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     struct ResultTile {
         winrt::Microsoft::UI::Xaml::Controls::Button button{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::Image icon{nullptr};
-        winrt::Microsoft::UI::Xaml::Controls::FontIcon fallback{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::TextBlock title{nullptr};
-        winrt::Microsoft::UI::Xaml::FrameworkElement highlight{nullptr};
-        winrt::Microsoft::UI::Xaml::Media::ScaleTransform highlight_scale{nullptr};
-        winrt::Microsoft::UI::Xaml::Media::TranslateTransform icon_offset{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::Border highlight{nullptr};
         winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard motion{nullptr};
         std::size_t section = 0;
     };

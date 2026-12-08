@@ -53,18 +53,6 @@ std::size_t ResultSectionIndex(spot_item_kind kind) {
     }
 }
 
-wchar_t const* ResultGlyph(spot_item_kind kind) {
-    switch (kind) {
-    case SPOT_ITEM_APP:
-        return L"\uE71D";
-    case SPOT_ITEM_FOLDER:
-        return L"\uE8B7";
-    case SPOT_ITEM_WEB:
-        return L"\uE774";
-    default:
-        return L"\uE8A5";
-    }
-}
 /* 无边框窗口只能靠窗口区域做圆角，半径与 XAML 里的视觉圆角保持一致。 */
 constexpr int kWindowCornerRadius = 14;
 
@@ -538,18 +526,8 @@ LauncherWindow::ResultTile LauncherWindow::CreateResultTile() {
     ResultTile tile;
     tile.button = result_tile_template_.LoadContent().as<Button>();
     tile.icon = FindNamed<Image>(tile.button, L"TileIcon");
-    tile.fallback = FindNamed<FontIcon>(tile.button, L"TileFallback");
     tile.title = FindNamed<TextBlock>(tile.button, L"TileTitle");
-    tile.highlight = FindNamed<Grid>(tile.button, L"TileHighlight");
-    tile.highlight_scale = tile.highlight.RenderTransform().as<ScaleTransform>();
-    tile.icon_offset = FindNamed<Grid>(tile.button, L"TileIconSurface").RenderTransform().as<TranslateTransform>();
-    auto const placeholder = FindNamed<Border>(tile.button, L"TilePlaceholder");
-    tile.icon.RegisterPropertyChangedCallback(
-        Image::SourceProperty(), [weak = make_weak(placeholder)](auto const& sender, auto const&) {
-            if (const auto layer = weak.get()) {
-                layer.Visibility(sender.template as<Image>().Source() ? Visibility::Collapsed : Visibility::Visible);
-            }
-        });
+    tile.highlight = FindNamed<Border>(tile.button, L"TileHighlight");
     tile.button.Click({this, &LauncherWindow::OnResultClicked});
     tile.button.DoubleTapped({this, &LauncherWindow::OnResultDoubleTapped});
     return tile;
@@ -653,7 +631,6 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
             tile.title.Text(title);
             Automation::AutomationProperties::SetName(tile.button, title);
             ToolTipService::SetToolTip(tile.button, box_value(item.target.empty() ? title : hstring{item.target}));
-            tile.fallback.Glyph(ResultGlyph(item.kind));
             Grid::SetColumn(tile.button, static_cast<int>(position % kResultColumns));
             Grid::SetRow(tile.button, static_cast<int>(position / kResultColumns));
             icons.push_back({item.target, tile.icon});
@@ -686,38 +663,28 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
 }
 
 void LauncherWindow::AnimateTile(ResultTile& tile, bool selected, bool animate) {
+    constexpr double kSelectedOpacity = 0.27;
     const double opacity = tile.highlight.Opacity();
-    const double scale = tile.highlight_scale.ScaleX();
-    const double offset = tile.icon_offset.Y();
     if (tile.motion) {
         tile.motion.Stop();
         tile.motion = nullptr;
     }
-    const double target_opacity = selected ? 1.0 : 0.0;
-    const double target_scale = selected ? 1.0 : 0.72;
-    const double target_offset = selected ? -4.0 : 0.0;
-    tile.highlight.Opacity(target_opacity);
-    tile.highlight_scale.ScaleX(target_scale);
-    tile.icon_offset.Y(target_offset);
-    if (!animate) {
+    const double target = selected ? kSelectedOpacity : 0.0;
+    tile.highlight.Opacity(target);
+    if (!animate || opacity == target) {
         return;
     }
+    /* 从当前透明度接续，快速反向切换时无需先跳回起点。 */
+    DoubleAnimation fade;
+    fade.From(opacity);
+    fade.To(target);
+    fade.Duration(Milliseconds(selected ? 150 : 115));
+    fade.EasingFunction(EaseOut());
+    fade.FillBehavior(FillBehavior::Stop);
+    Storyboard::SetTarget(fade, tile.highlight);
+    Storyboard::SetTargetProperty(fade, L"Opacity");
     tile.motion = Storyboard{};
-    auto const ease = EaseOut();
-    auto add = [&](DependencyObject const& target, wchar_t const* property, double from, double to) {
-        DoubleAnimation animation;
-        animation.From(from);
-        animation.To(to);
-        animation.Duration(Milliseconds(selected ? 175 : 120));
-        animation.EasingFunction(ease);
-        animation.FillBehavior(FillBehavior::Stop);
-        Storyboard::SetTarget(animation, target);
-        Storyboard::SetTargetProperty(animation, property);
-        tile.motion.Children().Append(animation);
-    };
-    add(tile.highlight, L"Opacity", opacity, target_opacity);
-    add(tile.highlight_scale, L"ScaleX", scale, target_scale);
-    add(tile.icon_offset, L"Y", offset, target_offset);
+    tile.motion.Children().Append(fade);
     tile.motion.Begin();
 }
 

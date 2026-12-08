@@ -35,31 +35,25 @@
                 CornerRadius="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                 VerticalContentAlignment="Stretch" Background="Transparent" AllowFocusOnInteraction="False"
                 IsTabStop="False">
+                <Button.Resources>
+                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="Transparent" />
+                </Button.Resources>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="64" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Grid x:Name="TileHighlight" Width="72" Height="54" Margin="0,0,0,1"
-                        HorizontalAlignment="Center" VerticalAlignment="Bottom" IsHitTestVisible="False"
-                        Opacity="0" RenderTransformOrigin="0.5,1">
-                        <Grid.RenderTransform>
-                            <ScaleTransform ScaleX="0.72" />
-                        </Grid.RenderTransform>
-                        <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="15" Opacity="0.22" />
-                        <Border Width="22" Height="3" Margin="0,0,0,4" HorizontalAlignment="Center"
-                            VerticalAlignment="Bottom" Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="1.5" />
-                    </Grid>
-                    <Grid x:Name="TileIconSurface" Width="48" Height="48" HorizontalAlignment="Center"
-                        VerticalAlignment="Center" IsHitTestVisible="False">
-                        <Grid.RenderTransform>
-                            <TranslateTransform />
-                        </Grid.RenderTransform>
-                        <Border x:Name="TilePlaceholder" Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="11">
-                            <FontIcon x:Name="TileFallback" FontSize="25" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Border>
-                        <Image x:Name="TileIcon" Stretch="Uniform" />
-                    </Grid>
+                    <Border Width="60" Height="60" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        CornerRadius="13" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                        Background="{ThemeResource ControlFillColorSecondaryBrush}" IsHitTestVisible="False">
+                        <Grid>
+                            <Border x:Name="TileHighlight" Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                CornerRadius="12" Opacity="0" />
+                            <Image x:Name="TileIcon" Width="48" Height="48" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" Stretch="Uniform" />
+                        </Grid>
+                    </Border>
                     <TextBlock x:Name="TileTitle" Grid.Row="1" Margin="4,2,4,0" FontSize="12" MaxLines="2"
                         TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
                 </Grid>
