@@ -4,7 +4,6 @@
 
 #include <chrono>
 #include <cstdio>
-#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,15 +51,6 @@ spot::ui::Strings BuildStrings() {
 std::uint64_t NowUnixSeconds() {
     using namespace std::chrono;
     return static_cast<std::uint64_t>(duration_cast<seconds>(system_clock::now().time_since_epoch()).count());
-}
-
-/* Remove this target's pre-normalization cache key while refreshing old installs. */
-std::uint64_t LegacyAppId(std::string_view target) {
-    std::uint64_t hash = 1469598103934665603ull;
-    for (const unsigned char ch : target) {
-        hash = (hash ^ ch) * 1099511628211ull;
-    }
-    return hash == 0 ? 1 : hash;
 }
 
 } // namespace
@@ -159,6 +149,10 @@ AppServices::~AppServices() {
     if (index_alive_) {
         index_alive_->store(false, std::memory_order_release);
     }
+    if (app_index_worker_.joinable()) {
+        app_index_worker_.request_stop();
+        app_index_worker_.join();
+    }
     if (coordinator_) {
         coordinator_->Shutdown();
     }
@@ -173,102 +167,75 @@ AppServices::~AppServices() {
     index_.reset();
     cache_.reset();
     engine_.reset();
-    index_storage_.clear();
-    index_storage_.shrink_to_fit();
     index_alive_.reset();
     configuration_.reset();
     paths_.reset();
     spot::platform::ShutdownLogging();
 }
 
-struct AppServices::IndexTask {
-    AppServices* owner = nullptr;
-    std::shared_ptr<std::atomic<bool>> alive;
-};
-
 void AppServices::StartAppIndexing() {
-    auto* task = new (std::nothrow) IndexTask{this, index_alive_};
-    if (task == nullptr) {
-        return;
-    }
-    const spot_status status = pool_->submit(&AppServices::RunIndexTask, task, nullptr);
-    if (!spot_status_ok(status)) {
-        delete task;
-        SPOT_LOG_WARN("应用索引任务提交失败（%s）", spot_status_name(status));
-    }
-}
-
-void AppServices::RunIndexTask(void* user, const spot_cancel_source* cancel) {
-    std::unique_ptr<IndexTask> task(static_cast<IndexTask*>(user));
-    if (cancel != nullptr && spot_cancel_source_is_cancelled(cancel)) {
-        return;
-    }
-    if (!task->alive->load(std::memory_order_acquire)) {
-        return;
-    }
-    task->owner->IndexInstalledApps();
-}
-
-void AppServices::IndexInstalledApps() {
-    const auto started = std::chrono::steady_clock::now();
-    const std::vector<spot::services::DiscoveredApp> apps = spot::services::DiscoverInstalledApps();
-
-    /* 一次 reserve 后不再增长：字符串地址稳定，才能安全地借用给 L1 引擎。 */
-    index_storage_.clear();
-    index_storage_.reserve(apps.size() * 3);
-    for (const spot::services::DiscoveredApp& app : apps) {
-        index_storage_.push_back(app.title);
-        index_storage_.push_back(app.target);
-        index_storage_.push_back(app.keywords);
-    }
-
-    std::size_t indexed = 0;
-    std::vector<spot_index_entry> persist;
-    persist.reserve(apps.size());
-    for (std::size_t i = 0; i < apps.size(); ++i) {
-        const std::string& title = index_storage_[i * 3];
-        const std::string& target = index_storage_[i * 3 + 1];
-        const std::string& keywords = index_storage_[i * 3 + 2];
-        const std::uint64_t id = spot::platform::StablePathId(target);
-        const std::uint64_t legacy_id = LegacyAppId(target);
-        if (index_ && legacy_id != id) {
-            index_->remove(legacy_id);
+    const auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    const auto alive = index_alive_;
+    app_index_worker_ = std::jthread([this, dispatcher, alive](std::stop_token stop) {
+        using Catalog = std::vector<spot::services::DiscoveredApp>;
+        std::shared_ptr<const Catalog> published;
+        bool persisted = false;
+        try {
+            spot::services::WatchInstalledApps(stop, [&](Catalog apps, bool complete) {
+                if (!complete && published) {
+                    return; // Keep the last catalog if the Shell namespace is temporarily unavailable.
+                }
+                const bool changed = !published || *published != apps;
+                if (!changed && persisted) {
+                    return;
+                }
+                auto next = std::make_shared<const Catalog>(std::move(apps));
+                std::vector<spot_item> memory;
+                std::vector<spot_index_entry> disk;
+                memory.reserve(next->size());
+                disk.reserve(next->size());
+                for (const auto& app : *next) {
+                    spot_item item{};
+                    item.id = spot::services::StableAppId(app.target);
+                    item.kind = SPOT_ITEM_APP;
+                    item.title = spot::interop::View(app.title);
+                    item.target = spot::interop::View(app.target);
+                    item.keywords = spot::interop::View(app.keywords);
+                    memory.push_back(item);
+                    disk.push_back({item.id, item.kind, item.title, item.subtitle, item.target, item.keywords, 0, 0});
+                }
+                const bool invalidate_cache = published && changed;
+                if (changed) {
+                    const auto status = engine_->replace(memory, next);
+                    if (status != SPOT_OK) {
+                        SPOT_LOG_WARN("应用内存索引刷新失败（%s）", spot_status_name(status));
+                        return;
+                    }
+                    published = next;
+                }
+                const bool syncing = complete && index_ != nullptr;
+                const auto status = syncing ? index_->replace_kind(SPOT_ITEM_APP, disk) : SPOT_OK;
+                persisted = complete && status == SPOT_OK;
+                if (syncing && !persisted) {
+                    SPOT_LOG_WARN("应用持久化索引刷新失败（%s）", spot_status_name(status));
+                }
+                if (changed || (syncing && persisted)) {
+                    SPOT_LOG_INFO("应用发现完成：%zu 个，目录完整=%d，持久化=%d", next->size(), complete, persisted);
+                    dispatcher.TryEnqueue([this, alive, invalidate_cache] {
+                        if (!alive->load(std::memory_order_acquire)) {
+                            return;
+                        }
+                        if (invalidate_cache) {
+                            cache_->clear();
+                        }
+                        coordinator_->Refresh();
+                    });
+                }
+            });
+        } catch (const std::exception& error) {
+            SPOT_LOG_WARN("应用发现线程失败：%s", error.what());
         }
-
-        spot_item item{};
-        item.id = id;
-        item.kind = SPOT_ITEM_APP;
-        item.title = spot_str_from(title.data(), title.size());
-        item.subtitle = spot_str_empty();
-        item.target = spot_str_from(target.data(), target.size());
-        item.keywords = spot_str_from(keywords.data(), keywords.size());
-
-        if (spot_status_ok(engine_->add(item))) {
-            ++indexed;
-        }
-
-        /* 同步落一份到 L2：重启后内存索引还没填满时也能立刻命中。 */
-        spot_index_entry entry{};
-        entry.id = id;
-        entry.kind = SPOT_ITEM_APP;
-        entry.title = item.title;
-        entry.subtitle = spot_str_empty();
-        entry.target = item.target;
-        entry.keywords = item.keywords;
-        persist.push_back(entry);
-    }
-
-    if (index_ && !persist.empty()) {
-        const spot_status status = index_->upsert(persist.data(), persist.size());
-        if (!spot_status_ok(status)) {
-            SPOT_LOG_WARN("写入 L2 索引失败（%s）", spot_status_name(status));
-        }
-    }
-
-    const auto elapsed =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
-    SPOT_LOG_INFO("应用发现完成：发现 %zu 个，入索引 %zu 个，L2 条目数 %zu，耗时 %lld ms", apps.size(), indexed,
-                  index_ ? index_->count() : 0u, static_cast<long long>(elapsed.count()));
+    });
 }
 
 void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item) {

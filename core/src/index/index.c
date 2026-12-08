@@ -105,7 +105,11 @@ static const char* const kUpsertSql =
     "  target = excluded.target,"
     "  keywords = excluded.keywords,"
     "  size_bytes = excluded.size_bytes,"
-    "  mtime_unix = excluded.mtime_unix";
+    "  mtime_unix = excluded.mtime_unix"
+    " WHERE items.kind IS NOT excluded.kind OR items.title IS NOT excluded.title"
+    " OR items.subtitle IS NOT excluded.subtitle OR items.target IS NOT excluded.target"
+    " OR items.keywords IS NOT excluded.keywords OR items.size_bytes IS NOT excluded.size_bytes"
+    " OR items.mtime_unix IS NOT excluded.mtime_unix";
 
 static const char* const kSearchSql = "SELECT i.id, i.kind, i.title, i.subtitle, i.target, i.mtime_unix,"
                                       "       bm25(items_fts, 8.0, 3.0, 2.0, 1.0) AS rank"
@@ -481,33 +485,15 @@ void spot_index_destroy(spot_index* index) {
 
 /* ---------- 写入 ---------- */
 
-spot_status spot_index_upsert(spot_index* index, const spot_index_entry* entries, size_t count) {
-    spot_status status;
+static spot_status write_entries(sqlite3* db, const spot_index_entry* entries, size_t count) {
     sqlite3_stmt* stmt = NULL;
-    size_t i;
-
-    if (index == NULL || (count > 0 && entries == NULL)) {
-        return SPOT_ERR_INVALID_ARGUMENT;
-    }
-    if (count == 0) {
-        return SPOT_OK;
-    }
-
-    AcquireSRWLockExclusive(&index->writer_lock);
-
-    status = status_from_sqlite(sqlite3_prepare_v2(index->writer, kUpsertSql, -1, &stmt, NULL));
-    if (spot_status_ok(status)) {
-        status = begin_transaction(index->writer);
-    }
-
-    for (i = 0; spot_status_ok(status) && i < count; ++i) {
+    spot_status status = status_from_sqlite(sqlite3_prepare_v2(db, kUpsertSql, -1, &stmt, NULL));
+    for (size_t i = 0; spot_status_ok(status) && i < count; ++i) {
         const spot_index_entry* entry = &entries[i];
-
         if (entry->id == 0) {
             status = SPOT_ERR_INVALID_ARGUMENT;
             break;
         }
-
         sqlite3_bind_int64(stmt, 1, (sqlite3_int64)entry->id);
         sqlite3_bind_int(stmt, 2, (int)entry->kind);
         bind_text(stmt, 3, entry->title);
@@ -516,25 +502,99 @@ spot_status spot_index_upsert(spot_index* index, const spot_index_entry* entries
         bind_text(stmt, 6, entry->keywords);
         sqlite3_bind_int64(stmt, 7, (sqlite3_int64)entry->size_bytes);
         sqlite3_bind_int64(stmt, 8, (sqlite3_int64)entry->mtime_unix);
-
         status = status_from_sqlite(sqlite3_step(stmt));
         sqlite3_reset(stmt);
         sqlite3_clear_bindings(stmt);
     }
+    sqlite3_finalize(stmt);
+    return status;
+}
 
-    if (stmt != NULL) {
-        sqlite3_finalize(stmt);
-    }
-
+static spot_status finish_transaction(sqlite3* db, spot_status status) {
     if (spot_status_ok(status)) {
-        status = commit_transaction(index->writer);
-        if (!spot_status_ok(status)) {
-            rollback_transaction(index->writer);
-        }
-    } else {
-        rollback_transaction(index->writer);
+        status = commit_transaction(db);
     }
+    if (!spot_status_ok(status)) {
+        rollback_transaction(db);
+    }
+    return status;
+}
 
+spot_status spot_index_upsert(spot_index* index, const spot_index_entry* entries, size_t count) {
+    if (index == NULL || (count > 0 && entries == NULL)) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    if (count == 0) {
+        return SPOT_OK;
+    }
+    AcquireSRWLockExclusive(&index->writer_lock);
+    spot_status status = begin_transaction(index->writer);
+    if (spot_status_ok(status)) {
+        status = finish_transaction(index->writer, write_entries(index->writer, entries, count));
+    }
+    ReleaseSRWLockExclusive(&index->writer_lock);
+    return status;
+}
+
+static spot_status prune_kind(sqlite3* db, spot_item_kind kind, const spot_index_entry* entries, size_t count) {
+    static const char setup[] = "CREATE TEMP TABLE IF NOT EXISTS refresh_ids (id INTEGER PRIMARY KEY);"
+                                "DELETE FROM refresh_ids;";
+    spot_status status = status_from_sqlite(sqlite3_exec(db, setup, NULL, NULL, NULL));
+    sqlite3_stmt* ids = NULL;
+    if (spot_status_ok(status)) {
+        status = status_from_sqlite(sqlite3_prepare_v2(db, "INSERT INTO refresh_ids VALUES (?1)", -1, &ids, NULL));
+    }
+    for (size_t i = 0; spot_status_ok(status) && i < count; ++i) {
+        sqlite3_bind_int64(ids, 1, (sqlite3_int64)entries[i].id);
+        status = status_from_sqlite(sqlite3_step(ids));
+        sqlite3_reset(ids);
+    }
+    sqlite3_finalize(ids);
+
+    sqlite3_stmt* conflicting = NULL;
+    if (spot_status_ok(status)) {
+        status = status_from_sqlite(sqlite3_prepare_v2(
+            db, "SELECT 1 FROM items JOIN refresh_ids USING(id) WHERE kind != ?1 LIMIT 1", -1, &conflicting, NULL));
+    }
+    if (spot_status_ok(status)) {
+        sqlite3_bind_int(conflicting, 1, (int)kind);
+        const int result = sqlite3_step(conflicting);
+        status = result == SQLITE_ROW ? SPOT_ERR_ALREADY_EXISTS : status_from_sqlite(result);
+    }
+    sqlite3_finalize(conflicting);
+
+    sqlite3_stmt* prune = NULL;
+    if (spot_status_ok(status)) {
+        status = status_from_sqlite(sqlite3_prepare_v2(
+            db, "DELETE FROM items WHERE kind = ?1 AND id NOT IN (SELECT id FROM refresh_ids)", -1, &prune, NULL));
+    }
+    if (spot_status_ok(status)) {
+        sqlite3_bind_int(prune, 1, (int)kind);
+        status = status_from_sqlite(sqlite3_step(prune));
+    }
+    sqlite3_finalize(prune);
+    return status;
+}
+
+spot_status spot_index_replace_kind(spot_index* index, spot_item_kind kind, const spot_index_entry* entries,
+                                    size_t count) {
+    if (index == NULL || (count > 0 && entries == NULL)) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (entries[i].kind != kind || entries[i].id == 0) {
+            return SPOT_ERR_INVALID_ARGUMENT;
+        }
+    }
+    AcquireSRWLockExclusive(&index->writer_lock);
+    spot_status status = begin_transaction(index->writer);
+    if (spot_status_ok(status)) {
+        status = prune_kind(index->writer, kind, entries, count);
+        if (spot_status_ok(status)) {
+            status = write_entries(index->writer, entries, count);
+        }
+        status = finish_transaction(index->writer, status);
+    }
     ReleaseSRWLockExclusive(&index->writer_lock);
     return status;
 }

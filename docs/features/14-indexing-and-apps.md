@@ -53,14 +53,15 @@ Windows Search（F19，待实现）───────────────
 
 ## F16 应用发现要点
 
-| 项 | 方案 |
+| 来源 | 处理 |
 | --- | --- |
-| 开始菜单 | 扫描 `%ProgramData%` / `%APPDATA%` 下 `Start Menu\Programs` 的 `.lnk`（`IShellLink` + `IPersistFile`） |
-| App Paths | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths` |
-| UWP | 后续通过 `PackageManager` 或 `shell:AppsFolder` 枚举，需与 Win32 去重 |
-| 图标 | `IShellItemImageFactory::GetImage`，缓存到 `AppPaths::cache_dir` |
-| 时机 | 启动后异步填充，不阻塞首帧；完成后批量 `spot_fast_engine_add` |
-| id | 由规范化目标路径哈希生成，保证重启后稳定 |
+| 开始菜单 | 递归枚举用户与公共 `Programs` 目录的 `.lnk`，读取启动信息，保留带独立参数或工作目录的快捷方式 |
+| App Paths | 枚举 HKCU 与 HKLM 的 32/64 位视图，处理环境变量并排除不存在的目标 |
+| 打包应用 | 从 `shell:AppsFolder` 读取可启动的打包应用、系统显示名称和 AppUserModelID，通过 Shell 提取图标并启动 |
+
+普通应用优先保留开始菜单上的快捷方式。重复的名称保留为搜索别名，指向同一打包应用的快捷方式通过 AppUserModelID 合并。桌面目标以规范化路径计算稳定 ID，打包应用使用不区分大小写的 Shell 启动目标计算稳定 ID。
+
+启动后由独立的低优先级线程发现应用。开始菜单变化触发短暂合并后刷新，App Paths 和 AppsFolder 每 45 秒核对一次。目录内容相同时跳过索引写入。目录变化时在后台构建 L1 快照，切换后旧快照仍可供在途查询使用。L2 在事务中删除已消失的应用，仅更新有变化的行，保留其他类型的数据。切换后清除旧 L0 命中，并重跑搜索框当前查询。
 
 ## F17 L2 索引实现（已落地）
 
@@ -93,14 +94,14 @@ idx_items_target ON items(target)
 
 - 写连接只有一个，`SRWLOCK` 串行化，模块内部保证"只有索引模块写库"。
 - 读连接按需创建，用空闲池复用（最多 2 个空闲），**同一个 `sqlite3*` 不会被两个线程同时使用**。
-- `spot_index_upsert` 是单事务批量提交：205 条应用写入实测 70 ms（含开始菜单扫描与 L1 填充）。
+- `spot_index_upsert` 在单事务内批量提交。`spot_index_replace_kind` 同步指定类型的条目，包含淘汰旧行与更新变更行。
 
 ### 检索
 
 - 查询串按空白切词，每个词写成 FTS5 前缀短语 `"token"*`，词间隐式 AND；引号在短语内加倍转义。
 - 只用 `bm25(items_fts, 8, 3, 2, 1)` 排序（标题权重最高），再映射到 300–700 的匹配质量分带，
   统一走 `spot_scorer_score`（`source = SPOT_SOURCE_INDEX`），因此 L2 结果不会压过 L1 的精确/前缀命中。
-- 结果 id 与 L1 共用同一套稳定 id（应用是 FNV-1a 64 的目标路径哈希），`LauncherViewModel` 按 id 去重，
+- 结果 id 与 L1 共用同一套稳定 ID（应用使用 FNV-1a 64 的规范化启动目标哈希），`LauncherViewModel` 按 id 去重，
   同 id 保留分数更高的一条。
 - 取消：调用前检查一次，另外注册 `sqlite3_progress_handler`（每 512 条指令）在长扫描中中断。
 - 结果字符串借用索引内部的链式 arena（块之间不移动），下一次同线程查询或 `destroy` 后失效，调用方需在同一次调用内复制。

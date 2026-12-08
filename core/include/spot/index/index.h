@@ -49,6 +49,11 @@ void spot_index_destroy(spot_index* index);
 /* 单事务批量写入；同 id 覆盖。count 为 0 时直接返回 SPOT_OK。 */
 spot_status spot_index_upsert(spot_index* index, const spot_index_entry* entries, size_t count);
 
+/* Synchronize one kind in a transaction. Rows of other kinds are preserved.
+ * All entries must have this kind and nonzero IDs. An empty list removes the entire kind. */
+spot_status spot_index_replace_kind(spot_index* index, spot_item_kind kind, const spot_index_entry* entries,
+                                    size_t count);
+
 spot_status spot_index_remove(spot_index* index, uint64_t id);
 
 /* 清空全部条目（元数据与 FTS 索引在同一事务内更新）。 */

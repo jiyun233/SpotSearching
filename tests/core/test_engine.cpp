@@ -1,7 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <memory>
+#include <string>
 
+#include "spot/core/interop.hpp"
 #include "spot/search/engine.h"
 
 namespace {
@@ -134,4 +137,26 @@ TEST_F(EngineTest, EmptyQueryReturnsNothing) {
 
     ASSERT_EQ(spot_fast_engine_search(engine, spot_str_empty(), kNow, 10, nullptr, &results), SPOT_OK);
     EXPECT_EQ(results.count, 0u);
+}
+
+TEST(EngineSnapshot, ReplacingAppsKeepsInFlightResultsAlive) {
+    spot::interop::Engine engine;
+    auto old_title = std::make_shared<std::string>("Retired application");
+    const spot_item old_item = MakeItem(1, old_title->c_str(), "C:/old.exe");
+    ASSERT_EQ(engine.replace({&old_item, 1}, old_title), SPOT_OK);
+    old_title.reset();
+
+    spot::interop::ResultList old_results;
+    ASSERT_EQ(engine.search("retired", kNow, 10, nullptr, old_results), SPOT_OK);
+    ASSERT_EQ(old_results.size(), 1u);
+    const spot_item new_item = MakeItem(2, "Replacement", "C:/new.exe");
+    ASSERT_EQ(engine.replace({&new_item, 1}, {}), SPOT_OK);
+
+    EXPECT_EQ(spot::interop::View(old_results.data()[0].title), "Retired application");
+    spot::interop::ResultList current_results;
+    ASSERT_EQ(engine.search("retired", kNow, 10, nullptr, current_results), SPOT_OK);
+    EXPECT_TRUE(current_results.empty());
+    ASSERT_EQ(engine.search("replacement", kNow, 10, nullptr, current_results), SPOT_OK);
+    ASSERT_EQ(current_results.size(), 1u);
+    EXPECT_EQ(current_results.data()[0].id, 2u);
 }

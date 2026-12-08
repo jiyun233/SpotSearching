@@ -2,10 +2,28 @@
 #define SPOT_PLATFORM_SHELL_H
 
 #include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace spot::platform {
 
-/* 用 ShellExecuteW 打开路径/URL/命令行；成功返回 true。 */
+inline constexpr std::wstring_view kAppsFolderPrefix = L"shell:AppsFolder\\";
+
+struct ShellApp {
+    std::wstring id;
+    std::wstring title;
+};
+
+struct ShortcutIdentity {
+    std::wstring app_id;
+    std::wstring executable;
+};
+
+bool ReadPackagedApps(std::vector<ShellApp>& apps);
+ShortcutIdentity ReadShortcutIdentity(const std::filesystem::path& path);
+
+/* 使用 Shell 打开文件系统路径或 AppsFolder 应用。 */
 bool OpenWithShell(const std::filesystem::path& target);
 
 } // namespace spot::platform

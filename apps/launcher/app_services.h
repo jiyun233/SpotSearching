@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <winrt/Windows.Foundation.h>
@@ -24,7 +25,7 @@
 /*
  * 进程级服务容器。启动时由 App 初始化，窗口通过 Instance() 取依赖。
  * 之所以不在 XAML 类型上开构造函数参数，是为了让 WinUI 的 XAML 激活路径保持默认构造。
- * 所有成员只在 UI 线程访问。
+ * 索引由后台线程刷新，窗口与设置状态由 UI 线程管理。
  */
 namespace SpotSearching {
 
@@ -89,17 +90,11 @@ class AppServices {
   private:
     AppServices();
 
-    /* P3：后台发现开始菜单/App Paths 应用并灌入 L1 索引（不阻塞启动）。 */
-    struct IndexTask;
-    static void RunIndexTask(void* user, const spot_cancel_source* cancel);
     void StartAppIndexing();
-    void IndexInstalledApps();
 
     spot::ui::Strings strings_;
     std::unique_ptr<spot::platform::AppPaths> paths_;
     std::unique_ptr<spot::services::ConfigurationManager> configuration_;
-    /* 引擎条目借用这里的字符串：必须在 engine_ 之前声明，析构晚于引擎。 */
-    std::vector<std::string> index_storage_;
     std::shared_ptr<std::atomic<bool>> index_alive_;
     std::unique_ptr<spot::interop::Engine> engine_;
     std::unique_ptr<spot::interop::QueryCache> cache_;
@@ -109,6 +104,7 @@ class AppServices {
     std::shared_ptr<spot::interop::ThreadPool> pool_;
     std::unique_ptr<spot::services::SearchCoordinator> coordinator_;
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;
+    std::jthread app_index_worker_;
     std::function<void()> theme_changed_;
     bool settings_saving_ = false;
     /* 声明在最后：析构时最先停止托盘消息线程，避免回调再触碰已销毁的服务。 */

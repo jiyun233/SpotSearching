@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <shared_mutex>
 #include <span>
 #include <string>
@@ -52,7 +53,7 @@ class ResultList {
     ResultList(const ResultList&) = delete;
     ResultList& operator=(const ResultList&) = delete;
 
-    ResultList(ResultList&& other) noexcept : list_(other.list_) {
+    ResultList(ResultList&& other) noexcept : list_(other.list_), storage_(std::move(other.storage_)) {
         spot_result_list_init(&other.list_);
     }
 
@@ -60,6 +61,7 @@ class ResultList {
         if (this != &other) {
             spot_result_list_free(&list_);
             list_ = other.list_;
+            storage_ = std::move(other.storage_);
             spot_result_list_init(&other.list_);
         }
         return *this;
@@ -84,6 +86,7 @@ class ResultList {
 
     void clear() noexcept {
         spot_result_list_clear(&list_);
+        storage_.reset();
     }
     void sort() noexcept {
         spot_result_list_sort_by_score(&list_);
@@ -96,7 +99,9 @@ class ResultList {
     }
 
   private:
+    friend class Engine;
     spot_result_list list_{};
+    std::shared_ptr<const void> storage_;
 };
 
 class CancelSource {
@@ -215,6 +220,26 @@ class Engine {
         return spot_fast_engine_add(handle_, &item);
     }
 
+    /* Build away from the query lock. Results may borrow old strings until emitted. */
+    spot_status replace(std::span<const spot_item> items, std::shared_ptr<const void> storage) noexcept {
+        std::unique_ptr<spot_fast_engine, decltype(&spot_fast_engine_destroy)> next(spot_fast_engine_create(),
+                                                                                    spot_fast_engine_destroy);
+        if (!next) {
+            return SPOT_ERR_OUT_OF_MEMORY;
+        }
+        for (const auto& item : items) {
+            if (const auto status = spot_fast_engine_add(next.get(), &item); status != SPOT_OK) {
+                return status;
+            }
+        }
+        {
+            const std::unique_lock lock(mutex_);
+            next.reset(std::exchange(handle_, next.release()));
+            storage_.swap(storage);
+        }
+        return SPOT_OK;
+    }
+
     spot_status remove(std::uint64_t id) noexcept {
         const std::unique_lock lock(mutex_);
         return spot_fast_engine_remove(handle_, id);
@@ -228,12 +253,17 @@ class Engine {
     spot_status search(std::string_view query, std::uint64_t now_unix, std::size_t limit, const CancelSource* cancel,
                        ResultList& out) const noexcept {
         const std::shared_lock lock(mutex_);
+        if (out.storage_ && out.storage_ != storage_) {
+            out.clear();
+        }
+        out.storage_ = storage_;
         return spot_fast_engine_search(handle_, View(query), now_unix, limit,
                                        cancel != nullptr ? cancel->raw() : nullptr, out.get());
     }
 
   private:
     spot_fast_engine* handle_ = nullptr;
+    std::shared_ptr<const void> storage_;
     /* C 引擎本身无锁：索引写入（后台扫描）与查询读取需要在这里串行化。 */
     mutable std::shared_mutex mutex_;
 };
@@ -269,6 +299,11 @@ class SqliteIndex {
     spot_status upsert(const spot_index_entry* entries, std::size_t count) noexcept {
         const std::unique_lock lock(mutex_);
         return spot_index_upsert(handle_, entries, count);
+    }
+
+    spot_status replace_kind(spot_item_kind kind, std::span<const spot_index_entry> entries) noexcept {
+        const std::unique_lock lock(mutex_);
+        return spot_index_replace_kind(handle_, kind, entries.data(), entries.size());
     }
 
     spot_status remove(std::uint64_t id) noexcept {

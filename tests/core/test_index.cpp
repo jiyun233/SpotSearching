@@ -201,3 +201,54 @@ TEST(IndexOpenTest, MissingPathReturnsNull) {
     EXPECT_EQ(spot_index_open(nullptr), nullptr);
     EXPECT_EQ(spot_index_open(""), nullptr);
 }
+
+TEST_F(IndexTest, ReplacingAppKindUpdatesRenamedAppsAndRemovesStaleRows) {
+    const spot_index_entry old_entries[] = {
+        MakeEntry(31, SPOT_ITEM_APP, "Retired App", "C:/retired.exe"),
+        MakeEntry(32, SPOT_ITEM_APP, "Former Name", "C:/still-here.exe"),
+        MakeEntry(33, SPOT_ITEM_FILE, "Kept document", "C:/kept.txt"),
+    };
+    ASSERT_EQ(spot_index_upsert(index, old_entries, std::size(old_entries)), SPOT_OK);
+    const spot_index_entry new_entries[] = {
+        MakeEntry(32, SPOT_ITEM_APP, "Renamed App", "C:/still-here.exe"),
+        MakeEntry(34, SPOT_ITEM_APP, "Installed App", "C:/installed.exe"),
+    };
+    ASSERT_EQ(spot_index_replace_kind(index, SPOT_ITEM_APP, new_entries, std::size(new_entries)), SPOT_OK);
+    EXPECT_EQ(spot_index_count(index), 3u);
+
+    const auto search = [&](const char* query) {
+        spot_result_list_clear(&results);
+        return spot_index_search(index, spot_str_from_cstr(query), kNow, 10, nullptr, &results);
+    };
+    ASSERT_EQ(search("retired"), SPOT_OK);
+    EXPECT_EQ(results.count, 0u);
+    ASSERT_EQ(search("former"), SPOT_OK);
+    EXPECT_EQ(results.count, 0u);
+    ASSERT_EQ(search("renamed"), SPOT_OK);
+    ASSERT_EQ(results.count, 1u);
+    EXPECT_EQ(results.items[0].id, 32u);
+    ASSERT_EQ(search("installed"), SPOT_OK);
+    ASSERT_EQ(results.count, 1u);
+    EXPECT_EQ(results.items[0].id, 34u);
+
+    ASSERT_EQ(spot_index_replace_kind(index, SPOT_ITEM_APP, nullptr, 0), SPOT_OK);
+    ASSERT_EQ(search("kept"), SPOT_OK);
+    ASSERT_EQ(results.count, 1u);
+    EXPECT_EQ(spot_index_count(index), 1u);
+    EXPECT_EQ(results.items[0].kind, SPOT_ITEM_FILE);
+}
+
+TEST_F(IndexTest, ReplacingAppKindRejectsCrossKindCollisionWithoutPruning) {
+    const spot_index_entry original[] = {
+        MakeEntry(41, SPOT_ITEM_APP, "Old App", "C:/old.exe"),
+        MakeEntry(42, SPOT_ITEM_FILE, "Document", "C:/doc.txt"),
+    };
+    ASSERT_EQ(spot_index_upsert(index, original, std::size(original)), SPOT_OK);
+    const auto collision = MakeEntry(42, SPOT_ITEM_APP, "New App", "C:/new.exe");
+    EXPECT_EQ(spot_index_replace_kind(index, SPOT_ITEM_APP, &collision, 1), SPOT_ERR_ALREADY_EXISTS);
+    EXPECT_EQ(spot_index_replace_kind(index, SPOT_ITEM_APP, &original[1], 1), SPOT_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(spot_index_count(index), 2u);
+    ASSERT_EQ(spot_index_search(index, spot_str_from_cstr("old"), kNow, 10, nullptr, &results), SPOT_OK);
+    ASSERT_EQ(results.count, 1u);
+    EXPECT_EQ(results.items[0].id, 41u);
+}

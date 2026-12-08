@@ -239,8 +239,7 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 - JSON 配置读写（yyjson），配置往返与损坏文件处理有测试
 - `SearchCoordinator`（Query ID 隔离、L0→L1→L2 渐进批次、待执行查询合并、退出等待回调）
 - `LauncherViewModel`（批次合并、排序、选中项钳制）、`Strings`（占位符格式化）
-- 应用发现（开始菜单 `.lnk` + App Paths）→ 后台任务异步填充 L1 与 L2 索引；
-  `interop::Engine` 用 `shared_mutex` 保证索引写入与查询并发安全
+- 应用发现覆盖开始菜单 `.lnk`、App Paths 与 `shell:AppsFolder`。独立后台线程监听开始菜单、定期核对应用目录并更新 L1 与 L2，应用搜索结果可直接启动
 - 分类 Grid 展示应用、文件、文件夹与其他结果，图标下显示名称；请求 64×64 Shell 图标（独立后台池提取像素，UI 线程位图缓存最多 256 项）
 - Fluent 外观：Launcher 用 `DesktopAcrylicController`（Thin，按主题调 Tint/Luminosity）+ 窗口区域圆角，
   不画面板描边、并用 `DWMWA_BORDER_COLOR = NONE` 去掉 Win11 的 1px 窗口边框；
@@ -253,7 +252,6 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
 
 | 阶段 | 内容 |
 | --- | --- |
-| P3 | UWP 应用枚举（`shell:AppsFolder`）、索引增量刷新 |
 | P5 | 原生文件搜索已接入；NTFS 特权卷实测、权限服务、增量压实待完成 |
 | P6 | 管理窗口的真实控件（当前仅标题 + 描述 + 占位） |
 | P7 | 历史记录、缓存持久化、配置运行时生效 |
