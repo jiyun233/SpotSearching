@@ -3,6 +3,9 @@
 #include "app_services.h"
 
 #include <chrono>
+#include <mutex>
+#include <winrt/Microsoft.Windows.ApplicationModel.Resources.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -24,28 +27,49 @@ constexpr auto kLogLevel = SPOT_LOG_LEVEL_DEBUG;
 constexpr auto kLogLevel = SPOT_LOG_LEVEL_INFO;
 #endif
 
-/* 用 .resw + ResourceLoader 注入文案；取不到资源时回退为 key。 */
-spot::ui::Strings BuildStrings() {
-    using winrt::Windows::ApplicationModel::Resources::ResourceLoader;
+constexpr std::array kLanguageKeys{"system", "en-US", "zh-CN"};
 
-    ResourceLoader loader{nullptr};
-    try {
-        loader = ResourceLoader::GetForViewIndependentUse(L"Resources");
-    } catch (...) {
-        return spot::ui::Strings{};
+SpotSearching::LanguageChoice ParseLanguage(std::string_view key) {
+    if (key == kLanguageKeys[1]) {
+        return SpotSearching::LanguageChoice::English;
     }
+    if (key == kLanguageKeys[2]) {
+        return SpotSearching::LanguageChoice::Chinese;
+    }
+    return SpotSearching::LanguageChoice::System;
+}
 
-    return spot::ui::Strings{[loader](std::wstring_view key) -> std::wstring {
-        /* PRI 里 resw 的 "A.B" 键会展开成 A/B 子路径，这里做同样的映射。 */
-        std::wstring path{key};
-        std::replace(path.begin(), path.end(), L'.', L'/');
-        try {
-            const winrt::hstring value = loader.GetString(winrt::hstring{path});
-            return std::wstring{value.c_str(), value.size()};
-        } catch (...) {
-            return {};
-        }
-    }};
+spot::ui::Strings BuildStrings(std::shared_ptr<std::atomic<SpotSearching::LanguageChoice>> language) {
+    using namespace winrt::Microsoft::Windows::ApplicationModel::Resources;
+    try {
+        ResourceManager manager;
+        auto map = manager.MainResourceMap().GetSubtree(L"Resources");
+        std::array contexts{manager.CreateResourceContext(), manager.CreateResourceContext(),
+                            manager.CreateResourceContext()};
+        contexts[1].QualifierValues().Insert(L"Language", L"en-US");
+        contexts[2].QualifierValues().Insert(L"Language", L"zh-CN");
+        auto mutex = std::make_shared<std::mutex>();
+        return spot::ui::Strings{[map, contexts, language = std::move(language), mutex](std::wstring_view key) {
+            if (key.empty()) {
+                return std::wstring{};
+            }
+            std::wstring path{key};
+            std::replace(path.begin(), path.end(), L'.', L'/');
+            try {
+                const std::lock_guard lock(*mutex);
+                const auto index = static_cast<std::size_t>(language->load(std::memory_order_relaxed));
+                auto value = map.TryGetValue(winrt::hstring{path}, contexts[index]);
+                if (!value && index != 1) {
+                    value = map.TryGetValue(winrt::hstring{path}, contexts[1]);
+                }
+                return value ? std::wstring{value.ValueAsString()} : std::wstring{};
+            } catch (const winrt::hresult_error&) {
+                return std::wstring{};
+            }
+        }};
+    } catch (const winrt::hresult_error&) {
+        return {};
+    }
 }
 
 std::uint64_t NowUnixSeconds() {
@@ -68,7 +92,9 @@ void AppServices::Teardown() {
     g_services.reset();
 }
 
-AppServices::AppServices() : strings_(BuildStrings()) {
+AppServices::AppServices()
+    : language_(std::make_shared<std::atomic<LanguageChoice>>(LanguageChoice::System)),
+      strings_(BuildStrings(language_)) {
     paths_ = std::make_unique<spot::platform::AppPaths>(spot::platform::AppPaths::Resolve());
     if (!paths_->EnsureDirectories()) {
         SPOT_LOG_WARN("部分应用目录创建失败，日志或缓存可能不可用");
@@ -83,6 +109,7 @@ AppServices::AppServices() : strings_(BuildStrings()) {
         SPOT_LOG_WARN("配置加载失败（%s），使用默认值", spot_status_name(config_status));
     }
 
+    language_->store(ParseLanguage(configuration_->config().language), std::memory_order_relaxed);
     engine_ = std::make_unique<spot::interop::Engine>();
     cache_ = std::make_unique<spot::interop::QueryCache>(512);
     index_ = std::make_unique<spot::interop::SqliteIndex>();
@@ -265,7 +292,16 @@ void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::Laun
 
 winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveSearchSettings(
     int max_results, std::optional<std::vector<std::string>> directories) {
-    if (max_results < 1 || max_results > 200) {
+    return SaveConfiguration(max_results, std::move(directories), {});
+}
+
+winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveInterfaceSettings(InterfaceSettings changes) {
+    return SaveConfiguration(std::nullopt, std::nullopt, changes);
+}
+
+winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfiguration(
+    std::optional<int> max_results, std::optional<std::vector<std::string>> directories, InterfaceSettings changes) {
+    if (max_results && (*max_results < 1 || *max_results > 200)) {
         co_return SPOT_ERR_INVALID_ARGUMENT;
     }
     if (settings_saving_) {
@@ -278,7 +314,14 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveSearchSett
     updated = original;
     updated.index_dirs = nullptr;
     updated.index_dir_count = 0;
-    updated.max_results = max_results;
+    updated.max_results = max_results.value_or(original.max_results);
+    if (changes.language) {
+        std::snprintf(updated.language, sizeof(updated.language), "%s",
+                      kLanguageKeys[static_cast<std::size_t>(*changes.language)]);
+    }
+    if (changes.theme) {
+        std::snprintf(updated.theme, sizeof(updated.theme), "%s", ThemeKeyOf(*changes.theme).data());
+    }
     if (!directories) {
         for (std::size_t i = 0; i < original.index_dir_count; ++i) {
             const auto status = spot_config_add_index_dir(&updated, spot_str_from_cstr(original.index_dirs[i]));
@@ -323,8 +366,19 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveSearchSett
             cache_->clear();
             files_->SetDirectories(std::move(roots));
         }
-        if (const auto limit = static_cast<std::size_t>(max_results); limit != coordinator_->max_results()) {
+        if (const auto limit = static_cast<std::size_t>(configuration_->config().max_results);
+            limit != coordinator_->max_results()) {
             coordinator_->SetMaxResults(limit);
+            coordinator_->Refresh();
+        }
+        if (changes.theme && theme_changed_) {
+            theme_changed_();
+        }
+        if (changes.language) {
+            language_->store(*changes.language, std::memory_order_relaxed);
+            if (language_changed_) {
+                language_changed_();
+            }
             coordinator_->Refresh();
         }
     }
@@ -360,23 +414,12 @@ ThemeChoice AppServices::theme() const noexcept {
     return configuration_ ? ParseThemeKey(configuration_->config().theme) : ThemeChoice::System;
 }
 
-bool AppServices::ApplyTheme(ThemeChoice choice) {
-    if (settings_saving_) {
-        return false;
-    }
-    const std::string key{ThemeKeyOf(choice)};
-    std::snprintf(configuration_->config().theme, sizeof(configuration_->config().theme), "%s", key.c_str());
+LanguageChoice AppServices::language() const noexcept {
+    return language_->load(std::memory_order_relaxed);
+}
 
-    const spot_status status = configuration_->Save();
-    if (!spot_status_ok(status)) {
-        SPOT_LOG_WARN("保存主题配置失败（%s）", spot_status_name(status));
-    }
-
-    if (theme_changed_) {
-        theme_changed_();
-    }
-    SPOT_LOG_INFO("主题切换为：%s", key.c_str());
-    return spot_status_ok(status);
+void AppServices::SetLanguageChangedHandler(std::function<void()> handler) {
+    language_changed_ = std::move(handler);
 }
 
 void AppServices::SetThemeChangedHandler(std::function<void()> handler) {

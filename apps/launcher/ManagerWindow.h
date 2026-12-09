@@ -10,6 +10,7 @@
 #include <winrt/Windows.Foundation.h>
 
 #include "spot/common/status.h"
+#include "app_services.h"
 #include "theme.h"
 
 namespace SpotSearching {
@@ -23,6 +24,7 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     ManagerWindow();
 
     void Activate();
+    void ApplyLocalizedText();
 
     /* 应用到本窗口：根元素主题、标题栏按钮配色、系统材质缺失时的兜底底色。 */
     void ApplyTheme(ThemeChoice choice);
@@ -34,6 +36,13 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
   private:
     void ApplyChrome();
     void ApplyLocalizedNavigation();
+    void LocalizeSearchSettings();
+    void RenderFeaturePage();
+    winrt::fire_and_forget SaveInterface(InterfaceSettings changes);
+    winrt::fire_and_forget RefreshFolderContents(std::filesystem::path path, bool models,
+                                                 winrt::Microsoft::UI::Xaml::Controls::TextBlock output);
+    winrt::fire_and_forget OpenWebQuery(std::wstring query);
+
     void ShowPage(std::wstring const& tag);
     void LoadGeneralPage();
     void PlayPageAnimation();
@@ -64,7 +73,12 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     winrt::Microsoft::UI::Xaml::Controls::StackPanel page_host_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock page_title_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock page_description_{nullptr};
-    winrt::Microsoft::UI::Xaml::Controls::TextBlock page_placeholder_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Border feature_card_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::StackPanel feature_panel_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock feature_feedback_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox feature_choice_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button feature_save_{nullptr};
+    std::wstring active_page_;
 
     winrt::Microsoft::UI::Xaml::Controls::StackPanel general_panel_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock hotkey_label_{nullptr};

@@ -135,15 +135,15 @@
 
 ### F12 国际化 `[x]`
 - [x] `Strings/zh-CN`、`Strings/en-US` 资源文件
-- [x] `ResourceLoader` 注入 `Strings::Lookup`
+- [x] MRT Core 资源上下文注入 `Strings::Lookup`
 - [x] `{0}` 占位符格式化，禁止拼接句子
 - [x] 缺失 key 回退为 key 本身
 - [x] core 只返回错误码，不含文案
-- [ ] 语言设置运行时切换（F22）
+- [x] 跟随 Windows、英语、简体中文运行时切换，刷新两窗口和托盘，重启保留设置
 
 细节：[11-i18n.md](../features/11-i18n.md)
 
-### F13 Launcher 窗口 `[~]`
+### F13 Launcher 窗口 `[x]`
 - [x] 运行时 XAML：无标题栏 Spotlight 面板，只有搜索框 + 结果列表 + 空态
 - [x] ViewModel：批次合并、按分排序、选中项钳制
 - [x] 键盘：Enter 打开、↑/↓ 选择、Esc 隐藏
@@ -160,18 +160,18 @@
 - [x] 出入场动效（缩放 + 上浮 + 淡入 / 淡出后隐藏）、结果增删过渡、聚焦光晕、空态淡入
 - [x] 主题跟随设置（跟随系统 / 浅色 / 深色）
 - [x] 文件数据源（F18，内存快照 + 默认/自定义目录后台采集）
-- [ ] 文件内容预览
+- [x] 文件内容预览：选中文件后按 F3 或点预览按钮，后台读取本地文本和图片，Esc 返回搜索结果
 
 细节：[12-launcher-window.md](../features/12-launcher-window.md)
 
-### F14 Manager 窗口 `[~]`
+### F14 Manager 窗口 `[x]`
 - [x] NavigationView 九个分区骨架（带 SymbolIcon）
 - [x] 分区标题/描述走 resw（中英）
 - [x] 与 Launcher 同进程，关闭后应用继续驻留托盘
 - [x] 「常规」页：全局快捷键编辑（默认 `Ctrl+Alt+Space`）+ 校验 + 保存
 - [x] Mica 材质 + 自定义标题栏 + 卡片式布局 + 分区切换动效
 - [x] 「常规」页：主题选择（跟随系统 / 浅色 / 深色），立即生效并写配置
-- [ ] 其余分区真实控件（F20）
+- [x] 九个分区都有可操作的内容，包括主题、语言、本地模型和插件目录、浏览器搜索和日志入口
 - [x] 目录管理、索引状态、配置读写联动（F20/F21）
 
 细节：[13-manager-window.md](../features/13-manager-window.md)
@@ -254,7 +254,9 @@
 - [x] Indexing（显示默认目录、自定义目录增删、条目数、暂停/恢复与重建）
 - [x] Search（所有分类合计结果数量上限，保存后立即生效）
 - [ ] Search（搜索来源、排序偏好）
-- [ ] AI / Web Search / Plugins / Appearance / Language / Advanced
+- [x] Appearance / Language / Advanced（主题、无障碍入口、即时切换语言、数据和日志入口）
+- [x] AI / Web Search / Plugins 基础页面（查看本地模型和插件、主动在浏览器搜索）
+- [ ] AI Provider、网络聚合来源、插件启停配置，随 F23、F26、F27 接入
 - [ ] 错误码 → 资源键映射表（`spot_status` 全覆盖）
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)

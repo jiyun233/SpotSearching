@@ -4,17 +4,22 @@
 
 #include <charconv>
 #include <chrono>
+#include <filesystem>
 #include <string>
 
 #include <shobjidl.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Windows.Storage.Pickers.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include "app_services.h"
 #include "spot/platform/file_catalog.h"
 #include "spot/platform/shell_events.h"
+#include "spot/platform/shell.h"
 #include "spot/platform/utf.h"
 #include "window_utils.h"
 #include "xaml_loader.h"
@@ -57,7 +62,8 @@ ManagerWindow::ManagerWindow() {
     page_host_ = FindNamed<StackPanel>(root_, L"PageHost");
     page_title_ = FindNamed<TextBlock>(root_, L"PageTitle");
     page_description_ = FindNamed<TextBlock>(root_, L"PageDescription");
-    page_placeholder_ = FindNamed<TextBlock>(root_, L"PagePlaceholder");
+    feature_card_ = FindNamed<Border>(root_, L"FeatureCard");
+    feature_panel_ = FindNamed<StackPanel>(root_, L"FeaturePanel");
 
     general_panel_ = FindNamed<StackPanel>(root_, L"GeneralPanel");
     hotkey_label_ = FindNamed<TextBlock>(root_, L"HotkeyLabel");
@@ -79,7 +85,7 @@ ManagerWindow::ManagerWindow() {
     theme_box_.SelectionChanged({this, &ManagerWindow::OnThemeSelectionChanged});
 
     BindSearchSettings();
-    ApplyLocalizedNavigation();
+    ApplyLocalizedText();
     ApplyTheme(::SpotSearching::AppServices::Instance().theme());
 
     if (nav_.MenuItems().Size() > 0) {
@@ -149,7 +155,6 @@ void ManagerWindow::ApplyLocalizedNavigation() {
         item.Content(box_value(strings.Get(key)));
     }
 
-    page_placeholder_.Text(hstring{strings.Get(L"Manager.Placeholder")});
     hotkey_label_.Text(hstring{strings.Get(L"Manager.general.Hotkey.Label")});
     hotkey_save_button_.Content(box_value(strings.Get(L"Manager.general.Hotkey.Save")));
     hotkey_hint_.Text(hstring{strings.Get(L"Manager.general.Hotkey.Hint")});
@@ -160,7 +165,42 @@ void ManagerWindow::ApplyLocalizedNavigation() {
     theme_dark_item_.Content(box_value(strings.Get(L"Manager.general.Theme.Dark")));
 }
 
+void ManagerWindow::ApplyLocalizedText() {
+    ApplyLocalizedNavigation();
+    LocalizeSearchSettings();
+    if (!active_page_.empty()) {
+        hotkey_status_.Text(L"");
+        index_feedback_.Text(L"");
+        search_feedback_.Text(L"");
+        ShowPage(std::wstring{active_page_});
+    }
+}
+
+void ManagerWindow::LocalizeSearchSettings() {
+    const auto& strings = AppServices::Instance().strings();
+    const auto label = [&](const wchar_t* name, const wchar_t* key) {
+        auto text = FindNamed<TextBlock>(root_, name);
+        text.Text(hstring{strings.Get(key)});
+        return text;
+    };
+    index_rebuild_.Content(box_value(strings.Get(L"Settings.Index.Rebuild")));
+    add_location_.Content(box_value(strings.Get(L"Settings.Index.Add")));
+    remove_location_.Content(box_value(strings.Get(L"Settings.Index.Remove")));
+    save_result_limit_.Content(box_value(strings.Get(L"Manager.general.Hotkey.Save")));
+    label(L"DefaultLocationsLabel", L"Settings.Index.Default");
+    const auto custom_label = label(L"CustomLocationsLabel", L"Settings.Index.Custom");
+    const auto limit_label = label(L"ResultLimitLabel", L"Settings.Search.Limit");
+    const auto limit_hint = label(L"ResultLimitHint", L"Settings.Search.LimitHint");
+    Automation::AutomationProperties::SetLabeledBy(custom_locations_, custom_label);
+    Automation::AutomationProperties::SetLabeledBy(result_limit_, limit_label);
+    Automation::AutomationProperties::SetHelpText(result_limit_, limit_hint.Text());
+    Automation::AutomationProperties::SetLabeledBy(hotkey_box_, hotkey_label_);
+    Automation::AutomationProperties::SetHelpText(hotkey_box_, hotkey_hint_.Text());
+    Automation::AutomationProperties::SetLabeledBy(theme_box_, theme_label_);
+}
+
 void ManagerWindow::ShowPage(std::wstring const& tag) {
+    active_page_ = tag;
     auto const& strings = ::SpotSearching::AppServices::Instance().strings();
 
     const std::wstring title_key = L"Manager." + tag + L".Title";
@@ -175,7 +215,9 @@ void ManagerWindow::ShowPage(std::wstring const& tag) {
     general_panel_.Visibility(is_general ? Visibility::Visible : Visibility::Collapsed);
     index_panel_.Visibility(is_index ? Visibility::Visible : Visibility::Collapsed);
     search_panel_.Visibility(is_search ? Visibility::Visible : Visibility::Collapsed);
-    page_placeholder_.Visibility(is_general || is_index || is_search ? Visibility::Collapsed : Visibility::Visible);
+    const bool feature_page = !is_general && !is_index && !is_search;
+    feature_card_.Visibility(feature_page ? Visibility::Visible : Visibility::Collapsed);
+    RenderFeaturePage();
     index_timer_.Stop();
     if (is_general) {
         LoadGeneralPage();
@@ -268,24 +310,15 @@ void ManagerWindow::OnThemeSelectionChanged(IInspectable const&, SelectionChange
 
     const int index = theme_box_.SelectedIndex();
     const ThemeChoice choice = index == 1 ? ThemeChoice::Light : (index == 2 ? ThemeChoice::Dark : ThemeChoice::System);
-    if (!AppServices::Instance().ApplyTheme(choice)) {
-        SyncThemeSelection();
+    if (choice != AppServices::Instance().theme()) {
+        InterfaceSettings changes;
+        changes.theme = choice;
+        SaveInterface(changes);
     }
 }
 
 void ManagerWindow::BindSearchSettings() {
     auto& services = AppServices::Instance();
-    const auto& strings = services.strings();
-    const auto label = [&](const wchar_t* name, const wchar_t* key) {
-        auto text = FindNamed<TextBlock>(root_, name);
-        text.Text(hstring{strings.Get(key)});
-        return text;
-    };
-    const auto button = [&](const wchar_t* name, const wchar_t* key) {
-        auto control = FindNamed<Button>(root_, name);
-        control.Content(box_value(strings.Get(key)));
-        return control;
-    };
     index_panel_ = FindNamed<StackPanel>(root_, L"IndexPanel");
     search_panel_ = FindNamed<StackPanel>(root_, L"SearchPanel");
     index_state_ = FindNamed<TextBlock>(root_, L"IndexState");
@@ -294,19 +327,11 @@ void ManagerWindow::BindSearchSettings() {
     index_feedback_ = FindNamed<TextBlock>(root_, L"IndexFeedback");
     search_feedback_ = FindNamed<TextBlock>(root_, L"SearchFeedback");
     result_limit_ = FindNamed<TextBox>(root_, L"ResultLimit");
-    index_pause_ = button(L"IndexPause", L"Settings.Index.Pause");
-    index_rebuild_ = button(L"IndexRebuild", L"Settings.Index.Rebuild");
-    add_location_ = button(L"AddLocation", L"Settings.Index.Add");
-    remove_location_ = button(L"RemoveLocation", L"Settings.Index.Remove");
-    save_result_limit_ = button(L"SaveResultLimit", L"Manager.general.Hotkey.Save");
-
-    label(L"DefaultLocationsLabel", L"Settings.Index.Default");
-    const auto custom_label = label(L"CustomLocationsLabel", L"Settings.Index.Custom");
-    const auto limit_label = label(L"ResultLimitLabel", L"Settings.Search.Limit");
-    const auto limit_hint = label(L"ResultLimitHint", L"Settings.Search.LimitHint");
-    Automation::AutomationProperties::SetLabeledBy(custom_locations_, custom_label);
-    Automation::AutomationProperties::SetLabeledBy(result_limit_, limit_label);
-    Automation::AutomationProperties::SetHelpText(result_limit_, limit_hint.Text());
+    index_pause_ = FindNamed<Button>(root_, L"IndexPause");
+    index_rebuild_ = FindNamed<Button>(root_, L"IndexRebuild");
+    add_location_ = FindNamed<Button>(root_, L"AddLocation");
+    remove_location_ = FindNamed<Button>(root_, L"RemoveLocation");
+    save_result_limit_ = FindNamed<Button>(root_, L"SaveResultLimit");
 
     std::wstring defaults;
     for (const auto& path : services.default_index_directories()) {
@@ -411,6 +436,12 @@ void ManagerWindow::UpdateSettingsControls() {
     save_result_limit_.IsEnabled(idle);
     hotkey_save_button_.IsEnabled(idle);
     theme_box_.IsEnabled(idle);
+    if (feature_choice_) {
+        feature_choice_.IsEnabled(idle);
+    }
+    if (feature_save_) {
+        feature_save_.IsEnabled(idle);
+    }
 }
 
 winrt::fire_and_forget ManagerWindow::PickDirectory() {
@@ -505,6 +536,228 @@ winrt::fire_and_forget ManagerWindow::SaveSettings(int max_results,
         result_limit_.Text(hstring{std::to_wstring(max_results)});
     }
     UpdateSettingsControls();
+}
+
+void ManagerWindow::RenderFeaturePage() {
+    feature_panel_.Children().Clear();
+    feature_feedback_ = nullptr;
+    feature_choice_ = nullptr;
+    feature_save_ = nullptr;
+    if (feature_card_.Visibility() != Visibility::Visible) {
+        return;
+    }
+    auto& services = AppServices::Instance();
+    const auto& strings = services.strings();
+    const auto children = feature_panel_.Children();
+    const auto text = [&](std::wstring value) {
+        TextBlock block;
+        block.Text(hstring{value});
+        block.TextWrapping(TextWrapping::Wrap);
+        children.Append(block);
+        return block;
+    };
+    const auto button = [&](const wchar_t* key, auto handler) {
+        Button control;
+        control.Content(box_value(strings.Get(key)));
+        control.Click(std::move(handler));
+        children.Append(control);
+        return control;
+    };
+    const auto weak = get_weak();
+    const auto open_path = [weak](std::filesystem::path path) {
+        return [weak, path = std::move(path)](auto&&, auto&&) {
+            if (const auto self = weak.get(); self && !spot::platform::OpenWithShell(path)) {
+                self->feature_feedback_.Text(
+                    hstring{AppServices::Instance().strings().Get(L"Settings.Feature.OpenFailed")});
+            }
+        };
+    };
+    if (active_page_ == L"language" || active_page_ == L"appearance") {
+        const bool language_page = active_page_ == L"language";
+        const auto label =
+            text(strings.Get(language_page ? L"Settings.Language.Label" : L"Manager.general.Theme.Label"));
+        label.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        ComboBox choice;
+        Automation::AutomationProperties::SetLabeledBy(choice, label);
+        for (const auto* key :
+             language_page
+                 ? std::array{L"Settings.Language.System", L"Settings.Language.English", L"Settings.Language.Chinese"}
+                 : std::array{L"Manager.general.Theme.System", L"Manager.general.Theme.Light",
+                              L"Manager.general.Theme.Dark"}) {
+            choice.Items().Append(box_value(strings.Get(key)));
+        }
+        const int selected =
+            language_page
+                ? static_cast<int>(services.language())
+                : (services.theme() == ThemeChoice::Light ? 1 : (services.theme() == ThemeChoice::Dark ? 2 : 0));
+        choice.SelectedIndex(selected);
+        children.Append(choice);
+        feature_choice_ = choice;
+        feature_save_ = button(L"Manager.general.Hotkey.Save", [weak, language_page](auto&&, auto&&) {
+            if (const auto self = weak.get(); self && !self->saving_ && !self->picking_) {
+                const int index = self->feature_choice_.SelectedIndex();
+                if (index < 0 || index > 2) {
+                    return;
+                }
+                InterfaceSettings changes;
+                if (language_page) {
+                    changes.language = static_cast<LanguageChoice>(index);
+                } else {
+                    changes.theme =
+                        index == 1 ? ThemeChoice::Light : (index == 2 ? ThemeChoice::Dark : ThemeChoice::System);
+                }
+                self->SaveInterface(changes);
+            }
+        });
+        if (!language_page) {
+            button(L"Settings.Appearance.Accessibility", open_path(L"ms-settings:easeofaccess-display"));
+        }
+    } else if (active_page_ == L"ai" || active_page_ == L"plugins") {
+        const bool models = active_page_ == L"ai";
+        const auto path = models ? services.paths().model_dir : services.paths().plugin_dir;
+        auto location = text(path.native());
+        location.IsTextSelectionEnabled(true);
+        button(models ? L"Settings.AI.OpenModels" : L"Settings.Plugins.OpenFolder", open_path(path));
+        const auto output = text(strings.Get(L"Settings.Feature.Scanning"));
+        output.IsTextSelectionEnabled(true);
+        button(L"Settings.Feature.Refresh", [weak, path, models, output](auto&&, auto&&) {
+            if (const auto self = weak.get()) {
+                self->RefreshFolderContents(path, models, output);
+            }
+        });
+        RefreshFolderContents(path, models, output);
+    } else if (active_page_ == L"websearch") {
+        TextBox query;
+        query.Header(box_value(strings.Get(L"Settings.Web.Query")));
+        query.MaxLength(250);
+        children.Append(query);
+        button(L"Settings.Web.Open", [weak, query](auto&&, auto&&) {
+            if (const auto self = weak.get()) {
+                self->OpenWebQuery(TextOf(query.Text()));
+            }
+        });
+        query.KeyDown([weak](IInspectable const& sender, Input::KeyRoutedEventArgs const& args) {
+            if (args.Key() == Windows::System::VirtualKey::Enter) {
+                args.Handled(true);
+                if (const auto self = weak.get()) {
+                    self->OpenWebQuery(TextOf(sender.as<TextBox>().Text()));
+                }
+            }
+        });
+    } else if (active_page_ == L"advanced") {
+        auto location = text(services.paths().root.native());
+        location.IsTextSelectionEnabled(true);
+        button(L"Settings.Advanced.OpenData", open_path(services.paths().root));
+        button(L"Settings.Advanced.OpenLogs", open_path(services.paths().log_dir));
+        button(L"Settings.Advanced.CopyLogPath", [weak](auto&&, auto&&) {
+            if (const auto self = weak.get()) {
+                auto& app = AppServices::Instance();
+                try {
+                    using namespace Windows::ApplicationModel::DataTransfer;
+                    DataPackage package;
+                    package.SetText(hstring{app.paths().LogFile().native()});
+                    Clipboard::SetContent(package);
+                    self->feature_feedback_.Text(hstring{app.strings().Get(L"Settings.Advanced.Copied")});
+                } catch (const hresult_error&) {
+                    self->feature_feedback_.Text(hstring{app.strings().Get(L"Settings.Advanced.CopyFailed")});
+                }
+            }
+        });
+    }
+    feature_feedback_ = text(L"");
+    Automation::AutomationProperties::SetLiveSetting(feature_feedback_,
+                                                     Automation::Peers::AutomationLiveSetting::Polite);
+    UpdateSettingsControls();
+}
+
+winrt::fire_and_forget ManagerWindow::SaveInterface(InterfaceSettings changes) {
+    if (saving_ || picking_) {
+        co_return;
+    }
+    auto lifetime = get_strong();
+    const auto page = active_page_;
+    auto& services = AppServices::Instance();
+    saving_ = true;
+    UpdateSettingsControls();
+    const bool general = page == L"general";
+    if (const auto feedback = general ? hotkey_status_ : feature_feedback_) {
+        feedback.Text(hstring{services.strings().Get(L"Settings.Saving")});
+    }
+    spot_status status = SPOT_ERR_INTERNAL;
+    try {
+        status = static_cast<spot_status>(co_await services.SaveInterfaceSettings(changes));
+    } catch (const hresult_error&) {
+    }
+    saving_ = false;
+    if (closed_) {
+        co_return;
+    }
+    SyncThemeSelection();
+    UpdateSettingsControls();
+    if (active_page_ == page) {
+        if (const auto feedback = general ? hotkey_status_ : feature_feedback_) {
+            feedback.Text(
+                hstring{services.strings().Get(status == SPOT_OK ? L"Settings.Saved" : L"Settings.SaveFailed")});
+        }
+    }
+}
+
+winrt::fire_and_forget ManagerWindow::RefreshFolderContents(std::filesystem::path path, bool models, TextBlock output) {
+    auto lifetime = get_strong();
+    output.Text(hstring{AppServices::Instance().strings().Get(L"Settings.Feature.Scanning")});
+    const apartment_context ui;
+    std::vector<std::wstring> entries;
+    std::error_code error;
+    co_await resume_background();
+    for (auto it = std::filesystem::directory_iterator(path, error);
+         !error && it != std::filesystem::directory_iterator{}; it.increment(error)) {
+        std::error_code type_error;
+        if (models ? it->is_regular_file(type_error) && _wcsicmp(it->path().extension().c_str(), L".gguf") == 0
+                   : it->is_directory(type_error) ||
+                         (it->is_regular_file(type_error) && _wcsicmp(it->path().extension().c_str(), L".dll") == 0)) {
+            entries.push_back(it->path().filename().native());
+            if (entries.size() == 50) {
+                break;
+            }
+        }
+    }
+    std::ranges::sort(entries);
+    co_await ui;
+    if (closed_) {
+        co_return;
+    }
+    const auto& strings = AppServices::Instance().strings();
+    if (error || entries.empty()) {
+        output.Text(hstring{strings.Get(error ? L"Settings.Feature.ReadFailed" : L"Settings.Feature.Empty")});
+        co_return;
+    }
+    std::wstring names;
+    for (const auto& entry : entries) {
+        if (!names.empty()) {
+            names += L'\n';
+        }
+        names += entry;
+    }
+    output.Text(hstring{names});
+}
+
+winrt::fire_and_forget ManagerWindow::OpenWebQuery(std::wstring query) {
+    auto lifetime = get_strong();
+    const auto& strings = AppServices::Instance().strings();
+    if (query.find_first_not_of(L" \t\r\n") == std::wstring::npos) {
+        feature_feedback_.Text(hstring{strings.Get(L"Settings.Web.Empty")});
+        co_return;
+    }
+    bool opened = false;
+    try {
+        const auto url =
+            L"https://www.bing.com/search?q=" + std::wstring{Windows::Foundation::Uri::EscapeComponent(query)};
+        opened = co_await Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri{url});
+    } catch (const hresult_error&) {
+    }
+    if (!closed_ && active_page_ == L"websearch") {
+        feature_feedback_.Text(hstring{strings.Get(opened ? L"" : L"Settings.Feature.OpenFailed")});
+    }
 }
 
 void ManagerWindow::OnNavigationSelectionChanged(IInspectable const&,

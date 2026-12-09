@@ -128,9 +128,6 @@
     <value>高级</value>
   </data>
 
-  <data name="Manager.Placeholder" xml:space="preserve">
-    <value>当前版本中此页面为占位内容。</value>
-  </data>
 
   <data name="Manager.general.Title" xml:space="preserve">
     <value>常规</value>
@@ -154,37 +151,37 @@
     <value>AI</value>
   </data>
   <data name="Manager.ai.Description" xml:space="preserve">
-    <value>可选的 AI Provider、模型与语义搜索配置。</value>
+    <value>查看本地 GGUF 模型文件。模型运行将在 AI 提供方模块中交付。</value>
   </data>
   <data name="Manager.websearch.Title" xml:space="preserve">
     <value>网络搜索</value>
   </data>
   <data name="Manager.websearch.Description" xml:space="preserve">
-    <value>网络搜索服务与结果呈现方式。</value>
+    <value>选择搜索时在默认浏览器中将关键词发送给 Bing。</value>
   </data>
   <data name="Manager.plugins.Title" xml:space="preserve">
     <value>插件</value>
   </data>
   <data name="Manager.plugins.Description" xml:space="preserve">
-    <value>已安装插件、能力声明与启用状态。</value>
+    <value>查看插件文件和目录。插件加载将在插件宿主模块中交付。</value>
   </data>
   <data name="Manager.appearance.Title" xml:space="preserve">
     <value>外观</value>
   </data>
   <data name="Manager.appearance.Description" xml:space="preserve">
-    <value>主题、透明度与动画。</value>
+    <value>为两个窗口设置主题，或打开 Windows 无障碍设置。</value>
   </data>
   <data name="Manager.language.Title" xml:space="preserve">
     <value>语言</value>
   </data>
   <data name="Manager.language.Description" xml:space="preserve">
-    <value>界面语言，默认跟随系统语言。</value>
+    <value>切换搜索面板、设置和托盘菜单的语言。</value>
   </data>
   <data name="Manager.advanced.Title" xml:space="preserve">
     <value>高级</value>
   </data>
   <data name="Manager.advanced.Description" xml:space="preserve">
-    <value>缓存、日志与诊断。</value>
+    <value>查看应用数据和日志位置，方便排查问题。</value>
   </data>
   <data name="Settings.Index.State.idle" xml:space="preserve">
     <value>索引已就绪</value>
@@ -248,5 +245,89 @@
   </data>
   <data name="Settings.SaveFailed" xml:space="preserve">
     <value>无法保存更改，请重试。</value>
+  </data>
+  <data name="Launcher.Preview.Open" xml:space="preserve">
+    <value>预览 (F3)</value>
+  </data>
+  <data name="Launcher.Preview.Close" xml:space="preserve">
+    <value>关闭预览 (Esc)</value>
+  </data>
+  <data name="Launcher.Preview.Loading" xml:space="preserve">
+    <value>正在加载预览…</value>
+  </data>
+  <data name="Launcher.Preview.Truncated" xml:space="preserve">
+    <value>已显示前 32 KB。打开文件可查看完整内容。</value>
+  </data>
+  <data name="Launcher.Preview.Empty" xml:space="preserve">
+    <value>此文件为空。</value>
+  </data>
+  <data name="Launcher.Preview.Unsupported" xml:space="preserve">
+    <value>此格式暂不支持预览。按回车打开文件。</value>
+  </data>
+  <data name="Launcher.Preview.Unavailable" xml:space="preserve">
+    <value>无法读取此本地文件。</value>
+  </data>
+  <data name="Launcher.Preview.TooLarge" xml:space="preserve">
+    <value>图片超出预览大小限制。</value>
+  </data>
+  <data name="Settings.Language.Label" xml:space="preserve">
+    <value>界面语言</value>
+  </data>
+  <data name="Settings.Language.System" xml:space="preserve">
+    <value>跟随 Windows</value>
+  </data>
+  <data name="Settings.Language.English" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="Settings.Language.Chinese" xml:space="preserve">
+    <value>简体中文</value>
+  </data>
+  <data name="Settings.Appearance.Accessibility" xml:space="preserve">
+    <value>打开 Windows 无障碍设置</value>
+  </data>
+  <data name="Settings.Feature.OpenFailed" xml:space="preserve">
+    <value>无法打开所选项目。</value>
+  </data>
+  <data name="Settings.Feature.Scanning" xml:space="preserve">
+    <value>正在读取目录…</value>
+  </data>
+  <data name="Settings.Feature.Refresh" xml:space="preserve">
+    <value>刷新列表</value>
+  </data>
+  <data name="Settings.Feature.Empty" xml:space="preserve">
+    <value>未找到匹配的文件。</value>
+  </data>
+  <data name="Settings.Feature.ReadFailed" xml:space="preserve">
+    <value>无法读取此目录。</value>
+  </data>
+  <data name="Settings.AI.OpenModels" xml:space="preserve">
+    <value>打开模型目录</value>
+  </data>
+  <data name="Settings.Plugins.OpenFolder" xml:space="preserve">
+    <value>打开插件目录</value>
+  </data>
+  <data name="Settings.Web.Query" xml:space="preserve">
+    <value>搜索关键词</value>
+  </data>
+  <data name="Settings.Web.Open" xml:space="preserve">
+    <value>在浏览器中搜索 Bing</value>
+  </data>
+  <data name="Settings.Web.Empty" xml:space="preserve">
+    <value>请输入要搜索的关键词。</value>
+  </data>
+  <data name="Settings.Advanced.OpenData" xml:space="preserve">
+    <value>打开应用数据目录</value>
+  </data>
+  <data name="Settings.Advanced.OpenLogs" xml:space="preserve">
+    <value>打开日志目录</value>
+  </data>
+  <data name="Settings.Advanced.CopyLogPath" xml:space="preserve">
+    <value>复制日志文件路径</value>
+  </data>
+  <data name="Settings.Advanced.Copied" xml:space="preserve">
+    <value>已复制日志文件路径。</value>
+  </data>
+  <data name="Settings.Advanced.CopyFailed" xml:space="preserve">
+    <value>无法复制日志文件路径。</value>
   </data>
 </root>

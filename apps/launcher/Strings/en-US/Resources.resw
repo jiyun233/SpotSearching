@@ -128,9 +128,6 @@
     <value>Advanced</value>
   </data>
 
-  <data name="Manager.Placeholder" xml:space="preserve">
-    <value>This page is a placeholder in the current build.</value>
-  </data>
 
   <data name="Manager.general.Title" xml:space="preserve">
     <value>General</value>
@@ -154,37 +151,37 @@
     <value>AI</value>
   </data>
   <data name="Manager.ai.Description" xml:space="preserve">
-    <value>Optional AI provider, model and semantic search configuration.</value>
+    <value>View local GGUF model files. Model execution will be added with the AI provider.</value>
   </data>
   <data name="Manager.websearch.Title" xml:space="preserve">
     <value>Web Search</value>
   </data>
   <data name="Manager.websearch.Description" xml:space="preserve">
-    <value>Network search providers and result presentation.</value>
+    <value>Send a query to Bing in your default browser when you choose Search.</value>
   </data>
   <data name="Manager.plugins.Title" xml:space="preserve">
     <value>Plugins</value>
   </data>
   <data name="Manager.plugins.Description" xml:space="preserve">
-    <value>Installed plugins, capabilities and enable state.</value>
+    <value>View plugin files and folders. Plugin loading will be added with the plugin host.</value>
   </data>
   <data name="Manager.appearance.Title" xml:space="preserve">
     <value>Appearance</value>
   </data>
   <data name="Manager.appearance.Description" xml:space="preserve">
-    <value>Theme, transparency and animation.</value>
+    <value>Set the theme for both windows and open Windows accessibility settings.</value>
   </data>
   <data name="Manager.language.Title" xml:space="preserve">
     <value>Language</value>
   </data>
   <data name="Manager.language.Description" xml:space="preserve">
-    <value>Interface language; system language is used by default.</value>
+    <value>Change the language of search, settings and the tray menu.</value>
   </data>
   <data name="Manager.advanced.Title" xml:space="preserve">
     <value>Advanced</value>
   </data>
   <data name="Manager.advanced.Description" xml:space="preserve">
-    <value>Cache, logs and diagnostics.</value>
+    <value>Find app data and logs for troubleshooting.</value>
   </data>
   <data name="Settings.Index.State.idle" xml:space="preserve">
     <value>Index ready</value>
@@ -248,5 +245,89 @@
   </data>
   <data name="Settings.SaveFailed" xml:space="preserve">
     <value>Could not save the change. Try again.</value>
+  </data>
+  <data name="Launcher.Preview.Open" xml:space="preserve">
+    <value>Preview (F3)</value>
+  </data>
+  <data name="Launcher.Preview.Close" xml:space="preserve">
+    <value>Close preview (Esc)</value>
+  </data>
+  <data name="Launcher.Preview.Loading" xml:space="preserve">
+    <value>Loading preview…</value>
+  </data>
+  <data name="Launcher.Preview.Truncated" xml:space="preserve">
+    <value>Showing the first 32 KB. Open the file to read the rest.</value>
+  </data>
+  <data name="Launcher.Preview.Empty" xml:space="preserve">
+    <value>This file is empty.</value>
+  </data>
+  <data name="Launcher.Preview.Unsupported" xml:space="preserve">
+    <value>This format is unavailable in preview. Press Enter to open the file.</value>
+  </data>
+  <data name="Launcher.Preview.Unavailable" xml:space="preserve">
+    <value>Could not read the local file.</value>
+  </data>
+  <data name="Launcher.Preview.TooLarge" xml:space="preserve">
+    <value>This image is too large to preview.</value>
+  </data>
+  <data name="Settings.Language.Label" xml:space="preserve">
+    <value>Display language</value>
+  </data>
+  <data name="Settings.Language.System" xml:space="preserve">
+    <value>Follow Windows</value>
+  </data>
+  <data name="Settings.Language.English" xml:space="preserve">
+    <value>English</value>
+  </data>
+  <data name="Settings.Language.Chinese" xml:space="preserve">
+    <value>简体中文</value>
+  </data>
+  <data name="Settings.Appearance.Accessibility" xml:space="preserve">
+    <value>Open Windows accessibility settings</value>
+  </data>
+  <data name="Settings.Feature.OpenFailed" xml:space="preserve">
+    <value>Could not open the requested item.</value>
+  </data>
+  <data name="Settings.Feature.Scanning" xml:space="preserve">
+    <value>Reading folder…</value>
+  </data>
+  <data name="Settings.Feature.Refresh" xml:space="preserve">
+    <value>Refresh list</value>
+  </data>
+  <data name="Settings.Feature.Empty" xml:space="preserve">
+    <value>No matching files found.</value>
+  </data>
+  <data name="Settings.Feature.ReadFailed" xml:space="preserve">
+    <value>Could not read the folder.</value>
+  </data>
+  <data name="Settings.AI.OpenModels" xml:space="preserve">
+    <value>Open model folder</value>
+  </data>
+  <data name="Settings.Plugins.OpenFolder" xml:space="preserve">
+    <value>Open plugin folder</value>
+  </data>
+  <data name="Settings.Web.Query" xml:space="preserve">
+    <value>Search query</value>
+  </data>
+  <data name="Settings.Web.Open" xml:space="preserve">
+    <value>Search Bing in browser</value>
+  </data>
+  <data name="Settings.Web.Empty" xml:space="preserve">
+    <value>Enter a query to search.</value>
+  </data>
+  <data name="Settings.Advanced.OpenData" xml:space="preserve">
+    <value>Open app data folder</value>
+  </data>
+  <data name="Settings.Advanced.OpenLogs" xml:space="preserve">
+    <value>Open log folder</value>
+  </data>
+  <data name="Settings.Advanced.CopyLogPath" xml:space="preserve">
+    <value>Copy log file path</value>
+  </data>
+  <data name="Settings.Advanced.Copied" xml:space="preserve">
+    <value>Log file path copied.</value>
+  </data>
+  <data name="Settings.Advanced.CopyFailed" xml:space="preserve">
+    <value>Could not copy the log file path.</value>
   </data>
 </root>

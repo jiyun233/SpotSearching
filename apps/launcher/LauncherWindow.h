@@ -44,6 +44,7 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
 
     /* 主题只作用于本窗口的根元素，系统材质不可用时同时切换兜底底色。 */
     void ApplyTheme(ThemeChoice choice);
+    void ApplyLocalizedText();
 
     winrt::Microsoft::UI::Xaml::Window window() const noexcept {
         return window_;
@@ -52,8 +53,11 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
   private:
     void ApplyChrome();
     bool TryApplyThinAcrylic();
-    void ApplyLocalizedText();
     void BindEvents();
+    void TogglePreview();
+    void ClosePreview(bool refresh_results = true);
+    void UpdatePreviewButton();
+    winrt::fire_and_forget LoadPreview();
     void BuildMotion();
     void StopPanelAnimation();
     void PlayEntranceAnimation();
@@ -69,6 +73,7 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
         std::size_t section = 0;
     };
     struct ResultSection {
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock title{nullptr};
         winrt::Microsoft::UI::Xaml::FrameworkElement container{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::Grid grid{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::Border divider{nullptr};
@@ -112,6 +117,17 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     winrt::Microsoft::UI::Xaml::Controls::StackPanel empty_state_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock empty_state_text_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock footer_hint_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Grid preview_panel_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button preview_button_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock preview_title_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock preview_status_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock preview_text_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ScrollViewer preview_scroll_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Image preview_image_{nullptr};
+    std::wstring preview_target_;
+    const wchar_t* preview_status_key_ = L"";
+    bool preview_loading_ = false;
+    bool preview_results_changed_ = false;
 
     winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard entrance_storyboard_{nullptr};
     winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard hide_storyboard_{nullptr};

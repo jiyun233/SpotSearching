@@ -128,6 +128,23 @@
                 <StackPanel x:Name="ResultSections" Padding="0,0,8,4" Spacing="5" />
             </ScrollViewer>
 
+            <Grid x:Name="FilePreview" Visibility="Collapsed" Padding="8,0,8,4" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Spacing="4">
+                    <TextBlock x:Name="PreviewTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="PreviewStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+                </StackPanel>
+                <ScrollViewer x:Name="PreviewScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="PreviewText" FontFamily="Consolas" FontSize="13" TextWrapping="Wrap"
+                        IsTextSelectionEnabled="True" />
+                </ScrollViewer>
+                <Image x:Name="PreviewImage" Grid.Row="1" Visibility="Collapsed" Stretch="Uniform" />
+            </Grid>
+
             <StackPanel
                 x:Name="EmptyState"
                 HorizontalAlignment="Center"
@@ -147,6 +164,8 @@
             </StackPanel>
         </Grid>
 
+        <Button x:Name="PreviewButton" Grid.Row="3" HorizontalAlignment="Left" Visibility="Collapsed"
+            Padding="8,3" FontSize="11" />
         <TextBlock
             x:Name="FooterHint"
             Grid.Row="3"

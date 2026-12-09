@@ -35,6 +35,7 @@ if(WIN32)
         services/test_configuration_manager.cpp
         services/test_app_discovery.cpp
         services/test_file_catalog.cpp
+        services/test_file_preview.cpp
         services/test_shell_events.cpp
         services/test_file_index_service.cpp
         services/test_deep_search.cpp

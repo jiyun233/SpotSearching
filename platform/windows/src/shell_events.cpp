@@ -10,6 +10,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -24,6 +25,7 @@ constexpr int kSecondHotkeyId = 0x5351;
 constexpr UINT kTrayCallbackMessage = WM_APP + 1;
 constexpr UINT kUpdateHotkeyMessage = WM_APP + 2;
 constexpr UINT kActivateLauncherMessage = WM_APP + 3;
+constexpr UINT kUpdateTrayTextMessage = WM_APP + 4;
 constexpr UINT kTrayIconId = 1;
 constexpr wchar_t kWindowClassName[] = L"SpotSearching.ShellEvents.Window";
 
@@ -212,6 +214,8 @@ struct ShellEvents::Impl {
     bool Start(HotkeySpec hotkey, TrayText text, Callback on_show_launcher, Callback on_open_settings,
                Callback on_exit);
     bool UpdateHotkey(HotkeySpec hotkey);
+    void UpdateTrayText(TrayText text);
+    void ApplyTrayText();
     void Stop();
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
@@ -226,6 +230,7 @@ struct ShellEvents::Impl {
     HotkeySpec hotkey_{};
     int hotkey_id_ = kFirstHotkeyId;
     TrayText text_;
+    std::optional<TrayText> pending_text_;
     Callback on_show_launcher_;
     Callback on_open_settings_;
     Callback on_exit_;
@@ -291,6 +296,31 @@ bool ShellEvents::Impl::UpdateHotkey(HotkeySpec hotkey) {
     /* The window procedure replies with the actual RegisterHotKey result. */
     return SendMessageW(window, kUpdateHotkeyMessage, static_cast<WPARAM>(hotkey.modifiers),
                         static_cast<LPARAM>(hotkey.virtual_key)) != FALSE;
+}
+
+void ShellEvents::Impl::UpdateTrayText(TrayText text) {
+    const std::lock_guard lock(mutex_);
+    if (window_ != nullptr) {
+        pending_text_ = std::move(text);
+        PostMessageW(window_, kUpdateTrayTextMessage, 0, 0);
+    }
+}
+
+void ShellEvents::Impl::ApplyTrayText() {
+    {
+        const std::lock_guard lock(mutex_);
+        if (!pending_text_) {
+            return;
+        }
+        text_ = std::move(*pending_text_);
+        pending_text_.reset();
+    }
+    if (tray_.hWnd != nullptr) {
+        auto tooltip = tray_;
+        tooltip.uFlags = NIF_TIP | NIF_SHOWTIP;
+        wcsncpy_s(tooltip.szTip, text_.tooltip.c_str(), _TRUNCATE);
+        Shell_NotifyIconW(NIM_MODIFY, &tooltip);
+    }
 }
 
 void ShellEvents::Impl::Stop() {
@@ -442,6 +472,11 @@ LRESULT CALLBACK ShellEvents::Impl::WindowProc(HWND window, UINT message, WPARAM
     case kUpdateHotkeyMessage:
         return self != nullptr &&
                self->RegisterHotkey(HotkeySpec{static_cast<unsigned>(wparam), static_cast<unsigned>(lparam)});
+    case kUpdateTrayTextMessage:
+        if (self != nullptr) {
+            self->ApplyTrayText();
+        }
+        return 0;
     case kTrayCallbackMessage:
         if (self != nullptr) {
             switch (LOWORD(lparam)) {
@@ -507,6 +542,10 @@ bool ShellEvents::RequestLauncherActivation() {
         std::this_thread::sleep_for(50ms);
     } while (std::chrono::steady_clock::now() < deadline);
     return false;
+}
+
+void ShellEvents::UpdateTrayText(TrayText text) {
+    impl_->UpdateTrayText(std::move(text));
 }
 
 bool ShellEvents::UpdateHotkey(HotkeySpec hotkey) {

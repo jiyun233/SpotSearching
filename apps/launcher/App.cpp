@@ -120,6 +120,19 @@ void App::ApplyThemeToWindows() {
     }
 }
 
+void App::ApplyLanguageToWindows() {
+    auto& services = ::SpotSearching::AppServices::Instance();
+    const auto& strings = services.strings();
+    services.shell_events().UpdateTrayText(
+        {strings.Get(L"Tray.Tooltip"), strings.Get(L"Tray.OpenSettings"), strings.Get(L"Tray.Exit")});
+    if (launcher_) {
+        launcher_->ApplyLocalizedText();
+    }
+    if (manager_) {
+        manager_->ApplyLocalizedText();
+    }
+}
+
 void App::ShowLauncher() {
     if (launcher_) {
         launcher_->Show();
@@ -165,6 +178,12 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
         services.SetThemeChangedHandler([weak_self]() {
             if (auto self = weak_self.get()) {
                 self->ApplyThemeToWindows();
+            }
+        });
+
+        services.SetLanguageChangedHandler([weak_self] {
+            if (auto self = weak_self.get()) {
+                self->ApplyLanguageToWindows();
             }
         });
 

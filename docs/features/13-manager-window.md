@@ -1,6 +1,6 @@
 # F14 Manager 窗口
 
-**状态**：常规、索引与搜索可用 · 对应清单：[todolist](../planning/todolist.md#f14-manager-窗口-)
+**状态**：已完成 · 对应清单：[todolist](../planning/todolist.md#f14-manager-窗口-x)
 
 ## 结构
 
@@ -9,7 +9,7 @@
 ```
 TitleBarDragArea / AppTitle   44 DIP 拖动区（ExtendsContentIntoTitleBar 后由 SetTitleBar 接管）
 NavigationView                Left 模式、无返回键、透明背景、SymbolIcon 导航图标
-PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + 卡片 + 占位
+PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + 控件卡片
 ```
 
 「常规」页有两张卡片：
@@ -22,12 +22,15 @@ PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + �
 - 打开该页时从 `spot_config.hotkey` 读取并按规范写法回填（如 `Ctrl+Alt+Space`）；
 - 保存时 `AppServices::ApplyHotkey()`：解析 → `ShellEvents::UpdateHotkey` 注册 → 成功后才写配置；
   消息线程返回实际注册结果，新键注册成功后才注销旧键。解析失败或注册冲突时保留旧值，并显示 `Manager.general.Hotkey.Invalid`；
-- 主题下拉框选中后调用 `AppServices::ApplyTheme()`：写 `spot_config.theme` → 保存 →
+- 主题下拉框选中后调用 `AppServices::SaveInterfaceSettings()`，在后台原子保存 `spot_config.theme` 后
   触发外壳的 `theme_changed_` 回调 → App 把新主题应用到所有窗口（Launcher 常驻，所以也要一起刷）；
 - 「索引」页显示默认目录、自定义目录、快照条目数和当前状态，支持暂停、恢复和重建。通过系统目录选择器添加自定义目录，选择现有条目后可以从索引范围移除。
 - 「搜索」页支持设置 1 到 200 项结果的总上限，确认保存后立即生效。
 - 目录和结果上限变更先在后台保存配置，保存成功后才更新运行状态。索引范围缩小时立即丢弃旧文件快照，后台重新构建。
-- 其余分区仍显示 `PagePlaceholder`。
+- 「AI」页可查看本地 GGUF 模型。「插件」页可查看插件目录中的 DLL 和子目录。两页都可刷新列表或打开对应目录。
+- 「网络搜索」页在用户提交查询后，用默认浏览器打开 Bing。空查询会显示提示。
+- 「外观」页提供主题选择和 Windows 无障碍入口。「语言」页支持跟随 Windows、英语和简体中文，保存后即时生效。
+- 「高级」页可打开应用数据和日志目录，或复制日志文件路径。
 
 ## 外观与动效
 
@@ -45,7 +48,7 @@ PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + �
   之所以不在 XAML 写 `x:Uid`，是为了让"文案来源"与 `Strings` 单一化。
 - 分区内容：`Manager.<Tag>.Title` 与 `Manager.<Tag>.Description`。
 - 常规页控件：`Manager.general.Hotkey.*` 与 `Manager.general.Theme.*`。
-- `PagePlaceholder` 统一显示 `Manager.Placeholder`，明确当前是占位。
+- 通用分区控件使用 `Settings.*`。
 
 ## 与 Launcher 的关系
 
@@ -55,9 +58,9 @@ PageHost                      StackPanel（MaxWidth 820）：标题 + 描述 + �
 
 ## 待办
 
-- 其余八个分区的真实控件（F20），每个分区对应一组配置字段（见 F08 schema）。
+- 开机启动、搜索来源和排序偏好由 F20 跟踪。AI Provider、网络聚合和插件启停分别随 F23、F26、F27 接入。
 - 错误码 → 文案映射与内联校验提示。
-- 配置保存后的热生效（F21）。
+- 历史记录、缓存持久化由 F21 跟踪。
 - 导航状态记忆与多显示器位置恢复（P6 之后）。
 
 ## 为什么先不做页面拆分

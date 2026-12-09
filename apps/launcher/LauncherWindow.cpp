@@ -15,10 +15,14 @@
 #include <winrt/Microsoft.UI.Composition.SystemBackdrops.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
+#include <winrt/Microsoft.UI.Xaml.Media.Imaging.h>
+#include <winrt/Windows.Graphics.Imaging.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include "app_services.h"
 #include "spot/common/log.h"
+#include "spot/platform/file_preview.h"
 #include "spot/platform/shell.h"
 #include "spot/platform/utf.h"
 #include "window_utils.h"
@@ -92,6 +96,14 @@ LauncherWindow::LauncherWindow() {
     empty_state_ = FindNamed<StackPanel>(root_, L"EmptyState");
     empty_state_text_ = FindNamed<TextBlock>(root_, L"EmptyStateText");
     footer_hint_ = FindNamed<TextBlock>(root_, L"FooterHint");
+
+    preview_panel_ = FindNamed<Grid>(root_, L"FilePreview");
+    preview_title_ = FindNamed<TextBlock>(root_, L"PreviewTitle");
+    preview_status_ = FindNamed<TextBlock>(root_, L"PreviewStatus");
+    preview_text_ = FindNamed<TextBlock>(root_, L"PreviewText");
+    preview_scroll_ = FindNamed<ScrollViewer>(root_, L"PreviewScroll");
+    preview_image_ = FindNamed<Image>(root_, L"PreviewImage");
+    preview_button_ = FindNamed<Button>(root_, L"PreviewButton");
 
     ApplyChrome();
     ApplyLocalizedText();
@@ -204,7 +216,15 @@ void LauncherWindow::ApplyLocalizedText() {
     query_box_.PlaceholderText(hstring{strings.Get(L"Launcher.Placeholder")});
     empty_state_text_.Text(hstring{strings.Get(L"Launcher.EmptyState")});
     footer_hint_.Text(hstring{strings.Get(L"Launcher.Hint")});
-    footer_hint_.Visibility(Visibility::Collapsed);
+    footer_hint_.Visibility(rendered_items_.empty() ? Visibility::Collapsed : Visibility::Visible);
+    Automation::AutomationProperties::SetName(query_box_, query_box_.PlaceholderText());
+    for (std::size_t i = 0; i < sections_.size(); ++i) {
+        if (sections_[i].title) {
+            sections_[i].title.Text(hstring{strings.Get(kSectionLabels[i])});
+        }
+    }
+    preview_status_.Text(hstring{strings.Get(preview_status_key_)});
+    UpdatePreviewButton();
 }
 
 void LauncherWindow::ApplyTheme(ThemeChoice choice) {
@@ -243,6 +263,12 @@ void LauncherWindow::BindEvents() {
     query_box_.GotFocus({this, &LauncherWindow::OnQueryGotFocus});
     query_box_.LostFocus({this, &LauncherWindow::OnQueryLostFocus});
     window_.Activated({this, &LauncherWindow::OnActivated});
+    preview_button_.Click([weak = get_weak()](auto&&, auto&&) {
+        if (auto self = weak.get()) {
+            self->TogglePreview();
+            self->query_box_.Focus(FocusState::Programmatic);
+        }
+    });
 }
 
 void LauncherWindow::BuildMotion() {
@@ -366,6 +392,7 @@ void LauncherWindow::ActuallyHide() {
     SetVisible(false);
 
     /* 退场完成后再清空，避免先闪成空面板；隐藏期间的异步批次也不会重新填入列表。 */
+    ClosePreview(false);
     query_box_.Text(L"");
     if (view_model_) {
         view_model_->Reset();
@@ -507,7 +534,8 @@ void LauncherWindow::BuildResultSections() {
     for (std::size_t i = 0; i < sections_.size(); ++i) {
         auto& section = sections_[i];
         section.container = section_template.LoadContent().as<FrameworkElement>();
-        auto const title = FindNamed<TextBlock>(section.container, L"SectionTitle");
+        section.title = FindNamed<TextBlock>(section.container, L"SectionTitle");
+        auto const& title = section.title;
         title.Text(hstring{strings.Get(kSectionLabels[i])});
         Automation::AutomationProperties::SetHeadingLevel(title, Automation::Peers::AutomationHeadingLevel::Level1);
         section.grid = FindNamed<Grid>(section.container, L"SectionGrid");
@@ -559,6 +587,11 @@ void LauncherWindow::DetachTile(ResultTile const& tile) {
 }
 
 void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& items) {
+    // Keep the preview and its selection stable while the same query receives new batches.
+    if (!preview_target_.empty()) {
+        preview_results_changed_ = true;
+        return;
+    }
     if (!visible_) {
         return;
     }
@@ -699,6 +732,7 @@ void LauncherWindow::SelectResult(std::optional<std::size_t> index, bool scroll)
             AnimateTile(tiles_.at(rendered_items_[*selected_index_].id), true, animate);
         }
     }
+    UpdatePreviewButton();
     if (scroll && selected_index_) {
         tiles_.at(rendered_items_[*selected_index_].id).button.StartBringIntoView();
     }
@@ -751,6 +785,7 @@ void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArg
     if (!view_model_ || !visible_) {
         return;
     }
+    ClosePreview(false);
     const auto started = std::chrono::steady_clock::now();
     auto const text = query_box_.Text();
     /* 立即丢弃过期图标排队项；新批次到来后再绑定当前结果。 */
@@ -771,6 +806,17 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventAr
     }
 
     using winrt::Windows::System::VirtualKey;
+    if (args.Key() == VirtualKey::F3) {
+        args.Handled(true);
+        TogglePreview();
+        return;
+    }
+    if (args.Key() == VirtualKey::Escape && !preview_target_.empty()) {
+        args.Handled(true);
+        ClosePreview();
+        return;
+    }
+
     switch (const auto key = args.Key()) {
     case VirtualKey::Enter:
         InvokeSelection(selected_index_);
@@ -784,7 +830,7 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventAr
         [[fallthrough]];
     case VirtualKey::Up:
     case VirtualKey::Down:
-        if (results_current_ && selected_index_) {
+        if (preview_target_.empty() && results_current_ && selected_index_) {
             MoveGridSelection(key);
             args.Handled(true);
         }
@@ -796,6 +842,138 @@ void LauncherWindow::OnQueryKeyDown(IInspectable const&, Input::KeyRoutedEventAr
     default:
         break;
     }
+}
+
+void LauncherWindow::UpdatePreviewButton() {
+    const bool open = !preview_target_.empty();
+    const bool file_selected = selected_index_ && *selected_index_ < rendered_items_.size() &&
+                               rendered_items_[*selected_index_].kind == SPOT_ITEM_FILE;
+    preview_button_.Visibility(open || file_selected ? Visibility::Visible : Visibility::Collapsed);
+    if (open || file_selected) {
+        const auto& strings = AppServices::Instance().strings();
+        preview_button_.Content(box_value(strings.Get(open ? L"Launcher.Preview.Close" : L"Launcher.Preview.Open")));
+    }
+}
+
+void LauncherWindow::ClosePreview(bool refresh_results) {
+    if (preview_target_.empty()) {
+        return;
+    }
+    preview_target_.clear();
+    preview_image_.Source(nullptr);
+    preview_text_.Text(L"");
+    preview_panel_.Visibility(Visibility::Collapsed);
+    if (std::exchange(preview_results_changed_, false) && refresh_results && view_model_) {
+        RenderItems(view_model_->Snapshot());
+    } else {
+        results_scroll_.Visibility(rendered_items_.empty() ? Visibility::Collapsed : Visibility::Visible);
+        UpdatePreviewButton();
+    }
+}
+
+void LauncherWindow::TogglePreview() {
+    if (!preview_target_.empty()) {
+        ClosePreview();
+        return;
+    }
+    if (!results_current_ || !selected_index_ || rendered_items_[*selected_index_].kind != SPOT_ITEM_FILE) {
+        return;
+    }
+    const auto& item = rendered_items_[*selected_index_];
+    preview_target_ = item.target;
+    preview_title_.Text(hstring{item.title});
+    preview_status_key_ = L"Launcher.Preview.Loading";
+    preview_status_.Text(hstring{AppServices::Instance().strings().Get(preview_status_key_)});
+    results_scroll_.Visibility(Visibility::Collapsed);
+    preview_panel_.Visibility(Visibility::Visible);
+    preview_image_.Visibility(Visibility::Collapsed);
+    preview_scroll_.Visibility(Visibility::Visible);
+    preview_scroll_.ChangeView(nullptr, 0.0, nullptr, true);
+    UpdatePreviewButton();
+    if (!preview_loading_) {
+        LoadPreview();
+    }
+}
+
+winrt::fire_and_forget LauncherWindow::LoadPreview() {
+    using namespace Windows::Graphics::Imaging;
+    using namespace Windows::Storage::Streams;
+    using spot::platform::PreviewStatus;
+    auto lifetime = get_strong();
+    const auto target = preview_target_;
+    const apartment_context ui;
+    preview_loading_ = true;
+    spot::platform::FilePreview result{PreviewStatus::Unavailable};
+    InMemoryRandomAccessStream stream{nullptr};
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    co_await resume_background();
+    try {
+        result = spot::platform::ReadFilePreview(target);
+        if (result.status == PreviewStatus::Image) {
+            stream = InMemoryRandomAccessStream{};
+            DataWriter writer{stream};
+            writer.WriteBytes(result.image);
+            co_await writer.StoreAsync();
+            writer.DetachStream();
+            stream.Seek(0);
+            auto decoder = co_await BitmapDecoder::CreateAsync(stream);
+            width = decoder.PixelWidth();
+            height = decoder.PixelHeight();
+            if (width > 16000 || height > 16000 || static_cast<std::uint64_t>(width) * height > 48'000'000) {
+                result.status = PreviewStatus::TooLarge;
+            }
+        }
+    } catch (...) {
+        result.status = PreviewStatus::Unavailable;
+    }
+    co_await ui;
+    Media::Imaging::BitmapImage bitmap{nullptr};
+    if (visible_ && preview_target_ == target && result.status == PreviewStatus::Image) {
+        try {
+            stream.Seek(0);
+            bitmap = Media::Imaging::BitmapImage{};
+            if (width >= height) {
+                bitmap.DecodePixelWidth(static_cast<int>(std::min(width, 1024u)));
+            } else {
+                bitmap.DecodePixelHeight(static_cast<int>(std::min(height, 1024u)));
+            }
+            co_await bitmap.SetSourceAsync(stream);
+        } catch (const hresult_error&) {
+            result.status = PreviewStatus::Unavailable;
+        }
+    }
+    preview_loading_ = false;
+    if (!visible_ || preview_target_.empty()) {
+        co_return;
+    }
+    if (preview_target_ != target) {
+        LoadPreview();
+        co_return;
+    }
+    switch (result.status) {
+    case PreviewStatus::Text:
+        preview_text_.Text(hstring{result.text});
+        preview_status_key_ =
+            result.truncated ? L"Launcher.Preview.Truncated" : (result.text.empty() ? L"Launcher.Preview.Empty" : L"");
+        break;
+    case PreviewStatus::Image:
+        preview_image_.Source(bitmap);
+        preview_image_.Visibility(Visibility::Visible);
+        preview_scroll_.Visibility(Visibility::Collapsed);
+        preview_status_key_ = L"";
+        break;
+    case PreviewStatus::Unsupported:
+        preview_status_key_ = L"Launcher.Preview.Unsupported";
+        break;
+    case PreviewStatus::Unavailable:
+        preview_status_key_ = L"Launcher.Preview.Unavailable";
+        break;
+    case PreviewStatus::TooLarge:
+        preview_status_key_ = L"Launcher.Preview.TooLarge";
+        break;
+    }
+    preview_status_.Text(hstring{AppServices::Instance().strings().Get(preview_status_key_)});
 }
 
 void LauncherWindow::OnResultClicked(IInspectable const& sender, RoutedEventArgs const&) {

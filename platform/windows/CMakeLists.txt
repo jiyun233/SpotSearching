@@ -7,12 +7,14 @@ add_library(spot_platform STATIC
     src/utf.cpp
     src/logging.cpp
     src/file_catalog.cpp
+    src/file_preview.cpp
 )
 
 # 头文件不编译，仅登记进 target 供 IDE 归属
 target_sources(spot_platform PRIVATE
     include/spot/platform/paths.h
     include/spot/platform/file_catalog.h
+    include/spot/platform/file_preview.h
     include/spot/platform/utf.h
     include/spot/platform/logging.h
     include/spot/platform/shell.h

@@ -233,12 +233,11 @@
                     </Border>
                 </StackPanel>
 
-                <TextBlock
-                    x:Name="PagePlaceholder"
-                    FontSize="13"
-                    FontStyle="Italic"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    TextWrapping="Wrap" />
+                <Border x:Name="FeatureCard" Padding="20" CornerRadius="8" BorderThickness="1" Visibility="Collapsed"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <StackPanel x:Name="FeaturePanel" Spacing="12" />
+                </Border>
             </StackPanel>
         </ScrollViewer>
     </NavigationView>

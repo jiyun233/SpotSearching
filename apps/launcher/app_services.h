@@ -13,6 +13,7 @@
 #include <winrt/Windows.Foundation.h>
 
 #include "spot/core/interop.hpp"
+#include "spot/common/log.h"
 #include "spot/platform/paths.h"
 #include "spot/platform/shell_events.h"
 #include "spot/services/configuration_manager.h"
@@ -28,6 +29,13 @@
  * 索引由后台线程刷新，窗口与设置状态由 UI 线程管理。
  */
 namespace SpotSearching {
+
+enum class LanguageChoice { System, English, Chinese };
+
+struct InterfaceSettings {
+    std::optional<LanguageChoice> language;
+    std::optional<ThemeChoice> theme;
+};
 
 class AppServices {
   public:
@@ -70,6 +78,13 @@ class AppServices {
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveSearchSettings(
         int max_results, std::optional<std::vector<std::string>> directories = std::nullopt);
 
+    winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveInterfaceSettings(InterfaceSettings changes);
+    LanguageChoice language() const noexcept;
+    const spot::platform::AppPaths& paths() const noexcept {
+        return *paths_;
+    }
+    void SetLanguageChangedHandler(std::function<void()> handler);
+
     /* L0 学习回路：用户选中某条结果后写回查询缓存。 */
     void RecordInvocation(std::wstring_view query, const spot::ui::LauncherItem& item);
 
@@ -83,8 +98,6 @@ class AppServices {
     ThemeChoice theme() const noexcept;
 
     /* 写入配置并通知外壳重刷所有窗口；窗口侧只负责把选择翻译成 ElementTheme。 */
-    bool ApplyTheme(ThemeChoice choice);
-
     void SetThemeChangedHandler(std::function<void()> handler);
 
   private:
@@ -92,6 +105,9 @@ class AppServices {
 
     void StartAppIndexing();
 
+    winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveConfiguration(
+        std::optional<int> max_results, std::optional<std::vector<std::string>> directories, InterfaceSettings changes);
+    std::shared_ptr<std::atomic<LanguageChoice>> language_;
     spot::ui::Strings strings_;
     std::unique_ptr<spot::platform::AppPaths> paths_;
     std::unique_ptr<spot::services::ConfigurationManager> configuration_;
@@ -106,6 +122,7 @@ class AppServices {
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;
     std::jthread app_index_worker_;
     std::function<void()> theme_changed_;
+    std::function<void()> language_changed_;
     bool settings_saving_ = false;
     /* 声明在最后：析构时最先停止托盘消息线程，避免回调再触碰已销毁的服务。 */
     spot::platform::ShellEvents shell_events_;
