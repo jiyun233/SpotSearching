@@ -418,7 +418,7 @@ void ManagerWindow::RefreshIndexStatus() {
         index_count_.Text(count);
     }
     const auto pause_text = strings.Get(state == "paused" ? L"Settings.Index.Resume" : L"Settings.Index.Pause");
-    if (unbox_value<hstring>(index_pause_.Content()) != pause_text) {
+    if (unbox_value_or<hstring>(index_pause_.Content(), L"") != pause_text) {
         index_pause_.Content(box_value(pause_text));
     }
     UpdateSettingsControls();
