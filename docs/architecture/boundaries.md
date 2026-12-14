@@ -30,7 +30,7 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 | `spot_core` | libc、kernel32、yyjson（私有） | 不含 C++ |
 | `spot_core_cpp` | `spot_core`（INTERFACE） | 只有 RAII 封装 |
 | `spot_platform` | `spot_core_cpp`、spdlog（私有）、shell32/ole32 | 唯一允许宽窄字符串转换与 WinRT 的地方 |
-| `spot_services` | `spot_core_cpp`、`spot_platform` | 不得反向依赖 `spot_ui` |
+| `spot_services` | `spot_core_cpp`、`spot_platform`、yyjson（私有） | 不得反向依赖 `spot_ui` |
 | `spot_ui` | `spot_services`、`spot_platform` | 不含 WinRT/XAML 类型 |
 | `apps/launcher` | 以上全部 | 唯一持有 XAML 与窗口 |
 
@@ -171,11 +171,20 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 - AI 是可选扩展：未启用时不初始化 Provider、不加载模型、不发起任何请求。
 - 本地模型以**独立子进程**（llama.cpp sidecar）运行，主进程不链接 llama.cpp；
   模型崩溃或卡死必须能被主进程杀掉并恢复，且不影响普通搜索。
+- **sidecar 通信协议（P10 前已定）**：HTTP/1.1 + OpenAI 兼容端点（`/health`、`/v1/chat/completions`、
+  `/v1/embeddings`），只监听回环地址，不走系统代理；云端 Provider 与本地 sidecar 共用同一个
+  `OpenAiCompatibleProvider` 实现，区别只在 `base_url` 与是否携带凭据。
+- sidecar 生命周期：首次使用按需启动 → 等待 `/health` 就绪 → 空闲超时卸载 → 崩溃后回收并按退避自动重启，
+  重启次数有上限；加载状态只用固定 ASCII 标记（`stopped` / `starting` / `ready` / `failed`）。
+- HTTP 只在 `platform/windows` 实现（WinHTTP）；取消通过关闭会话句柄中断同步请求，
+  传输失败与超时统一映射为 `SPOT_ERR_IO`，不新增 core 错误码。
 - Provider 能力必须逐项声明（`Chat` / `Embedding` / `Reranking` / `QueryUnderstanding`），
   不得假设单一模型支持全部能力。
+- 凭据只存 Windows 凭据管理器（`CRED_TYPE_GENERIC`，目标名以 `SpotSearching/` 开头），禁止明文写入 JSON。
 - 任何本地文件内容上传到云端 Provider 前必须获得用户显式授权（P9 实现）。
-- AI 请求必须有超时与取消；AI 失败不得改变普通搜索的结果集合。
-- AI 任务的线程/进程资源与搜索线程池隔离。
+- AI 请求必须有超时与取消；AI 失败不得改变普通搜索的结果集合；
+  Provider 抛出的异常必须在 `AiService` 内转成 `SPOT_ERR_INTERNAL`，不得向外传播。
+- AI 任务的线程/进程资源与搜索线程池隔离（`AiService` 自带独立线程池）。
 
 ---
 
@@ -261,7 +270,7 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 
 | 项 | 现状 | 触发阶段 | 备注 |
 | --- | --- | --- | --- |
-| llama.cpp 通信协议（HTTP / stdio JSON） | 已定 sidecar 进程，协议未定 | P10 | 不得因此把 llama.cpp 链接进主进程 |
+| llama.cpp 通信协议（HTTP / stdio JSON） | 已定：HTTP/1.1 + OpenAI 兼容端点，仅回环 | P10 | 主进程不链接 llama.cpp；见第 9 节 |
 | SQLite schema 与迁移细节 | schema 版本 2 已实现（`items` + `items_fts` + `meta`），v1→v2 迁移脚本已落地；未来版本拒绝打开 | F18 | 见 [features/14](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地) |
 | 文件变化监控（ReadDirectoryChangesW / USN Journal） | 双路径已实现并实测；跨重启 USN 检查点已实现 | P5 | 特权 NTFS 已在管理员宿主验证 |
 | 文件内容索引范围与提取器 | 未定，默认关闭 | P11 | 需考虑性能与隐私 |

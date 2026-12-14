@@ -291,16 +291,16 @@ AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪�
 
 ## P9-P11 · AI
 
-### F23 AI Provider 框架 `[ ]`
-- [ ] Provider 注册表与能力位（Chat/Embedding/Rerank/Query）
-- [ ] OpenAI 兼容实现（含超时、取消、重试策略）
-- [ ] 凭据存储：DPAPI / Credential Manager（禁止明文 JSON）
-- [ ] 失败隔离：AI 异常不影响普通搜索
+### F23 AI Provider 框架 `[x]`
+- [x] Provider 注册表与能力位（Chat/Embedding/Rerank/Query）
+- [x] OpenAI 兼容实现（含超时、取消、重试策略）
+- [x] 凭据存储：DPAPI / Credential Manager（禁止明文 JSON）
+- [x] 失败隔离：AI 异常不影响普通搜索
 
-### F24 llama.cpp sidecar `[ ]`
-- [ ] 子进程生命周期：按需启动、空闲卸载、崩溃回收
-- [ ] 通信协议选型（HTTP / stdio JSON）
-- [ ] 模型目录、校验与加载状态上报
+### F24 llama.cpp sidecar `[x]`
+- [x] 子进程生命周期：按需启动、空闲卸载、崩溃回收
+- [x] 通信协议选型（HTTP / stdio JSON）
+- [x] 模型目录、校验与加载状态上报
 
 ### F25 语义搜索与 Embedding `[ ]`
 - [ ] 向量存储格式与索引

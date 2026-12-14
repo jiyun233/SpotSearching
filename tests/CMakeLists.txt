@@ -43,6 +43,7 @@ if(WIN32)
         services/test_privileged_index.cpp
         services/test_windows_search.cpp
         services/test_deep_search.cpp
+        services/test_ai_provider.cpp
         ui/test_launcher_view_model.cpp
     )
 

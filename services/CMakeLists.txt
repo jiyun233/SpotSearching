@@ -1,9 +1,14 @@
+find_package(yyjson CONFIG REQUIRED)
+
 add_library(spot_services STATIC
     src/search_coordinator.cpp
     src/configuration_manager.cpp
     src/app_discovery.cpp
     src/file_index_service.cpp
     src/windows_search_source.cpp
+    src/openai_provider.cpp
+    src/ai_service.cpp
+    src/llama_sidecar.cpp
 )
 
 # 头文件不编译，仅登记进 target 供 IDE 归属（含尚未被引用的接口）
@@ -12,6 +17,9 @@ target_sources(spot_services PRIVATE
     include/spot/services/configuration_manager.h
     include/spot/services/app_discovery.h
     include/spot/services/ai_provider.h
+    include/spot/services/ai_service.h
+    include/spot/services/openai_provider.h
+    include/spot/services/llama_sidecar.h
     include/spot/services/index_coordinator.h
     include/spot/services/file_index_service.h
     include/spot/services/plugin_host.h
@@ -22,7 +30,7 @@ target_include_directories(spot_services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/incl
 
 target_link_libraries(spot_services
     PUBLIC spot_core_cpp
-    PRIVATE spot_platform
+    PRIVATE spot_platform yyjson::yyjson
 )
 
 spot_enable_warnings(spot_services)

@@ -12,12 +12,12 @@
 | 指标 | 数值 |
 | --- | --- |
 | 功能条目总数 | 28（F01–F28） |
-| 已完成 | 22 |
+| 已完成 | 24 |
 | 部分完成 | 1（F28） |
-| 未开始 | 5 |
-| 加权完成度 | **80%**（部分完成按 0.5 计） |
+| 未开始 | 3 |
+| 加权完成度 | **88%**（部分完成按 0.5 计） |
 
-计算方式：`(22 + 1 × 0.5) / 28 ≈ 80.4%` → 取整 **80%**。
+计算方式：`(24 + 1 × 0.5) / 28 ≈ 87.5%` → 取整 **88%**。
 若只统计 P0–P8（F01–F22），完成度为 `22 / 22 = 100%`。
 
 ## 2. 按阶段
@@ -33,7 +33,7 @@
 | P6 设置界面 | F20 | 1 | 0 | 0 | ✅ |
 | P7 数据与运行时 | F21 | 1 | 0 | 0 | ✅ |
 | P8 外观 | F22 | 1 | 0 | 0 | ✅ |
-| P9–P11 AI | F23–F25 | 0 | 0 | 3 | ⬜ |
+| P9–P11 AI | F23–F25 | 2 | 0 | 1 | 🟡 |
 | P12 网络搜索 | F26 | 0 | 0 | 1 | ⬜ |
 | P13 插件 | F27 | 0 | 0 | 1 | ⬜ |
 | P14 交付 | F28 | 0 | 1 | 0 | 🟡 |
@@ -43,11 +43,11 @@
 | 模块 | 状态 | 说明 |
 | --- | --- | --- |
 | `core/`（C17） | ✅ 完成 | 匹配、评分、引擎、缓存（含持久化）、线程池、配置、历史、FTS5 与专用文件名索引；内存 Top-K 查询与 SQLite 快照 |
-| `platform/windows` | ✅ 完成 | 目录扫描/变化通知、路径规范化、NTFS MFT/USN 与特权索引 IPC 均已落地并在管理员宿主实测；Windows Search（OLE DB）可用 |
-| `services/` | 🟡 进行中 | L3 源注入、原生文件源与 Windows Search 源；独立索引线程、原子快照、分片缓存、暂停/取消；AI/插件仅接口 |
+| `platform/windows` | ✅ 完成 | 目录扫描/变化通知、路径规范化、NTFS MFT/USN 与特权索引 IPC 均已落地并在管理员宿主实测；Windows Search（OLE DB）可用；WinHTTP 传输、凭据管理器与子进程封装已落地 |
+| `services/` | 🟡 进行中 | L3 源注入、原生文件源与 Windows Search 源；独立索引线程、原子快照、分片缓存、暂停/取消；AI Provider 注册表、OpenAI 兼容实现与 llama.cpp sidecar 已落地；插件仅接口 |
 | `ui/` | ✅ 完成 | ViewModel 输入代次隔离、锁外文案转换、总结果数限制有测试；无 XAML 依赖 |
 | `apps/launcher` | 🟡 可用 | Spotlight 面板、独立后台图标池、合并刷新与图标单元复用、单实例唤起、快捷键与托盘、Fluent 主题切换、索引管理、搜索结果上限、本地文件预览和九页设置 |
-| `tests/` | ✅ 完成 | 175 个用例通过 MSVC Debug 验证；新增历史、缓存持久化、schema 迁移、Windows Search、特权 IPC、分片重建与配置热生效测试 |
+| `tests/` | ✅ 完成 | 200 个用例通过 MSVC Debug 验证；新增历史、缓存持久化、schema 迁移、Windows Search、特权 IPC、分片重建、配置热生效与 AI Provider/sidecar 测试 |
 | `scripts/` | ✅ 完成 | build.ps1 / test.ps1 |
 | `docs/` | ✅ 完成 | 架构边界 + 规划 + 功能细节 |
 
@@ -56,7 +56,7 @@
 | 验证项 | 结果 | 证据 |
 | --- | --- | --- |
 | MSVC 编译核心与测试 | ✅ | MSVC 19.52.37029 / Ninja / Debug，零警告 |
-| CTest 全部用例 | ✅ Debug 175/175 | 新增历史读写、L0 缓存持久化、schema 迁移、Windows Search SQL/映射/降级、特权 IPC 编解码与管道、USN 作用域校验、噪声目录排除、分片增量重建、配置热生效测试 |
+| CTest 全部用例 | ✅ Debug 200/200 | 新增历史读写、L0 缓存持久化、schema 迁移、Windows Search SQL/映射/降级、特权 IPC 编解码与管道、USN 作用域校验、噪声目录排除、分片增量重建、配置热生效测试；AI Provider 注册表/请求构造/重试取消/能力位、失败隔离、异步提交与 sidecar 生命周期共 25 项 |
 | MinGW 交叉编译（C 核心） | ✅ | 早期用 gcc 16.2 验证，243 项断言 |
 | vcpkg manifest 安装 | ✅ | yyjson / spdlog / sqlite3（含 fts5 特性）/ gtest |
 | Release 配置构建 | ✅ 原生层 | `build.ps1 -Config Release -SkipUi -WarningsAsErrors`；外壳 Release 未实测 |
@@ -80,6 +80,8 @@
 | 原生文件搜索（F18） | ✅ 实机 | 临时目录变化、Unicode、多词、暂停/取消、快照隔离、排除范围通过；排除 `Tencent Files` / `xwechat_files` / `WXWork` 后索引行数 198,037 → 2,447（-98.8%），内存 31.0 MB → 395 KB，重建约 3,300 ms → 44 ms，仅首次发布 |
 | NTFS 卷访问（F18） | ✅ 管理员实机 | MFT/USN 枚举、Journal 失效检测与跨重启检查点恢复在特权令牌下实测通过；USN 状态按请求作用域与排除集校验，不一致时走完整重建 |
 | 百万文件名检索 | ✅ 合成基准 | i5-12600KF / Release，详见 [测量与限制](../features/18-native-file-search.md#测量与限制)；不含磁盘枚举与 UI |
+| AI Provider（F23） | ✅ 单测 | 注册表、能力位逐项声明、OpenAI 兼容请求构造与响应解析、超时/取消/重试、凭据读取均有用例；未配置 Provider 时不建线程、不发请求 |
+| llama.cpp sidecar（F24） | ✅ 单测 | 假 HTTP/假凭据/假子进程覆盖按需启动、健康检查、崩溃重启与次数上限、空闲卸载、模型目录校验；协议为 HTTP/1.1 + OpenAI 兼容端点（仅回环），真实 `llama-server` 未实测 |
 
 ### 本次输入卡顿排查（2026-12-07，本机 Debug 采样）
 
@@ -93,7 +95,7 @@
 ## 5. 下次开工建议顺序
 
 1. **F28 交付**：安装包、自动更新、CI 构建 WinUI 外壳并归档产物。
-2. **F23–F27**：AI Provider、Windows Search 之外的深搜源与插件宿主。
+2. **F25–F27**：语义搜索与 Embedding、Web Search 接入、插件宿主（F23/F24 已落地）。
 
 ## 6. 风险与阻塞
 
@@ -105,4 +107,4 @@
 | vcpkg 动态库分发 | 打包体积与 DLL 缺失 | 构建期 `CopyRuntimeDlls` 已覆盖 Debug；F28 统一处理发布包 |
 | Windows Search 与自建索引去重 | 结果重复 | 统一路径规范化规则，命中同一路径只保留一条 |
 | 分片缓存文件数随目录数增长 | 自定义目录很多时文件数增加 | 每个根一个不可变分片，变化只重写对应分片；清理逻辑删除失效分片 |
-| llama.cpp sidecar 协议未定 | AI 阶段返工 | P10 前写入 `boundaries.md` |
+| llama.cpp sidecar 未接真实模型 | 端到端行为仅由假实现验证 | 协议已定为 HTTP/1.1 + OpenAI 兼容端点；接入真实 `llama-server` 时补实机验证 |
