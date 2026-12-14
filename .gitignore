@@ -63,6 +63,8 @@ spot_config_manager_test.json
 
 # ---- 本地工具状态 ----
 /.autocp
+# WorkBuddy 代理的本地记忆与项目数据（不属于产品源码）
+/.workbuddy/
 
 # ---- 环境上传目录 ----
 /.uploads/
