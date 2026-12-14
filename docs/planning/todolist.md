@@ -249,15 +249,16 @@
 
 ## P6 · 设置界面
 
-### F20 设置页控件 `[~]`
-- [ ] General（开机启动、快捷键）
+### F20 设置页控件 `[x]`
+- [x] General（当前用户登录时静默启动、全局快捷键）
 - [x] Indexing（显示默认目录、自定义目录增删、条目数、暂停/恢复与重建）
 - [x] Search（所有分类合计结果数量上限，保存后立即生效）
-- [ ] Search（搜索来源、排序偏好）
+- [x] Search（独立选择应用和本地文件来源，按相关性或在最佳匹配中按名称排序）
 - [x] Appearance / Language / Advanced（主题、无障碍入口、即时切换语言、数据和日志入口）
 - [x] AI / Web Search / Plugins 基础页面（查看本地模型和插件、主动在浏览器搜索）
-- [ ] AI Provider、网络聚合来源、插件启停配置，随 F23、F26、F27 接入
-- [ ] 错误码 → 资源键映射表（`spot_status` 全覆盖）
+- [x] 错误码 → 资源键映射表（`spot_status` 全覆盖）
+
+AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪。
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)
 
@@ -277,11 +278,11 @@
 
 ## P8 · 外观
 
-### F22 主题与动画 `[~]`
+### F22 主题与动画 `[x]`
 - [x] 明/暗主题跟随系统与手动覆盖（配置 `theme` + 设置页下拉框，立即生效）
 - [x] 亚克力/透明背景（Launcher 用 `DesktopAcrylicBackdrop`，设置窗口用 `MicaBackdrop`）
 - [x] Launcher 面板淡入上浮、结果图标方框的选中高亮淡入淡出、设置页分区切换淡入
-- [ ] 高对比度与"减少动画"无障碍适配（校验 `AnimationsEnabled` 设置）
+- [x] 跟随 Windows 高对比度和动画设置，支持在应用中进一步减少动画。高对比度采用系统底色和清晰的结果选中轮廓
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)
 

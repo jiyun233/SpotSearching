@@ -52,6 +52,36 @@ class LauncherViewModelTest : public ::testing::Test {
 
 } // namespace
 
+TEST_F(LauncherViewModelTest, SortsTheRelevanceShortlistByNameWhenRequested) {
+    const char* titles[] = {"Zeta tool", "alpha tool"};
+    for (std::size_t i = 0; i < std::size(titles); ++i) {
+        spot_item item{};
+        item.id = i + 10;
+        item.kind = SPOT_ITEM_APP;
+        item.title = spot_str_from_cstr(titles[i]);
+        item.target = item.title;
+        ASSERT_EQ(engine->add(item), SPOT_OK);
+    }
+    coordinator->SetMaxResults(2);
+    coordinator->SetPreferences({.sort_by_name = true});
+    view_model->OnQueryChanged(L"tool");
+    ASSERT_EQ(latest.size(), 2u);
+    EXPECT_EQ(latest[0].title, L"alpha tool");
+    EXPECT_EQ(view_model->Snapshot()[1].title, L"Zeta tool");
+}
+
+TEST(StringsTest, EveryCoreStatusHasAResourceKey) {
+    std::vector<std::wstring_view> keys;
+    for (int raw = SPOT_OK; raw <= SPOT_ERR_INTERNAL; ++raw) {
+        const auto key = spot::ui::StatusResourceKey(static_cast<spot_status>(raw));
+        EXPECT_TRUE(key.starts_with(L"Status."));
+        for (const auto previous : keys) {
+            EXPECT_NE(previous, key);
+        }
+        keys.push_back(key);
+    }
+}
+
 TEST_F(LauncherViewModelTest, QueryPopulatesLocalizedItems) {
     view_model->OnQueryChanged(L"code");
 

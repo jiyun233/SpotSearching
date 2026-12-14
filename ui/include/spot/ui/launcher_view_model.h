@@ -72,6 +72,7 @@ class LauncherViewModel : public std::enable_shared_from_this<LauncherViewModel>
     std::vector<LauncherItem> items_;
     std::uint64_t applied_query_id_ = 0;
     std::uint64_t generation_ = 0;
+    bool sort_by_name_ = false;
     int selected_index_ = 0;
 };
 

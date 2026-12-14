@@ -7,12 +7,16 @@
 #include <string_view>
 #include <utility>
 
+#include "spot/common/status.h"
+
 /*
  * UI 文案的唯一出口。
  * 实现由 WinUI 侧用 ResourceLoader 注入（.resw），测试或其它前端可注入内存字典。
  * core 永远不返回本地化文本，只返回错误码/固定 ASCII 标记。
  */
 namespace spot::ui {
+
+std::wstring_view StatusResourceKey(spot_status status) noexcept;
 
 class Strings {
   public:

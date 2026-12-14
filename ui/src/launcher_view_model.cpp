@@ -8,6 +8,14 @@
 namespace spot::ui {
 namespace {
 
+void SortForDisplay(std::vector<LauncherItem>& items, bool by_name) {
+    if (by_name) {
+        std::stable_sort(items.begin(), items.end(), [](const LauncherItem& a, const LauncherItem& b) {
+            return platform::NameLess(a.title, b.title);
+        });
+    }
+}
+
 std::wstring_view SourceKey(spot_source source) {
     switch (source) {
     case SPOT_SOURCE_CACHE:
@@ -139,17 +147,26 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch, std::uint
         }
 
         snapshot = items_;
+        sort_by_name_ = batch.sort_by_name;
         handler = handler_;
     }
 
     if (handler) {
+        SortForDisplay(snapshot, batch.sort_by_name);
         handler(snapshot, batch.is_final);
     }
 }
 
 std::vector<LauncherItem> LauncherViewModel::Snapshot() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return items_;
+    std::vector<LauncherItem> snapshot;
+    bool by_name = false;
+    {
+        std::lock_guard lock(mutex_);
+        snapshot = items_;
+        by_name = sort_by_name_;
+    }
+    SortForDisplay(snapshot, by_name);
+    return snapshot;
 }
 
 std::size_t LauncherViewModel::size() const {

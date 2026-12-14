@@ -97,6 +97,8 @@ spot_config* spot_config_create_default(void) {
     copy_text(config->theme, sizeof(config->theme), "system");
     copy_text(config->hotkey, sizeof(config->hotkey), "Ctrl+Alt+Space");
     config->max_results = 20;
+    config->search_apps = 1;
+    config->search_files = 1;
     config->enable_windows_search = 1;
     config->enable_file_index = 1;
     config->log_level = SPOT_LOG_LEVEL_INFO;
@@ -240,9 +242,13 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
     json_copy_str(root, "theme", config->theme, sizeof(config->theme));
     json_copy_str(root, "hotkey", config->hotkey, sizeof(config->hotkey));
 
+    config->reduce_motion = json_bool_or(root, "reduceMotion", config->reduce_motion);
     node = yyjson_obj_get(root, "search");
     if (node != NULL && yyjson_is_obj(node)) {
         config->max_results = json_int_or(node, "maxResults", config->max_results);
+        config->search_apps = json_bool_or(node, "applications", config->search_apps);
+        config->search_files = json_bool_or(node, "files", config->search_files);
+        config->sort_by_name = json_bool_or(node, "sortByName", config->sort_by_name);
     }
 
     node = yyjson_obj_get(root, "index");
@@ -322,12 +328,16 @@ spot_status spot_config_save_json(const spot_config* config, const char* utf8_pa
     yyjson_mut_doc_set_root(doc, root);
 
     yyjson_mut_obj_add_int(doc, root, "schema", 1);
+    yyjson_mut_obj_add_bool(doc, root, "reduceMotion", config->reduce_motion != 0);
     yyjson_mut_obj_add_str(doc, root, "language", config->language);
     yyjson_mut_obj_add_str(doc, root, "theme", config->theme);
     yyjson_mut_obj_add_str(doc, root, "hotkey", config->hotkey);
 
     search = yyjson_mut_obj_add_obj(doc, root, "search");
     yyjson_mut_obj_add_int(doc, search, "maxResults", config->max_results);
+    yyjson_mut_obj_add_bool(doc, search, "applications", config->search_apps != 0);
+    yyjson_mut_obj_add_bool(doc, search, "files", config->search_files != 0);
+    yyjson_mut_obj_add_bool(doc, search, "sortByName", config->sort_by_name != 0);
 
     index_node = yyjson_mut_obj_add_obj(doc, root, "index");
     yyjson_mut_obj_add_bool(doc, index_node, "enableWindowsSearch", config->enable_windows_search != 0);

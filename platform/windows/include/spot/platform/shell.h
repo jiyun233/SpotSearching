@@ -6,9 +6,16 @@
 #include <string_view>
 #include <vector>
 
+#include "spot/common/status.h"
+
 namespace spot::platform {
 
 inline constexpr std::wstring_view kAppsFolderPrefix = L"shell:AppsFolder\\";
+
+inline constexpr std::wstring_view kStartupArgument = L"--startup";
+
+spot_status ReadStartupRegistration(bool& enabled);
+spot_status SetStartupRegistration(bool enabled);
 
 struct ShellApp {
     std::wstring id;

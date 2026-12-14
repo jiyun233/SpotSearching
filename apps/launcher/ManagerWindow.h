@@ -45,6 +45,7 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
 
     void ShowPage(std::wstring const& tag);
     void LoadGeneralPage();
+    winrt::fire_and_forget UpdateStartup(std::optional<bool> enabled);
     void PlayPageAnimation();
     void SyncThemeSelection();
 
@@ -81,6 +82,11 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     std::wstring active_page_;
 
     winrt::Microsoft::UI::Xaml::Controls::StackPanel general_panel_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::CheckBox startup_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::Button save_startup_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock startup_feedback_{nullptr};
+    bool startup_busy_ = false;
+    bool startup_known_ = false;
     winrt::Microsoft::UI::Xaml::Controls::TextBlock hotkey_label_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox hotkey_box_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button hotkey_save_button_{nullptr};
@@ -103,6 +109,9 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     winrt::Microsoft::UI::Xaml::Controls::Button add_location_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button remove_location_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock index_feedback_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::CheckBox search_apps_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::CheckBox search_files_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ComboBox result_order_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox result_limit_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button save_result_limit_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock search_feedback_{nullptr};

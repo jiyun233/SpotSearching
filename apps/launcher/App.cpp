@@ -42,7 +42,7 @@ void WriteStartupError(std::wstring_view text) {
 
 } // namespace
 
-App::App() {
+App::App(bool startup) : startup_(startup) {
     /* 运行时 XAML 没有 XAML 编译器生成的元数据提供器，这里显式交给 WinUI 自带的实现。 */
     try {
         XamlTypeInfo::XamlControlsXamlMetaDataProvider::Initialize();
@@ -156,6 +156,8 @@ void App::OpenSettings() {
 }
 
 void App::ExitApp() {
+    contrast_changed_.revoke();
+    animations_changed_.revoke();
     ::SpotSearching::AppServices::Instance().shell_events().Stop();
     if (launcher_) {
         launcher_->Shutdown();
@@ -189,6 +191,25 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
 
         launcher_ = winrt::make_self<::SpotSearching::LauncherWindow>();
         StartShellEvents();
+        try {
+            using namespace Windows::UI::ViewManagement;
+            const auto queue = launcher_->window().DispatcherQueue();
+            const auto refresh = [queue, weak_self](auto&&, auto&&) {
+                queue.TryEnqueue([weak_self] {
+                    if (auto self = weak_self.get(); self && self->contrast_changed_) {
+                        self->ApplyThemeToWindows();
+                    }
+                });
+            };
+            accessibility_ = AccessibilitySettings{};
+            contrast_changed_ = accessibility_.HighContrastChanged(auto_revoke, refresh);
+            ui_settings_ = UISettings{};
+            if (const auto modern_ui = ui_settings_.try_as<IUISettings6>()) {
+                animations_changed_ = modern_ui.AnimationsEnabledChanged(auto_revoke, refresh);
+            }
+        } catch (const hresult_error& error) {
+            SPOT_LOG_WARN("appearance notifications unavailable (0x%08X)", static_cast<unsigned>(error.code().value));
+        }
     } catch (hresult_error const& error) {
         const std::string message = ToUtf8(error.message());
         SPOT_LOG_CRITICAL("界面载入失败（0x%08X）：%s", static_cast<unsigned>(error.code().value), message.c_str());
@@ -201,6 +222,9 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
         return;
     }
 
+    if (startup_) {
+        return;
+    }
     /* 首次启动直接打开设置：快捷键与托盘就绪后，Launcher 交给用户按快捷键唤起。 */
     try {
         OpenSettings();

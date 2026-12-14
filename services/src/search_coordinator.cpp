@@ -1,5 +1,6 @@
 #include "spot/services/search_coordinator.h"
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <utility>
@@ -20,6 +21,8 @@ struct SearchCoordinator::Job {
     std::string query;
     std::uint64_t query_id = 0;
     std::shared_ptr<interop::CancelSource> cancel;
+    SearchPreferences preferences;
+    std::size_t limit = 0;
 };
 
 SearchCoordinator::SearchCoordinator(interop::Engine& engine, interop::QueryCache& cache,
@@ -68,6 +71,16 @@ void SearchCoordinator::AddDeepSource(std::shared_ptr<DeepSearchSource> source) 
     }
 }
 
+void SearchCoordinator::SetFileSource(std::shared_ptr<DeepSearchSource> source) {
+    std::lock_guard lock(mutex_);
+    file_source_ = std::move(source);
+}
+
+void SearchCoordinator::SetPreferences(SearchPreferences preferences) {
+    std::lock_guard lock(mutex_);
+    preferences_ = preferences;
+}
+
 bool SearchCoordinator::IsCurrent(std::uint64_t query_id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return query_id == last_query_id_;
@@ -81,6 +94,7 @@ std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink) {
     auto cancel = std::make_shared<interop::CancelSource>();
     std::uint64_t query_id = 0;
     std::size_t limit = 0;
+    SearchPreferences preferences;
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -92,6 +106,7 @@ std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink) {
         active_sink_ = std::move(sink);
         active_query_.assign(query);
         limit = max_results_;
+        preferences = active_preferences_ = preferences_;
     }
 
     if (query.empty()) {
@@ -114,6 +129,8 @@ std::uint64_t SearchCoordinator::Submit(std::string_view query, Sink sink) {
     job->query.assign(query);
     job->query_id = query_id;
     job->cancel = cancel;
+    job->limit = limit;
+    job->preferences = preferences;
 
     if (pool_ == nullptr) {
         /* 显式同步模式只供测试/无 UI 的调用方使用。 */
@@ -191,7 +208,9 @@ void SearchCoordinator::Search(const Job& job) {
     }
 
     interop::ResultList results;
-    const spot_status status = engine_.search(job.query, NowUnixSeconds(), max_results(), job.cancel.get(), results);
+    const spot_status status = job.preferences.applications
+                                   ? engine_.search(job.query, NowUnixSeconds(), job.limit, job.cancel.get(), results)
+                                   : SPOT_OK;
     if (status == SPOT_ERR_CANCELLED) {
         return;
     }
@@ -204,11 +223,14 @@ void SearchCoordinator::Search(const Job& job) {
     if (!IsCurrent(job.query_id)) {
         return;
     }
-    interop::SqliteIndex* index = index_source();
+    interop::SqliteIndex* index = job.preferences.applications ? index_source() : nullptr;
     std::vector<std::shared_ptr<DeepSearchSource>> sources;
     {
         std::lock_guard lock(mutex_);
         sources = deep_sources_;
+        if (job.preferences.files && file_source_) {
+            sources.insert(sources.begin(), file_source_);
+        }
     }
     /* 有 L2 时 L1 只是第一批：最终结果等索引层补齐后再标记。 */
     Emit(job.query_id, SPOT_SOURCE_FAST, index == nullptr && sources.empty(), results);
@@ -216,7 +238,7 @@ void SearchCoordinator::Search(const Job& job) {
     if (index != nullptr) {
         interop::ResultList indexed;
         const spot_status index_status =
-            index->search(job.query, NowUnixSeconds(), max_results(), job.cancel.get(), indexed);
+            index->search(job.query, NowUnixSeconds(), job.limit, job.cancel.get(), indexed);
         if (index_status == SPOT_ERR_CANCELLED) {
             return;
         }
@@ -236,7 +258,7 @@ void SearchCoordinator::Search(const Job& job) {
         batch.query_id = job.query_id;
         batch.source = SPOT_SOURCE_DEEP;
         batch.is_final = i + 1 == sources.size();
-        const spot_status deep_status = sources[i]->Search(job.query, max_results(), *job.cancel, batch.items);
+        const spot_status deep_status = sources[i]->Search(job.query, job.limit, *job.cancel, batch.items);
         if (deep_status == SPOT_ERR_CANCELLED) {
             return;
         }
@@ -244,8 +266,8 @@ void SearchCoordinator::Search(const Job& job) {
             SPOT_LOG_WARN("deep search failed (%s)", spot_status_name(deep_status));
             batch.items.clear();
         }
-        if (batch.items.size() > max_results()) {
-            batch.items.resize(max_results());
+        if (batch.items.size() > job.limit) {
+            batch.items.resize(job.limit);
         }
         Emit(std::move(batch));
     }
@@ -285,6 +307,13 @@ void SearchCoordinator::Emit(SearchBatch batch) {
             return;
         }
         sink = active_sink_;
+        batch.sort_by_name = active_preferences_.sort_by_name;
+        if (!active_preferences_.applications || !active_preferences_.files) {
+            std::erase_if(batch.items, [this](const SearchItem& item) {
+                return (item.kind == SPOT_ITEM_APP && !active_preferences_.applications) ||
+                       ((item.kind == SPOT_ITEM_FILE || item.kind == SPOT_ITEM_FOLDER) && !active_preferences_.files);
+            });
+        }
     }
 
     if (sink) {

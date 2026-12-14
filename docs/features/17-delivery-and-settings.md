@@ -1,6 +1,6 @@
 # F20/F21/F22/F28 设置、持久化、外观与交付
 
-**状态**：部分完成 · 对应清单：[todolist](../planning/todolist.md#f20-设置页控件-)
+**状态**：F20、F22 已完成，F21、F28 部分完成 · 对应清单：[todolist](../planning/todolist.md#f20-设置页控件-x)
 
 ## F20 设置页控件
 
@@ -8,17 +8,17 @@
 
 | 分区 | 绑定字段 | 控件要点 |
 | --- | --- | --- |
-| General | `hotkey`、开机启动（待加字段） | 快捷键捕获控件需识别冲突与保留键 |
+| General | `hotkey`、当前用户的登录启动注册 | 快捷键校验与冲突处理。登录启动后驻留托盘 |
 | Indexing | `index.enableFileIndex`、`index.directories` | 已接入自定义目录增删、索引状态与条目数、暂停/恢复和重建 |
-| Search | `search.maxResults`、`index.enableWindowsSearch` | 结果上限已接入并即时生效，来源开关待实现 |
+| Search | `search.maxResults`、`search.applications`、`search.files`、`search.sortByName` | 应用与本地文件来源独立控制。相关性决定纳入结果的条目，按名称时在每个分类内排序 |
 | AI | `ai.enabled`、`ai.provider`、`ai.baseUrl`、`ai.model` | Provider 下拉 + 能力位提示；密钥走凭据存储 |
 | Web Search | 待加字段 | 默认关闭，开启时明确网络提示 |
 | Plugins | 插件目录与启用状态 | ABI/能力展示，加载失败原因可见 |
-| Appearance | `theme` | 明/暗/跟随系统 |
+| Appearance | `theme`、`reduceMotion` | 明/暗/跟随系统，随时减少应用动效 |
 | Language | `language` | `system` + 已支持 locale 列表 |
 | Advanced | `logging.level`、缓存清理 | 日志目录打开、缓存大小、重建索引 |
 
-还需要建立 **错误码 → resw key** 映射表（`spot_status` 全覆盖），否则失败路径只能显示原始名字。
+设置保存和登录启动通过 `StatusResourceKey` 将所有 `spot_status` 映射到中英文资源。AI Provider、网络聚合和插件启停由对应的后续阶段接入。
 
 ## F21 历史记录与持久化
 
@@ -30,12 +30,9 @@
 
 ## F22 外观
 
-- 主题：`Application::RequestedTheme` + 跟随系统（`UISettings`）。
-- 透明/亚克力：unpackaged WinUI 3 上 `DesktopAcrylicBackdrop` 可用性需先做最小验证，
-  不可用时退回纯色背景，不要卡在效果上。
-- 动画：结果出现使用轻量过渡（`ConnectedAnimation` 或 `EntranceThemeTransition`），
-  必须尊重"减少动画"无障碍设置。
-- 高对比度与屏幕阅读器 Name 属性需随控件一起实现。
+- 两个窗口跟随系统主题或应用的浅色、深色选择。高对比度启用时，使用系统色作为实色背景，搜索结果用清晰的选中轮廓。
+- 搜索面板使用 Thin 亚克力，设置窗口使用 Mica。材质不可用时使用主题底色。
+- 应用的减少动画选项和 Windows 的动画设置都可以关闭窗口、页面和图标高亮过渡。相关控件有屏幕阅读器标签。
 
 ## F28 打包、更新与 CI
 

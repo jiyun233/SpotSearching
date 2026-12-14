@@ -22,6 +22,9 @@ std::string_view ThemeKeyOf(ThemeChoice choice) noexcept;
 
 /* 解析成实际生效的深/浅色（System 时读应用主题，即系统主题）。 */
 bool IsDarkTheme(ThemeChoice choice) noexcept;
+bool HighContrastEnabled() noexcept;
+bool MotionEnabled();
+winrt::Windows::UI::Color SystemColor(int index) noexcept;
 
 void ApplyThemeToElement(winrt::Microsoft::UI::Xaml::FrameworkElement const& root, ThemeChoice choice);
 

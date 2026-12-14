@@ -6,6 +6,14 @@
 
 namespace spot::platform {
 
+bool NameLess(std::wstring_view left, std::wstring_view right) noexcept {
+    if (left.empty() || right.empty()) {
+        return left.empty() && !right.empty();
+    }
+    return CompareStringOrdinal(left.data(), static_cast<int>(left.size()), right.data(),
+                                static_cast<int>(right.size()), TRUE) == CSTR_LESS_THAN;
+}
+
 std::string ToUtf8(std::wstring_view text) {
     if (text.empty() || text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         return {};

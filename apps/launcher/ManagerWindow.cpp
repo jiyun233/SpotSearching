@@ -66,6 +66,10 @@ ManagerWindow::ManagerWindow() {
     feature_panel_ = FindNamed<StackPanel>(root_, L"FeaturePanel");
 
     general_panel_ = FindNamed<StackPanel>(root_, L"GeneralPanel");
+    startup_ = FindNamed<CheckBox>(root_, L"StartAtSignIn");
+    save_startup_ = FindNamed<Button>(root_, L"SaveStartup");
+    startup_feedback_ = FindNamed<TextBlock>(root_, L"StartupFeedback");
+    save_startup_.Click([this](auto&&, auto&&) { UpdateStartup(unbox_value_or<bool>(startup_.IsChecked(), false)); });
     hotkey_label_ = FindNamed<TextBlock>(root_, L"HotkeyLabel");
     hotkey_box_ = FindNamed<TextBox>(root_, L"HotkeyBox");
     hotkey_save_button_ = FindNamed<Button>(root_, L"HotkeySaveButton");
@@ -115,10 +119,14 @@ void ManagerWindow::ApplyChrome() {
 void ManagerWindow::ApplyTheme(ThemeChoice choice) {
     ApplyThemeToElement(root_, choice);
 
-    if (!has_backdrop_) {
-        if (auto panel = root_.try_as<Panel>()) {
-            panel.Background(SolidColorBrush{FallbackSurfaceColor(choice)});
-        }
+    const bool contrast = HighContrastEnabled();
+    if (auto panel = root_.try_as<Panel>()) {
+        panel.Background(SolidColorBrush{contrast        ? SystemColor(COLOR_WINDOW)
+                                         : has_backdrop_ ? winrt::Windows::UI::Color{}
+                                                         : FallbackSurfaceColor(choice)});
+    }
+    if (!MotionEnabled() && page_storyboard_) {
+        page_storyboard_.Stop();
     }
 
     SyncThemeSelection();
@@ -168,6 +176,11 @@ void ManagerWindow::ApplyLocalizedNavigation() {
 void ManagerWindow::ApplyLocalizedText() {
     ApplyLocalizedNavigation();
     LocalizeSearchSettings();
+    const auto& strings = AppServices::Instance().strings();
+    startup_.Content(box_value(strings.Get(L"Settings.Startup.Enable")));
+    save_startup_.Content(box_value(strings.Get(L"Settings.Startup.Save")));
+    Automation::AutomationProperties::SetLiveSetting(startup_feedback_,
+                                                     Automation::Peers::AutomationLiveSetting::Polite);
     if (!active_page_.empty()) {
         hotkey_status_.Text(L"");
         index_feedback_.Text(L"");
@@ -189,6 +202,13 @@ void ManagerWindow::LocalizeSearchSettings() {
     save_result_limit_.Content(box_value(strings.Get(L"Manager.general.Hotkey.Save")));
     label(L"DefaultLocationsLabel", L"Settings.Index.Default");
     const auto custom_label = label(L"CustomLocationsLabel", L"Settings.Index.Custom");
+    search_apps_.Content(box_value(strings.Get(L"Settings.Search.Applications")));
+    search_files_.Content(box_value(strings.Get(L"Settings.Search.Files")));
+    result_order_.Header(box_value(strings.Get(L"Settings.Search.Order")));
+    FindNamed<ComboBoxItem>(root_, L"RelevanceOrder").Content(box_value(strings.Get(L"Settings.Search.Relevance")));
+    FindNamed<ComboBoxItem>(root_, L"NameOrder").Content(box_value(strings.Get(L"Settings.Search.Name")));
+    Automation::AutomationProperties::SetLiveSetting(search_feedback_,
+                                                     Automation::Peers::AutomationLiveSetting::Polite);
     const auto limit_label = label(L"ResultLimitLabel", L"Settings.Search.Limit");
     const auto limit_hint = label(L"ResultLimitHint", L"Settings.Search.LimitHint");
     Automation::AutomationProperties::SetLabeledBy(custom_locations_, custom_label);
@@ -221,13 +241,17 @@ void ManagerWindow::ShowPage(std::wstring const& tag) {
     index_timer_.Stop();
     if (is_general) {
         LoadGeneralPage();
+        UpdateStartup(std::nullopt);
     } else if (is_index) {
         LoadIndexDirectories();
         RefreshIndexStatus();
         index_timer_.Start();
     } else if (is_search && !saving_) {
-        const auto limit = AppServices::Instance().configuration().config().max_results;
-        result_limit_.Text(hstring{std::to_wstring(limit)});
+        const auto& config = AppServices::Instance().configuration().config();
+        result_limit_.Text(hstring{std::to_wstring(config.max_results)});
+        search_apps_.IsChecked(config.search_apps != 0);
+        search_files_.IsChecked(config.search_files != 0);
+        result_order_.SelectedIndex(config.sort_by_name ? 1 : 0);
     }
     PlayPageAnimation();
 }
@@ -247,8 +271,39 @@ void ManagerWindow::LoadGeneralPage() {
     SyncThemeSelection();
 }
 
+winrt::fire_and_forget ManagerWindow::UpdateStartup(std::optional<bool> enabled) {
+    if (startup_busy_) {
+        co_return;
+    }
+    auto lifetime = get_strong();
+    startup_busy_ = true;
+    UpdateSettingsControls();
+    startup_feedback_.Text(L"");
+    const apartment_context ui;
+    co_await resume_background();
+    const spot_status write = enabled ? spot::platform::SetStartupRegistration(*enabled) : SPOT_OK;
+    bool registered = false;
+    const auto read = spot::platform::ReadStartupRegistration(registered);
+    co_await ui;
+    startup_busy_ = false;
+    if (closed_) {
+        co_return;
+    }
+    startup_known_ = read == SPOT_OK;
+    if (startup_known_) {
+        startup_.IsChecked(registered);
+    }
+    UpdateSettingsControls();
+    if (write != SPOT_OK || read != SPOT_OK || enabled) {
+        const auto& strings = AppServices::Instance().strings();
+        const auto status = write != SPOT_OK ? write : read;
+        startup_feedback_.Text(
+            hstring{strings.Get(status == SPOT_OK ? L"Settings.Saved" : spot::ui::StatusResourceKey(status))});
+    }
+}
+
 void ManagerWindow::PlayPageAnimation() {
-    if (!Windows::UI::ViewManagement::UISettings{}.AnimationsEnabled()) {
+    if (!MotionEnabled()) {
         if (page_storyboard_) {
             page_storyboard_.Stop();
         }
@@ -327,6 +382,9 @@ void ManagerWindow::BindSearchSettings() {
     index_feedback_ = FindNamed<TextBlock>(root_, L"IndexFeedback");
     search_feedback_ = FindNamed<TextBlock>(root_, L"SearchFeedback");
     result_limit_ = FindNamed<TextBox>(root_, L"ResultLimit");
+    search_apps_ = FindNamed<CheckBox>(root_, L"SearchApplications");
+    search_files_ = FindNamed<CheckBox>(root_, L"SearchFiles");
+    result_order_ = FindNamed<ComboBox>(root_, L"ResultOrder");
     index_pause_ = FindNamed<Button>(root_, L"IndexPause");
     index_rebuild_ = FindNamed<Button>(root_, L"IndexRebuild");
     add_location_ = FindNamed<Button>(root_, L"AddLocation");
@@ -433,6 +491,11 @@ void ManagerWindow::UpdateSettingsControls() {
     index_pause_.IsEnabled(files && idle);
     index_rebuild_.IsEnabled(files && idle && state != "paused" && state != "scanning");
     result_limit_.IsEnabled(idle);
+    search_apps_.IsEnabled(idle);
+    search_files_.IsEnabled(idle);
+    result_order_.IsEnabled(idle);
+    startup_.IsEnabled(startup_known_ && !startup_busy_);
+    save_startup_.IsEnabled(startup_known_ && !startup_busy_);
     save_result_limit_.IsEnabled(idle);
     hotkey_save_button_.IsEnabled(idle);
     theme_box_.IsEnabled(idle);
@@ -519,16 +582,23 @@ winrt::fire_and_forget ManagerWindow::SaveSettings(int max_results,
     feedback.Text(hstring{services.strings().Get(L"Settings.Saving")});
     UpdateSettingsControls();
     spot_status status = SPOT_ERR_INTERNAL;
+    std::optional<spot::services::SearchPreferences> search;
+    if (!update_index) {
+        search = spot::services::SearchPreferences{unbox_value_or<bool>(search_apps_.IsChecked(), false),
+                                                   unbox_value_or<bool>(search_files_.IsChecked(), false),
+                                                   result_order_.SelectedIndex() == 1};
+    }
     try {
-        status = static_cast<spot_status>(co_await services.SaveSearchSettings(max_results, std::move(directories)));
+        status =
+            static_cast<spot_status>(co_await services.SaveSearchSettings(max_results, std::move(directories), search));
     } catch (const hresult_error&) {
     }
     saving_ = false;
     if (closed_) {
         co_return;
     }
-    feedback.Text(
-        hstring{AppServices::Instance().strings().Get(status == SPOT_OK ? L"Settings.Saved" : L"Settings.SaveFailed")});
+    feedback.Text(hstring{AppServices::Instance().strings().Get(
+        status == SPOT_OK ? L"Settings.Saved" : spot::ui::StatusResourceKey(status))});
     if (status == SPOT_OK && update_index) {
         LoadIndexDirectories();
         RefreshIndexStatus();
@@ -593,7 +663,14 @@ void ManagerWindow::RenderFeaturePage() {
         choice.SelectedIndex(selected);
         children.Append(choice);
         feature_choice_ = choice;
-        feature_save_ = button(L"Manager.general.Hotkey.Save", [weak, language_page](auto&&, auto&&) {
+        CheckBox reduce_motion{nullptr};
+        if (!language_page) {
+            reduce_motion = CheckBox{};
+            reduce_motion.Content(box_value(strings.Get(L"Settings.Appearance.ReduceMotion")));
+            reduce_motion.IsChecked(services.configuration().config().reduce_motion != 0);
+            children.Append(reduce_motion);
+        }
+        feature_save_ = button(L"Manager.general.Hotkey.Save", [weak, language_page, reduce_motion](auto&&, auto&&) {
             if (const auto self = weak.get(); self && !self->saving_ && !self->picking_) {
                 const int index = self->feature_choice_.SelectedIndex();
                 if (index < 0 || index > 2) {
@@ -605,6 +682,7 @@ void ManagerWindow::RenderFeaturePage() {
                 } else {
                     changes.theme =
                         index == 1 ? ThemeChoice::Light : (index == 2 ? ThemeChoice::Dark : ThemeChoice::System);
+                    changes.reduce_motion = unbox_value_or<bool>(reduce_motion.IsChecked(), false);
                 }
                 self->SaveInterface(changes);
             }
@@ -696,8 +774,8 @@ winrt::fire_and_forget ManagerWindow::SaveInterface(InterfaceSettings changes) {
     UpdateSettingsControls();
     if (active_page_ == page) {
         if (const auto feedback = general ? hotkey_status_ : feature_feedback_) {
-            feedback.Text(
-                hstring{services.strings().Get(status == SPOT_OK ? L"Settings.Saved" : L"Settings.SaveFailed")});
+            feedback.Text(hstring{
+                services.strings().Get(status == SPOT_OK ? L"Settings.Saved" : spot::ui::StatusResourceKey(status))});
         }
     }
 }

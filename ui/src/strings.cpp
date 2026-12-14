@@ -4,6 +4,34 @@
 
 namespace spot::ui {
 
+std::wstring_view StatusResourceKey(spot_status status) noexcept {
+    switch (status) {
+    case SPOT_OK:
+        return L"Status.Ok";
+    case SPOT_ERR_INVALID_ARGUMENT:
+        return L"Status.InvalidArgument";
+    case SPOT_ERR_OUT_OF_MEMORY:
+        return L"Status.OutOfMemory";
+    case SPOT_ERR_NOT_FOUND:
+        return L"Status.NotFound";
+    case SPOT_ERR_ALREADY_EXISTS:
+        return L"Status.AlreadyExists";
+    case SPOT_ERR_BUFFER_TOO_SMALL:
+        return L"Status.BufferTooSmall";
+    case SPOT_ERR_IO:
+        return L"Status.Io";
+    case SPOT_ERR_PARSE:
+        return L"Status.Parse";
+    case SPOT_ERR_CANCELLED:
+        return L"Status.Cancelled";
+    case SPOT_ERR_UNSUPPORTED:
+        return L"Status.Unsupported";
+    case SPOT_ERR_INTERNAL:
+        return L"Status.Internal";
+    }
+    return L"Status.Internal";
+}
+
 std::wstring Strings::Get(std::wstring_view key) const {
     if (lookup_) {
         if (std::wstring value = lookup_(key); !value.empty()) {

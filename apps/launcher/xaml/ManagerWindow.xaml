@@ -138,6 +138,9 @@
                                     MinWidth="88"
                                     Style="{ThemeResource AccentButtonStyle}" />
                             </Grid>
+                            <CheckBox x:Name="StartAtSignIn" />
+                            <Button x:Name="SaveStartup" />
+                            <TextBlock x:Name="StartupFeedback" TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="HotkeyStatus"
                                 FontSize="12"
@@ -219,6 +222,12 @@
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                         <StackPanel Spacing="10">
+                            <CheckBox x:Name="SearchApplications" />
+                            <CheckBox x:Name="SearchFiles" />
+                            <ComboBox x:Name="ResultOrder" MinWidth="168">
+                                <ComboBoxItem x:Name="RelevanceOrder" />
+                                <ComboBoxItem x:Name="NameOrder" />
+                            </ComboBox>
                             <TextBlock x:Name="ResultLimitLabel" FontWeight="SemiBold" />
                             <TextBlock x:Name="ResultLimitHint" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 TextWrapping="Wrap" />

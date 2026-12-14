@@ -33,6 +33,47 @@ bool IsPackagedAppId(std::wstring_view id) {
 
 } // namespace
 
+namespace {
+constexpr auto kRunKey = LR"(Software\Microsoft\Windows\CurrentVersion\Run)";
+constexpr auto kRunValue = L"SpotSearching";
+} // namespace
+
+spot_status ReadStartupRegistration(bool& enabled) {
+    DWORD size = 0;
+    const auto result = RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, RRF_RT_REG_SZ, nullptr, nullptr, &size);
+    enabled = result == ERROR_SUCCESS;
+    return enabled || result == ERROR_FILE_NOT_FOUND ? SPOT_OK : SPOT_ERR_IO;
+}
+
+spot_status SetStartupRegistration(bool enabled) {
+    if (!enabled) {
+        const auto result = RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValue);
+        return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND ? SPOT_OK : SPOT_ERR_IO;
+    }
+    std::array<wchar_t, 260> path{};
+    const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0) {
+        return SPOT_ERR_IO;
+    }
+    if (length >= path.size()) {
+        return SPOT_ERR_BUFFER_TOO_SMALL;
+    }
+    const std::wstring command = L"\"" + std::wstring{path.data(), length} + L"\" " + std::wstring{kStartupArgument};
+    if (command.size() >= path.size()) {
+        return SPOT_ERR_BUFFER_TOO_SMALL;
+    }
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) !=
+        ERROR_SUCCESS) {
+        return SPOT_ERR_IO;
+    }
+    const auto bytes = static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t));
+    const auto result =
+        RegSetValueExW(key, kRunValue, 0, REG_SZ, reinterpret_cast<const BYTE*>(command.c_str()), bytes);
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS ? SPOT_OK : SPOT_ERR_IO;
+}
+
 bool ReadPackagedApps(std::vector<ShellApp>& apps) {
     ComPtr<IShellItem> folder;
     ComPtr<IEnumShellItems> entries;

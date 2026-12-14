@@ -37,11 +37,18 @@ struct SearchItem {
     std::string target;
 };
 
+struct SearchPreferences {
+    bool applications = true;
+    bool files = true;
+    bool sort_by_name = false;
+};
+
 struct SearchBatch {
     std::uint64_t query_id = 0;
     spot_source source = SPOT_SOURCE_FAST;
     bool is_final = false;
     std::vector<SearchItem> items;
+    bool sort_by_name = false;
 };
 
 /* L3 扩展点：Windows Search、插件、网络搜索都实现该接口后注册进来。 */
@@ -76,6 +83,8 @@ class SearchCoordinator {
     void SetIndexSource(interop::SqliteIndex* index) noexcept;
     interop::SqliteIndex* index_source() const noexcept;
     void AddDeepSource(std::shared_ptr<DeepSearchSource> source);
+    void SetFileSource(std::shared_ptr<DeepSearchSource> source);
+    void SetPreferences(SearchPreferences preferences);
 
     /* 返回 Query ID；返回 0 表示已停止服务或线程池拒绝提交。 */
     std::uint64_t Submit(std::string_view query, Sink sink);
@@ -105,6 +114,9 @@ class SearchCoordinator {
     std::shared_ptr<interop::ThreadPool> pool_;
     interop::SqliteIndex* index_ = nullptr;
     std::vector<std::shared_ptr<DeepSearchSource>> deep_sources_;
+    std::shared_ptr<DeepSearchSource> file_source_;
+    SearchPreferences preferences_;
+    SearchPreferences active_preferences_;
 
     mutable std::mutex mutex_;
     std::condition_variable idle_;

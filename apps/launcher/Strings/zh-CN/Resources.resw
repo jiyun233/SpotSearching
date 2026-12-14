@@ -330,4 +330,61 @@
   <data name="Settings.Advanced.CopyFailed" xml:space="preserve">
     <value>无法复制日志文件路径。</value>
   </data>
+  <data name="Settings.Startup.Enable" xml:space="preserve">
+    <value>登录 Windows 时启动 SpotSearching</value>
+  </data>
+  <data name="Settings.Startup.Save" xml:space="preserve">
+    <value>保存启动设置</value>
+  </data>
+  <data name="Settings.Search.Applications" xml:space="preserve">
+    <value>搜索已安装应用</value>
+  </data>
+  <data name="Settings.Search.Files" xml:space="preserve">
+    <value>搜索本地文件和文件夹</value>
+  </data>
+  <data name="Settings.Search.Order" xml:space="preserve">
+    <value>各类别内的结果顺序</value>
+  </data>
+  <data name="Settings.Search.Relevance" xml:space="preserve">
+    <value>按相关性</value>
+  </data>
+  <data name="Settings.Search.Name" xml:space="preserve">
+    <value>按名称（在最佳匹配中排序）</value>
+  </data>
+  <data name="Settings.Appearance.ReduceMotion" xml:space="preserve">
+    <value>减少 SpotSearching 动画</value>
+  </data>
+  <data name="Status.Ok" xml:space="preserve">
+    <value>操作已完成。</value>
+  </data>
+  <data name="Status.InvalidArgument" xml:space="preserve">
+    <value>请检查输入后重试。</value>
+  </data>
+  <data name="Status.OutOfMemory" xml:space="preserve">
+    <value>内存不足，无法完成操作。</value>
+  </data>
+  <data name="Status.NotFound" xml:space="preserve">
+    <value>找不到所需的项目。</value>
+  </data>
+  <data name="Status.AlreadyExists" xml:space="preserve">
+    <value>该项目已存在。</value>
+  </data>
+  <data name="Status.BufferTooSmall" xml:space="preserve">
+    <value>该值超出允许的长度。</value>
+  </data>
+  <data name="Status.Io" xml:space="preserve">
+    <value>无法读取或写入设置。请检查访问权限后重试。</value>
+  </data>
+  <data name="Status.Parse" xml:space="preserve">
+    <value>无法识别数据格式。</value>
+  </data>
+  <data name="Status.Cancelled" xml:space="preserve">
+    <value>操作已取消，请重试。</value>
+  </data>
+  <data name="Status.Unsupported" xml:space="preserve">
+    <value>当前环境不支持此操作。</value>
+  </data>
+  <data name="Status.Internal" xml:space="preserve">
+    <value>发生意外错误。</value>
+  </data>
 </root>

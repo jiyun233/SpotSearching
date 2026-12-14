@@ -38,6 +38,10 @@ TEST_F(ConfigTest, DefaultsMatchDocumentedValues) {
     EXPECT_STREQ(config->theme, "system");
     EXPECT_STREQ(config->hotkey, "Ctrl+Alt+Space");
     EXPECT_EQ(config->max_results, 20);
+    EXPECT_EQ(config->search_apps, 1);
+    EXPECT_EQ(config->search_files, 1);
+    EXPECT_EQ(config->sort_by_name, 0);
+    EXPECT_EQ(config->reduce_motion, 0);
     EXPECT_EQ(config->enable_windows_search, 1);
     EXPECT_EQ(config->enable_file_index, 1);
     EXPECT_EQ(config->ai_enabled, 0);
@@ -46,6 +50,10 @@ TEST_F(ConfigTest, DefaultsMatchDocumentedValues) {
 
 TEST_F(ConfigTest, SaveThenLoadRoundTrips) {
     config->max_results = 42;
+    config->search_apps = 0;
+    config->search_files = 0;
+    config->sort_by_name = 1;
+    config->reduce_motion = 1;
     config->ai_enabled = 0;
     config->log_level = SPOT_LOG_LEVEL_DEBUG;
     ASSERT_EQ(spot_config_add_index_dir(config, spot_str_from_cstr("D:/Work")), SPOT_OK);
@@ -58,6 +66,10 @@ TEST_F(ConfigTest, SaveThenLoadRoundTrips) {
     ASSERT_EQ(spot_config_load_json(loaded, kTestFile), SPOT_OK);
 
     EXPECT_EQ(loaded->max_results, 42);
+    EXPECT_EQ(loaded->search_apps, 0);
+    EXPECT_EQ(loaded->search_files, 0);
+    EXPECT_EQ(loaded->sort_by_name, 1);
+    EXPECT_EQ(loaded->reduce_motion, 1);
     EXPECT_EQ(loaded->log_level, SPOT_LOG_LEVEL_DEBUG);
     ASSERT_EQ(loaded->index_dir_count, 2u);
     EXPECT_STREQ(loaded->index_dirs[0], "D:/Work");

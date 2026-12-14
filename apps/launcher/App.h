@@ -5,6 +5,7 @@
 #include <winrt/Microsoft.UI.Xaml.XamlTypeInfo.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Xaml.Interop.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include "LauncherWindow.h"
 #include "ManagerWindow.h"
@@ -24,7 +25,7 @@
 namespace winrt::SpotSearching::implementation {
 
 struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI::Xaml::Markup::IXamlMetadataProvider> {
-    App();
+    explicit App(bool startup);
 
     void OnLaunched(winrt::Microsoft::UI::Xaml::LaunchActivatedEventArgs const& args);
 
@@ -48,6 +49,11 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI:
     winrt::Microsoft::UI::Xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider metadata_provider_{nullptr};
     winrt::com_ptr<::SpotSearching::LauncherWindow> launcher_;
     winrt::com_ptr<::SpotSearching::ManagerWindow> manager_;
+    winrt::Windows::UI::ViewManagement::AccessibilitySettings accessibility_{nullptr};
+    winrt::Windows::UI::ViewManagement::AccessibilitySettings::HighContrastChanged_revoker contrast_changed_;
+    winrt::Windows::UI::ViewManagement::UISettings ui_settings_{nullptr};
+    winrt::Windows::UI::ViewManagement::IUISettings6::AnimationsEnabledChanged_revoker animations_changed_;
+    bool startup_ = false;
 };
 
 } // namespace winrt::SpotSearching::implementation

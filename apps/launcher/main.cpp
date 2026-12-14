@@ -1,13 +1,15 @@
 #include "shell_common.h"
 
 #include "App.h"
+#include "spot/platform/shell.h"
 #include "spot/platform/shell_events.h"
 
 /*
  * 进程入口：WinUI 3 桌面应用要求先初始化单线程套间，再交给 Application::Start 跑消息循环。
  * 没有 XAML 代码生成，所以入口由本文件提供（原 App.g.cpp 里的 wWinMain）。
  */
-int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
+    const bool startup = arguments && arguments == spot::platform::kStartupArgument;
     const HANDLE mutex = CreateMutexW(nullptr, FALSE, L"SpotSearching.Launcher.SingleInstance");
     const DWORD mutex_status = GetLastError();
     const winrt::handle instance{mutex};
@@ -16,13 +18,13 @@ int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 1;
     }
     if (mutex_status == ERROR_ALREADY_EXISTS) {
-        return spot::platform::ShellEvents::RequestLauncherActivation() ? 0 : 1;
+        return startup || spot::platform::ShellEvents::RequestLauncherActivation() ? 0 : 1;
     }
 
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         winrt::Microsoft::UI::Xaml::Application::Start(
-            [](auto&&) { winrt::make<winrt::SpotSearching::implementation::App>(); });
+            [startup](auto&&) { winrt::make<winrt::SpotSearching::implementation::App>(startup); });
     } catch (winrt::hresult_error const& error) {
         /* 尚未建立日志，只能输出到调试器；0x8007xxxx 多与 WindowsAppSDK 运行库部署有关。 */
         const std::wstring text = L"SpotSearching 启动失败（0x" + std::to_wstring(error.code().value) + L"）：" +

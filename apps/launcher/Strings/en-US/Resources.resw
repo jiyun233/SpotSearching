@@ -330,4 +330,61 @@
   <data name="Settings.Advanced.CopyFailed" xml:space="preserve">
     <value>Could not copy the log file path.</value>
   </data>
+  <data name="Settings.Startup.Enable" xml:space="preserve">
+    <value>Start SpotSearching when I sign in</value>
+  </data>
+  <data name="Settings.Startup.Save" xml:space="preserve">
+    <value>Save startup preference</value>
+  </data>
+  <data name="Settings.Search.Applications" xml:space="preserve">
+    <value>Search installed apps</value>
+  </data>
+  <data name="Settings.Search.Files" xml:space="preserve">
+    <value>Search local files and folders</value>
+  </data>
+  <data name="Settings.Search.Order" xml:space="preserve">
+    <value>Result order within each category</value>
+  </data>
+  <data name="Settings.Search.Relevance" xml:space="preserve">
+    <value>Best match</value>
+  </data>
+  <data name="Settings.Search.Name" xml:space="preserve">
+    <value>By name (within best matches)</value>
+  </data>
+  <data name="Settings.Appearance.ReduceMotion" xml:space="preserve">
+    <value>Reduce animations in SpotSearching</value>
+  </data>
+  <data name="Status.Ok" xml:space="preserve">
+    <value>Completed.</value>
+  </data>
+  <data name="Status.InvalidArgument" xml:space="preserve">
+    <value>Check the values and try again.</value>
+  </data>
+  <data name="Status.OutOfMemory" xml:space="preserve">
+    <value>There is not enough memory to complete this action.</value>
+  </data>
+  <data name="Status.NotFound" xml:space="preserve">
+    <value>The requested item could not be found.</value>
+  </data>
+  <data name="Status.AlreadyExists" xml:space="preserve">
+    <value>The item already exists.</value>
+  </data>
+  <data name="Status.BufferTooSmall" xml:space="preserve">
+    <value>The value is too long.</value>
+  </data>
+  <data name="Status.Io" xml:space="preserve">
+    <value>The setting could not be read or written. Check access and try again.</value>
+  </data>
+  <data name="Status.Parse" xml:space="preserve">
+    <value>The data format could not be read.</value>
+  </data>
+  <data name="Status.Cancelled" xml:space="preserve">
+    <value>The action was cancelled. Try again.</value>
+  </data>
+  <data name="Status.Unsupported" xml:space="preserve">
+    <value>This action is unavailable here.</value>
+  </data>
+  <data name="Status.Internal" xml:space="preserve">
+    <value>An unexpected error occurred.</value>
+  </data>
 </root>

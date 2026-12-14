@@ -2,6 +2,10 @@
 
 #include "theme.h"
 
+#include <winrt/Windows.UI.ViewManagement.h>
+
+#include "app_services.h"
+
 using namespace winrt;
 using namespace Microsoft::UI::Xaml;
 
@@ -47,8 +51,29 @@ bool IsDarkTheme(ThemeChoice choice) noexcept {
     }
 }
 
+bool HighContrastEnabled() noexcept {
+    HIGHCONTRASTW settings{};
+    settings.cbSize = sizeof(settings);
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, settings.cbSize, &settings, 0) &&
+           (settings.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
+bool MotionEnabled() {
+    return !AppServices::Instance().configuration().config().reduce_motion && !HighContrastEnabled() &&
+           Windows::UI::ViewManagement::UISettings{}.AnimationsEnabled();
+}
+
+winrt::Windows::UI::Color SystemColor(int index) noexcept {
+    const auto color = GetSysColor(index);
+    return {255, GetRValue(color), GetGValue(color), GetBValue(color)};
+}
+
 void ApplyThemeToElement(FrameworkElement const& root, ThemeChoice choice) {
     if (!root) {
+        return;
+    }
+    if (HighContrastEnabled()) {
+        root.RequestedTheme(ElementTheme::Default);
         return;
     }
     switch (choice) {

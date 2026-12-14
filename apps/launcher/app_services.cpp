@@ -130,6 +130,9 @@ AppServices::AppServices()
     coordinator_ = std::make_unique<spot::services::SearchCoordinator>(*engine_, *cache_, pool_);
     coordinator_->SetMaxResults(static_cast<std::size_t>(configuration_->config().max_results));
     coordinator_->SetIndexSource(index_.get());
+    const auto& search_config = configuration_->config();
+    coordinator_->SetPreferences(
+        {search_config.search_apps != 0, search_config.search_files != 0, search_config.sort_by_name != 0});
 
     default_index_directories_ = spot::platform::AppPaths::DefaultIndexDirectories();
     if (configuration_->config().enable_file_index) {
@@ -142,7 +145,7 @@ AppServices::AppServices()
         options.cache_file = paths_->FileIndexFile();
         options.excluded_directories = {paths_->root};
         files_ = std::make_shared<spot::services::FileIndexService>(std::move(options));
-        coordinator_->AddDeepSource(files_);
+        coordinator_->SetFileSource(files_);
         const auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
         const auto pending = std::make_shared<std::atomic<bool>>(false);
         files_->SetChangedHandler([dispatcher, pending, alive = index_alive_, coordinator = coordinator_.get()] {
@@ -291,8 +294,11 @@ void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::Laun
 }
 
 winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveSearchSettings(
-    int max_results, std::optional<std::vector<std::string>> directories) {
-    return SaveConfiguration(max_results, std::move(directories), {});
+    int max_results, std::optional<std::vector<std::string>> directories,
+    std::optional<spot::services::SearchPreferences> search) {
+    InterfaceSettings changes;
+    changes.search = search;
+    return SaveConfiguration(max_results, std::move(directories), changes);
 }
 
 winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveInterfaceSettings(InterfaceSettings changes) {
@@ -321,6 +327,14 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
     }
     if (changes.theme) {
         std::snprintf(updated.theme, sizeof(updated.theme), "%s", ThemeKeyOf(*changes.theme).data());
+    }
+    if (changes.search) {
+        updated.search_apps = changes.search->applications;
+        updated.search_files = changes.search->files;
+        updated.sort_by_name = changes.search->sort_by_name;
+    }
+    if (changes.reduce_motion) {
+        updated.reduce_motion = *changes.reduce_motion;
     }
     if (!directories) {
         for (std::size_t i = 0; i < original.index_dir_count; ++i) {
@@ -366,12 +380,15 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
             cache_->clear();
             files_->SetDirectories(std::move(roots));
         }
-        if (const auto limit = static_cast<std::size_t>(configuration_->config().max_results);
-            limit != coordinator_->max_results()) {
+        const auto limit = static_cast<std::size_t>(configuration_->config().max_results);
+        if (changes.search || limit != coordinator_->max_results()) {
             coordinator_->SetMaxResults(limit);
+            if (changes.search) {
+                coordinator_->SetPreferences(*changes.search);
+            }
             coordinator_->Refresh();
         }
-        if (changes.theme && theme_changed_) {
+        if ((changes.theme || changes.reduce_motion) && theme_changed_) {
             theme_changed_();
         }
         if (changes.language) {

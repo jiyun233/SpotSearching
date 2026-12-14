@@ -26,6 +26,10 @@ typedef struct spot_config {
     char theme[SPOT_CONFIG_KEY_MAX];     /* "system" | "light" | "dark" */
     char hotkey[SPOT_CONFIG_HOTKEY_MAX]; /* 形如 "Alt+Space" */
     int max_results;                     /* 1..200 */
+    int search_apps;                     /* include discovered applications */
+    int search_files;                    /* include indexed files and folders */
+    int sort_by_name;                    /* display the relevance shortlist by name */
+    int reduce_motion;
     int enable_windows_search;
     int enable_file_index;
     int log_level; /* spot_log_level */

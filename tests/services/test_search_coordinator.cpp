@@ -83,6 +83,64 @@ TEST_F(SearchCoordinatorTest, InlineExecutionEmitsFinalBatch) {
     EXPECT_EQ(batches[0].items[0].target, "C:/Tools/Code.exe");
 }
 
+TEST_F(SearchCoordinatorTest, RefreshAppliesSourcePreferencesToLiveAndCachedResults) {
+    class Files final : public spot::services::DeepSearchSource {
+      public:
+        std::string_view Name() const noexcept override {
+            return "test files";
+        }
+        spot_status Search(std::string_view, std::size_t, const spot::interop::CancelSource&,
+                           std::vector<spot::services::SearchItem>& out) override {
+            ++calls;
+            spot::services::SearchItem file;
+            file.id = 4;
+            file.kind = SPOT_ITEM_FILE;
+            file.title = "Code notes";
+            out.push_back(std::move(file));
+            return SPOT_OK;
+        }
+        int calls = 0;
+    };
+    for (const auto kind : {SPOT_ITEM_APP, SPOT_ITEM_FILE}) {
+        spot_cache_hit hit{};
+        hit.id = kind == SPOT_ITEM_APP ? 1u : 4u;
+        hit.kind = kind;
+        hit.title = spot_str_from_cstr("Code");
+        hit.target = spot_str_from_cstr("C:/Code");
+        ASSERT_EQ(cache->record("code", hit, 0), SPOT_OK);
+    }
+    SearchCoordinator coordinator(*engine, *cache, nullptr);
+    auto files = std::make_shared<Files>();
+    coordinator.SetFileSource(files);
+    std::vector<SearchBatch> batches;
+    coordinator.Submit("code", [&batches](const SearchBatch& batch) { batches.push_back(batch); });
+    EXPECT_EQ(files->calls, 1);
+    batches.clear();
+    coordinator.SetPreferences({.applications = false, .files = true});
+    coordinator.Refresh();
+    EXPECT_EQ(files->calls, 2);
+    ASSERT_FALSE(batches.empty());
+    EXPECT_TRUE(batches.back().is_final);
+    ASSERT_EQ(batches.back().items.size(), 1u);
+    for (const auto& batch : batches) {
+        for (const auto& item : batch.items) {
+            EXPECT_EQ(item.kind, SPOT_ITEM_FILE);
+        }
+    }
+    batches.clear();
+    coordinator.SetPreferences({.applications = true, .files = false});
+    coordinator.Refresh();
+    EXPECT_EQ(files->calls, 2);
+    ASSERT_FALSE(batches.empty());
+    EXPECT_TRUE(batches.back().is_final);
+    ASSERT_EQ(batches.back().items.size(), 1u);
+    for (const auto& batch : batches) {
+        for (const auto& item : batch.items) {
+            EXPECT_EQ(item.kind, SPOT_ITEM_APP);
+        }
+    }
+}
+
 TEST_F(SearchCoordinatorTest, EmptyQueryOnlyEmitsFinalEmptyBatch) {
     SearchCoordinator coordinator(*engine, *cache, nullptr);
 

@@ -25,7 +25,7 @@ target_include_directories(spot_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/incl
 
 target_link_libraries(spot_platform
     PUBLIC spot_core_cpp
-    PRIVATE spdlog::spdlog shell32 ole32 user32
+    PRIVATE spdlog::spdlog shell32 ole32 user32 advapi32
 )
 
 target_compile_definitions(spot_platform PRIVATE

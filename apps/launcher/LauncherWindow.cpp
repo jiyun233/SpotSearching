@@ -66,10 +66,6 @@ constexpr int kExitMillis = 90;
 constexpr double kEnterScale = 0.985;
 constexpr double kEnterOffset = 6.0;
 
-bool AnimationsEnabled() {
-    return winrt::Windows::UI::ViewManagement::UISettings{}.AnimationsEnabled();
-}
-
 Duration Milliseconds(int value) {
     return DurationHelper::FromTimeSpan(winrt::Windows::Foundation::TimeSpan{std::chrono::milliseconds{value}});
 }
@@ -230,10 +226,22 @@ void LauncherWindow::ApplyLocalizedText() {
 void LauncherWindow::ApplyTheme(ThemeChoice choice) {
     ApplyThemeToElement(root_, choice);
 
-    if (!has_backdrop_) {
-        if (auto panel = root_.try_as<Panel>()) {
-            panel.Background(SolidColorBrush{FallbackSurfaceColor(choice)});
+    const bool contrast = HighContrastEnabled();
+    if (auto panel = root_.try_as<Panel>()) {
+        panel.Background(SolidColorBrush{contrast        ? SystemColor(COLOR_WINDOW)
+                                         : has_backdrop_ ? winrt::Windows::UI::Color{}
+                                                         : FallbackSurfaceColor(choice)});
+    }
+    if (!MotionEnabled()) {
+        StopPanelAnimation();
+        if (hiding_) {
+            ActuallyHide();
+        } else if (visible_) {
+            PlayEntranceAnimation();
         }
+    }
+    for (std::size_t i = 0; i < rendered_items_.size(); ++i) {
+        AnimateTile(tiles_.at(rendered_items_[i].id), selected_index_ == i, false);
     }
 
     /* 亚克力的着色要跟着主题走，否则浅色主题下背面仍是深色观察窗。 */
@@ -364,7 +372,7 @@ void LauncherWindow::StopPanelAnimation() {
 }
 
 void LauncherWindow::PlayEntranceAnimation() {
-    if (!AnimationsEnabled()) {
+    if (!MotionEnabled()) {
         root_.Opacity(1.0);
         panel_transform_.ScaleX(1.0);
         panel_transform_.ScaleY(1.0);
@@ -376,7 +384,7 @@ void LauncherWindow::PlayEntranceAnimation() {
 
 void LauncherWindow::PlayHideAnimation() {
     StopPanelAnimation();
-    if (!AnimationsEnabled()) {
+    if (!MotionEnabled()) {
         ActuallyHide();
         return;
     }
@@ -477,7 +485,7 @@ void LauncherWindow::AnimateFocusGlow(bool focused) {
     if (!query_glow_) {
         return;
     }
-    if (!AnimationsEnabled()) {
+    if (!MotionEnabled()) {
         query_glow_.Opacity(focused ? 0.45 : 0.0);
         return;
     }
@@ -499,7 +507,7 @@ void LauncherWindow::AnimateEmptyState() {
     if (!empty_state_) {
         return;
     }
-    if (!AnimationsEnabled()) {
+    if (!MotionEnabled()) {
         empty_state_.Opacity(1.0);
         return;
     }
@@ -702,7 +710,14 @@ void LauncherWindow::AnimateTile(ResultTile& tile, bool selected, bool animate) 
         tile.motion.Stop();
         tile.motion = nullptr;
     }
-    const double target = selected ? kSelectedOpacity : 0.0;
+    const bool contrast = HighContrastEnabled();
+    if (contrast) {
+        tile.highlight.BorderBrush(SolidColorBrush{SystemColor(COLOR_WINDOWTEXT)});
+        tile.highlight.BorderThickness(Thickness{2, 2, 2, 2});
+    } else {
+        tile.highlight.BorderThickness(Thickness{});
+    }
+    const double target = selected ? (contrast ? 1.0 : kSelectedOpacity) : 0.0;
     tile.highlight.Opacity(target);
     if (!animate || opacity == target) {
         return;
@@ -723,7 +738,7 @@ void LauncherWindow::AnimateTile(ResultTile& tile, bool selected, bool animate) 
 
 void LauncherWindow::SelectResult(std::optional<std::size_t> index, bool scroll) {
     if (selected_index_ != index) {
-        const bool animate = visible_ && AnimationsEnabled();
+        const bool animate = visible_ && MotionEnabled();
         if (selected_index_) {
             AnimateTile(tiles_.at(rendered_items_[*selected_index_].id), false, animate);
         }

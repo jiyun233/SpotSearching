@@ -61,6 +61,9 @@ spot_config_manager_test.json
 /.cache/
 /.clangd/
 
+# ---- 本地工具状态 ----
+/.autocp
+
 # ---- 环境上传目录 ----
 /.uploads/
 

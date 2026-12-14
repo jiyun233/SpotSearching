@@ -35,6 +35,8 @@ enum class LanguageChoice { System, English, Chinese };
 struct InterfaceSettings {
     std::optional<LanguageChoice> language;
     std::optional<ThemeChoice> theme;
+    std::optional<bool> reduce_motion;
+    std::optional<spot::services::SearchPreferences> search;
 };
 
 class AppServices {
@@ -76,7 +78,8 @@ class AppServices {
         return files_.get();
     }
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveSearchSettings(
-        int max_results, std::optional<std::vector<std::string>> directories = std::nullopt);
+        int max_results, std::optional<std::vector<std::string>> directories,
+        std::optional<spot::services::SearchPreferences> search = std::nullopt);
 
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveInterfaceSettings(InterfaceSettings changes);
     LanguageChoice language() const noexcept;
