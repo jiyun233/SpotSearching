@@ -161,7 +161,9 @@ struct Watch {
             directory = Handle{CreateFileW(root.c_str(), FILE_LIST_DIRECTORY,
                                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr)};
-            Arm();
+            const bool armed = Arm();
+            SPOT_LOG_WARN("watch re-armed after failure: root=%s handle_valid=%d armed=%d error=%lu",
+                          ToUtf8(root.native()).c_str(), directory.valid() ? 1 : 0, armed ? 1 : 0, GetLastError());
             return true;
         }
         if (WaitForSingleObject(event.get(), 0) != WAIT_OBJECT_0) {
@@ -170,6 +172,7 @@ struct Watch {
         DWORD bytes = 0;
         const bool success = GetOverlappedResult(directory.get(), &overlapped, &bytes, FALSE) != FALSE;
         bool relevant = !success || bytes == 0;
+        std::wstring first;
         for (std::size_t offset = 0; !relevant && offset < bytes;) {
             constexpr auto header_size = offsetof(FILE_NOTIFY_INFORMATION, FileName);
             if (bytes - offset < header_size) {
@@ -185,6 +188,9 @@ struct Watch {
             std::wstring name(record.FileNameLength / sizeof(wchar_t), L'\0');
             std::memcpy(name.data(), buffer.data() + offset + header_size, record.FileNameLength);
             relevant = !Excluded(root / name, excluded);
+            if (relevant) {
+                first = name;
+            }
             if (record.NextEntryOffset == 0) {
                 break;
             }
@@ -196,7 +202,13 @@ struct Watch {
             offset += record.NextEntryOffset;
         }
         pending = false;
-        Arm();
+        const bool rearmed = Arm();
+        if (relevant) {
+            /* Per-notification detail: DEBUG so an active index root does not flood the log. */
+            SPOT_LOG_DEBUG("watch change: root=%s bytes=%lu success=%d rearmed=%d first=%s",
+                           ToUtf8(root.native()).c_str(), bytes, success ? 1 : 0, rearmed ? 1 : 0,
+                           ToUtf8(first).c_str());
+        }
         /* Zero bytes / error is also dirty: a full reconciliation handles overflow. */
         return relevant;
     }
@@ -1168,19 +1180,27 @@ spot_status FileCatalog::CheckChanges(const interop::CancelSource& cancel, bool&
     for (const auto& watch : impl_->watches) {
         notification = watch->Changed() || notification;
     }
+    bool volume_change = false;
     for (auto& [root, volume] : impl_->volumes) {
-        const spot_status status = volume->ReadChanges(cancel, changed);
+        bool volume_changed = false;
+        const spot_status status = volume->ReadChanges(cancel, volume_changed);
         if (status == SPOT_ERR_CANCELLED) {
             return status;
         }
         if (status != SPOT_OK) {
             impl_->initialized = false;
             changed = true;
+            SPOT_LOG_WARN("volume change read failed (%s), forcing full rescan", spot_status_name(status));
             return SPOT_OK;
         }
+        volume_change = volume_change || volume_changed;
     }
     /* Directory notifications also cover scope roots/ancestors moved or removed. */
-    changed = changed || notification;
+    changed = changed || notification || volume_change;
+    if (changed) {
+        SPOT_LOG_DEBUG("catalog change detected: notification=%d volume=%d watches=%zu volumes=%zu",
+                       notification ? 1 : 0, volume_change ? 1 : 0, impl_->watches.size(), impl_->volumes.size());
+    }
     return SPOT_OK;
 }
 
