@@ -19,6 +19,35 @@ struct FileIndexOptions {
     std::filesystem::path cache_file;
     bool try_ntfs = true;
     std::vector<std::filesystem::path> excluded_directories;
+    std::filesystem::path usn_state_file;
+    bool use_privileged_service = true;
+};
+
+/* Snapshot is a set of immutable per-root shards. A directory change only
+ * rebuilds and rewrites the affected shard; unchanged shards are shared. */
+struct FileIndexShard {
+    std::string root;
+    std::uint64_t hash = 0;
+    std::shared_ptr<const interop::FileIndex> index;
+};
+
+class FileIndexSnapshot final {
+  public:
+    std::size_t size() const noexcept {
+        return size_;
+    }
+    std::size_t memory_bytes() const noexcept {
+        return memory_;
+    }
+    const std::vector<FileIndexShard>& shards() const noexcept {
+        return shards_;
+    }
+
+  private:
+    friend class FileIndexService;
+    std::vector<FileIndexShard> shards_;
+    std::size_t size_ = 0;
+    std::size_t memory_ = 0;
 };
 
 class FileIndexService final : public DeepSearchSource, public IndexCoordinator {
@@ -42,7 +71,7 @@ class FileIndexService final : public DeepSearchSource, public IndexCoordinator 
     spot_status Rebuild() override;
     std::string_view State() const noexcept override;
 
-    std::shared_ptr<const interop::FileIndex> Snapshot() const noexcept;
+    std::shared_ptr<const FileIndexSnapshot> Snapshot() const noexcept;
     std::uint64_t generation() const noexcept {
         return generation_.load();
     }
@@ -65,6 +94,6 @@ class FileIndexService final : public DeepSearchSource, public IndexCoordinator 
     bool paused_ = false;
     std::atomic<StateCode> state_{StateCode::Idle};
     std::atomic<std::uint64_t> generation_{0};
-    std::atomic<std::shared_ptr<const interop::FileIndex>> snapshot_;
+    std::atomic<std::shared_ptr<const FileIndexSnapshot>> snapshot_;
 };
 } // namespace spot::services

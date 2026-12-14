@@ -40,6 +40,11 @@ struct spot_file_index {
     size_t posting_capacity;
     uint32_t* sorted;
     size_t sorted_count;
+    /* Euler tour of the directory forest (built once, immutable afterwards):
+     * descendants of row r are euler[tin[r]..tout[r]). */
+    uint32_t* tin;
+    uint32_t* tout;
+    uint32_t* euler;
     int built;
 };
 
@@ -72,9 +77,19 @@ static void clear_postings(spot_file_index* index) {
     index->posting_capacity = index->posting_count = index->sorted_count = 0;
 }
 
+static void clear_tree(spot_file_index* index) {
+    free(index->tin);
+    free(index->tout);
+    free(index->euler);
+    index->tin = NULL;
+    index->tout = NULL;
+    index->euler = NULL;
+}
+
 void spot_file_index_destroy(spot_file_index* index) {
     if (index != NULL) {
         clear_postings(index);
+        clear_tree(index);
         free(index->rows);
         free(index->strings);
         free(index);
@@ -231,14 +246,97 @@ static int compare_names(const spot_file_index* index, uint32_t left, uint32_t r
     return left < right ? -1 : left != right;
 }
 
+typedef struct tree_frame {
+    uint32_t row;
+    uint32_t next_child;
+} tree_frame;
+
+static spot_status build_tree(spot_file_index* index, const spot_cancel_source* cancel) {
+    const size_t count = index->count;
+    index->tin = (uint32_t*)malloc((count == 0 ? 1 : count) * sizeof(uint32_t));
+    index->tout = (uint32_t*)malloc((count == 0 ? 1 : count) * sizeof(uint32_t));
+    index->euler = (uint32_t*)malloc((count == 0 ? 1 : count) * sizeof(uint32_t));
+    uint32_t* head = (uint32_t*)malloc((count == 0 ? 1 : count) * sizeof(uint32_t));
+    uint32_t* next = (uint32_t*)malloc((count == 0 ? 1 : count) * sizeof(uint32_t));
+    tree_frame* stack = (tree_frame*)malloc((count == 0 ? 1 : count) * sizeof(tree_frame));
+    spot_status status = SPOT_OK;
+    if (index->tin == NULL || index->tout == NULL || index->euler == NULL || head == NULL || next == NULL ||
+        stack == NULL) {
+        status = SPOT_ERR_OUT_OF_MEMORY;
+        goto done;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        head[i] = UINT32_MAX;
+        next[i] = UINT32_MAX;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const uint32_t parent = index->rows[i].parent;
+        if (parent != SPOT_FILE_NO_PARENT) {
+            next[i] = head[parent];
+            head[parent] = (uint32_t)i;
+        }
+    }
+    uint32_t order = 0;
+    for (size_t root = 0; root < count; ++root) {
+        if (index->rows[root].parent != SPOT_FILE_NO_PARENT) {
+            continue;
+        }
+        if (cancelled(cancel)) {
+            status = SPOT_ERR_CANCELLED;
+            goto done;
+        }
+        size_t top = 0;
+        index->tin[root] = order;
+        index->euler[order++] = (uint32_t)root;
+        stack[top++] = (tree_frame){(uint32_t)root, head[root]};
+        while (top != 0) {
+            tree_frame* frame = &stack[top - 1];
+            if (frame->next_child == UINT32_MAX) {
+                index->tout[frame->row] = order;
+                --top;
+                continue;
+            }
+            if (cancelled(cancel)) {
+                status = SPOT_ERR_CANCELLED;
+                goto done;
+            }
+            const uint32_t child = frame->next_child;
+            frame->next_child = next[child];
+            index->tin[child] = order;
+            index->euler[order++] = child;
+            stack[top++] = (tree_frame){child, head[child]};
+        }
+    }
+    if (order != count) {
+        /* parent ordinals always point backwards, so every row must hang off a root. */
+        status = SPOT_ERR_PARSE;
+    }
+done:
+    free(head);
+    free(next);
+    free(stack);
+    if (status != SPOT_OK) {
+        clear_tree(index);
+    }
+    return status;
+}
+
 spot_status spot_file_index_build(spot_file_index* index, const spot_cancel_source* cancel) {
     if (index == NULL || index->built) {
         return SPOT_ERR_INVALID_ARGUMENT;
     }
     clear_postings(index);
+    clear_tree(index);
     index->sorted = (uint32_t*)malloc((index->count == 0 ? 1 : index->count) * sizeof(uint32_t));
     if (index->sorted == NULL) {
         return SPOT_ERR_OUT_OF_MEMORY;
+    }
+    {
+        const spot_status tree_status = build_tree(index, cancel);
+        if (tree_status != SPOT_OK) {
+            clear_postings(index);
+            return tree_status;
+        }
     }
     for (size_t i = 0; i < index->count; ++i) {
         if (cancelled(cancel)) {
@@ -326,7 +424,8 @@ size_t spot_file_index_memory_bytes(const spot_file_index* index) {
         return 0;
     }
     size_t bytes = sizeof(*index) + index->capacity * sizeof(file_row) + index->string_capacity +
-                   index->posting_capacity * sizeof(posting) + index->count * sizeof(uint32_t);
+                   index->posting_capacity * sizeof(posting) + index->count * sizeof(uint32_t) +
+                   index->count * 3 * sizeof(uint32_t);
     for (size_t i = 0; i < index->posting_capacity; ++i) {
         bytes += index->postings[i].capacity * sizeof(uint32_t);
     }
@@ -401,10 +500,48 @@ static int space(char ch) {
     return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
 }
 
-static spot_file_match match_name(const spot_file_index* index, uint32_t ordinal, spot_str query, size_t query_cp,
-                                  int single_term) {
+static spot_match match_text(spot_str term, size_t term_cp, spot_str text, uint32_t text_cp) {
+    spot_match match = {0};
+    if (term_cp == term.len && text_cp == text.len) {
+        return spot_matcher_match_ascii_folded(term, text);
+    }
+    spot_matcher_match_counted(term, text, term_cp, text_cp, &match);
+    return match;
+}
+
+/* Every match mode requires the term's bytes to be an ordered subsequence.
+ * This cheap necessary test also checks repeated characters. UTF-8 byte
+ * matches may admit false positives, which the actual matcher rejects. */
+static int subsequence_folded(spot_str term, spot_str text) {
+    size_t position = 0;
+    for (size_t q = 0; q < term.len; ++q) {
+        unsigned char ch = (unsigned char)term.data[q];
+        if (ch >= 'A' && ch <= 'Z') {
+            ch = (unsigned char)(ch + ('a' - 'A'));
+        }
+        const char* found = (const char*)memchr(text.data + position, ch, text.len - position);
+        if (found == NULL) {
+            return 0;
+        }
+        position = (size_t)(found - text.data) + 1;
+    }
+    return 1;
+}
+
+/* Path-component matches rank below direct filename matches. */
+static uint16_t path_quality(uint16_t quality) {
+    uint32_t scaled = ((uint32_t)quality * 3u) / 4u;
+    if (scaled > 750u) {
+        scaled = 750u;
+    }
+    return (uint16_t)scaled;
+}
+
+/* Query terms match the basename, or any ancestor directory component (root rows excluded). */
+static spot_file_match match_components(const spot_file_index* index, uint32_t ordinal, spot_str query, size_t query_cp,
+                                        int single_term) {
     spot_file_match result = {.ordinal = ordinal};
-    const spot_str text = row_name(index, ordinal, 1);
+    const spot_str own = row_name(index, ordinal, 1);
     uint32_t total = 0, terms = 0;
     for (size_t offset = 0; offset < query.len;) {
         while (offset < query.len && space(query.data[offset])) {
@@ -418,37 +555,38 @@ static spot_file_match match_name(const spot_file_index* index, uint32_t ordinal
             continue;
         }
         const spot_str term = spot_str_from(query.data + start, offset - start);
-        /* Every match mode requires the term's bytes to be an ordered subsequence.
-         * This cheap necessary test also checks repeated characters. UTF-8 byte
-         * matches may admit false positives, which the actual matcher rejects. */
-        size_t position = 0;
-        for (size_t q = 0; q < term.len; ++q) {
-            unsigned char ch = (unsigned char)term.data[q];
-            if (ch >= 'A' && ch <= 'Z') {
-                ch = (unsigned char)(ch + ('a' - 'A'));
-            }
-            const char* found = (const char*)memchr(text.data + position, ch, text.len - position);
-            if (found == NULL) {
-                result.quality = 0;
-                return result;
-            }
-            position = (size_t)(found - text.data) + 1;
-        }
-        spot_match match = {0};
         const size_t term_cp = single_term ? query_cp : spot_utf8_codepoint_count(term.data, term.len);
-        if (term_cp == term.len && index->rows[ordinal].codepoints == text.len) {
-            match = spot_matcher_match_ascii_folded(term, text);
-        } else {
-            spot_matcher_match_counted(term, text, term_cp, index->rows[ordinal].codepoints, &match);
+        spot_match best = {0};
+        if (subsequence_folded(term, own)) {
+            best = match_text(term, term_cp, own, index->rows[ordinal].codepoints);
         }
-        if (match.kind == SPOT_MATCH_NONE) {
+        for (uint32_t parent = index->rows[ordinal].parent; parent != SPOT_FILE_NO_PARENT;
+             parent = index->rows[parent].parent) {
+            if (index->rows[parent].parent == SPOT_FILE_NO_PARENT) {
+                break;
+            }
+            const spot_str name = row_name(index, parent, 1);
+            if (!subsequence_folded(term, name)) {
+                continue;
+            }
+            const spot_match match = match_text(term, term_cp, name, index->rows[parent].codepoints);
+            if (match.kind == SPOT_MATCH_NONE) {
+                continue;
+            }
+            const uint16_t quality = path_quality(match.quality);
+            if (quality > best.quality) {
+                best.quality = quality;
+                best.kind = match.kind;
+            }
+        }
+        if (best.kind == SPOT_MATCH_NONE) {
             result.quality = 0;
             return result;
         }
-        total += match.quality;
+        total += best.quality;
         ++terms;
-        if (match.kind > result.match) {
-            result.match = match.kind;
+        if (best.kind > result.match) {
+            result.match = best.kind;
         }
     }
     result.quality = (uint16_t)(terms == 0 ? 0 : total / terms);
@@ -470,6 +608,16 @@ static int prefix_compare(spot_str text, spot_str query) {
         }
     }
     return text.len < query.len ? -1 : 0;
+}
+
+static int mark_candidate(uint8_t* marks, uint32_t ordinal) {
+    uint8_t bit = (uint8_t)(1u << (ordinal & 7u));
+    uint8_t* byte = &marks[ordinal >> 3u];
+    if ((*byte & bit) != 0) {
+        return 0;
+    }
+    *byte |= bit;
+    return 1;
 }
 
 static spot_status search_folded(const spot_file_index* index, spot_str query, size_t limit,
@@ -511,6 +659,12 @@ static spot_status search_folded(const spot_file_index* index, spot_str query, s
     if (smallest == NULL) {
         return SPOT_OK;
     }
+    const size_t mark_bytes = (index->count + 7u) / 8u;
+    uint8_t* marks = (uint8_t*)calloc(mark_bytes == 0 ? 1 : mark_bytes, 1);
+    if (marks == NULL) {
+        return SPOT_ERR_OUT_OF_MEMORY;
+    }
+    spot_status status = SPOT_OK;
     if (single_term) {
         size_t low = 0, high = index->sorted_count;
         while (low < high) {
@@ -523,13 +677,14 @@ static spot_status search_folded(const spot_file_index* index, spot_str query, s
         }
         for (; low < index->sorted_count; ++low) {
             if (cancelled(cancel)) {
-                *count = 0;
-                return SPOT_ERR_CANCELLED;
+                status = SPOT_ERR_CANCELLED;
+                goto done;
             }
             const uint32_t ordinal = index->sorted[low];
             if (prefix_compare(row_name(index, ordinal, 1), query) != 0) {
                 break;
             }
+            (void)mark_candidate(marks, ordinal);
             const file_row* row = &index->rows[ordinal];
             spot_file_match match = {.ordinal = ordinal};
             if (query.len == row->fold_length) {
@@ -548,24 +703,85 @@ static spot_status search_folded(const spot_file_index* index, spot_str query, s
             match.score = spot_scorer_score(&score, 0);
             offer(index, matches, count, limit, match);
         }
-        /* No non-prefix can exceed quality 750; all prefix matches are >=800. */
+        /* No non-prefix (including path components, capped at 750) can exceed
+         * quality 750; all direct prefix matches are >=800. */
         if (*count == limit) {
             goto sorted;
         }
     }
     for (size_t i = 0; i < smallest->count; ++i) {
         if (cancelled(cancel)) {
-            *count = 0;
-            return SPOT_ERR_CANCELLED;
+            status = SPOT_ERR_CANCELLED;
+            goto done;
         }
         const uint32_t ordinal = smallest->rows[i];
-        if ((index->rows[ordinal].mask & mask) != mask ||
-            (single_term && prefix_compare(row_name(index, ordinal, 1), query) == 0)) {
+        if ((index->rows[ordinal].mask & mask) != mask || !mark_candidate(marks, ordinal)) {
             continue;
         }
-        const spot_file_match match = match_name(index, ordinal, query, query_cp, single_term);
+        const spot_file_match match = match_components(index, ordinal, query, query_cp, single_term);
         if (match.quality != 0) {
             offer(index, matches, count, limit, match);
+        }
+    }
+    /* Path-component candidates: descend from every folder whose own name matches a term. */
+    for (size_t offset = 0; offset < query.len;) {
+        while (offset < query.len && space(query.data[offset])) {
+            ++offset;
+        }
+        const size_t start = offset;
+        while (offset < query.len && !space(query.data[offset])) {
+            ++offset;
+        }
+        if (start == offset) {
+            continue;
+        }
+        const spot_str term = spot_str_from(query.data + start, offset - start);
+        const posting* rarest = NULL;
+        for (size_t q = 0; q < term.len;) {
+            const spot_rune rune = spot_utf8_decode(term.data + q, term.len - q);
+            const posting* list = find_posting(index, spot_utf8_fold_ascii(rune.cp));
+            if (list == NULL || !list->occupied) {
+                rarest = NULL;
+                break;
+            }
+            if (rarest == NULL || list->count < rarest->count) {
+                rarest = list;
+            }
+            q += rune.size;
+        }
+        if (rarest == NULL) {
+            continue;
+        }
+        const size_t term_cp = spot_utf8_codepoint_count(term.data, term.len);
+        for (size_t i = 0; i < rarest->count; ++i) {
+            if (cancelled(cancel)) {
+                status = SPOT_ERR_CANCELLED;
+                goto done;
+            }
+            const uint32_t folder = rarest->rows[i];
+            const file_row* row = &index->rows[folder];
+            if (row->kind != SPOT_ITEM_FOLDER || row->parent == SPOT_FILE_NO_PARENT) {
+                continue;
+            }
+            const spot_str name = row_name(index, folder, 1);
+            if (!subsequence_folded(term, name) ||
+                match_text(term, term_cp, name, row->codepoints).kind == SPOT_MATCH_NONE) {
+                continue;
+            }
+            for (uint32_t pos = index->tin[folder]; pos < index->tout[folder]; ++pos) {
+                if (cancelled(cancel)) {
+                    status = SPOT_ERR_CANCELLED;
+                    goto done;
+                }
+                const uint32_t ordinal = index->euler[pos];
+                if (!mark_candidate(marks, ordinal)) {
+                    continue;
+                }
+                const spot_file_match match = match_components(index, ordinal, query, query_cp, single_term);
+                if (match.quality != 0) {
+                    offer(index, matches, count, limit, match);
+                }
+            }
         }
     }
 sorted:
@@ -576,7 +792,12 @@ sorted:
         matches[remaining - 1] = temp;
         sift_down(index, matches, remaining - 1, 0);
     }
-    return SPOT_OK;
+done:
+    free(marks);
+    if (status != SPOT_OK) {
+        *count = 0;
+    }
+    return status;
 }
 
 spot_status spot_file_index_search(const spot_file_index* index, spot_str query, size_t limit,

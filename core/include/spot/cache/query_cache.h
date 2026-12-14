@@ -49,6 +49,26 @@ size_t spot_query_cache_prune(spot_query_cache* cache, uint64_t now_unix, uint64
 size_t spot_query_cache_size(const spot_query_cache* cache);
 void spot_query_cache_clear(spot_query_cache* cache);
 
+/*
+ * 持久化：SQLite 快照（PRAGMA user_version = 1），单文件、使用默认回滚日志（不启用 WAL），
+ * 整体写入在单个事务内完成。库中只保存数据，不含任何 UI 文案。
+ *
+ * 把整个缓存覆盖写入 utf8_path（同一路径先删除旧表再重建；空缓存也会写成合法空库）。
+ * 失败返回 INVALID_ARGUMENT / IO / PARSE 等，事务回滚后保留文件上一次提交的内容。
+ */
+spot_status spot_query_cache_save(const spot_query_cache* cache, const char* utf8_path);
+
+/*
+ * 从 utf8_path 读取快照并整体替换缓存内容：
+ *   - 文件不存在或无法只读打开返回 SPOT_ERR_NOT_FOUND，缓存保持不变；
+ *   - 损坏、user_version 不是 1、非法行返回 SPOT_ERR_PARSE，缓存保持不变；
+ *   - 成功时先构建临时缓存再整体替换；记录数不会超过创建缓存时的 max_queries，
+ *     超出部分按 last_access 从旧到新淘汰（LRU 截断）；
+ *   - 存储的 last_access / last_used 钳制到 [0, now_unix]，避免未来时间戳影响 LRU 与评分；
+ *   - 成功时原有内容（包括条目）被完全替换。
+ */
+spot_status spot_query_cache_load(spot_query_cache* cache, const char* utf8_path, uint64_t now_unix);
+
 #ifdef __cplusplus
 }
 #endif

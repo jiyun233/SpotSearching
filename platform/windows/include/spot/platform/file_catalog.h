@@ -41,6 +41,23 @@ struct UsnCheckpoint {
 bool IsUsnCheckpointValid(UsnCheckpoint checkpoint, std::uint64_t current_journal, std::int64_t first_usn,
                           std::int64_t lowest_valid_usn, std::int64_t next_usn) noexcept;
 
+/* On-disk USN checkpoints + scoped record set, so a restart can replay the
+ * journal instead of enumerating the MFT again when the journal is still valid. */
+struct UsnStateRecord {
+    std::uint64_t file = 0;
+    std::uint64_t parent = 0;
+    std::uint32_t attributes = 0;
+    std::wstring name;
+};
+struct UsnStateVolume {
+    std::wstring root;
+    std::uint64_t journal_id = 0;
+    std::int64_t next_usn = 0;
+    std::vector<UsnStateRecord> records;
+};
+bool EncodeUsnState(const std::vector<UsnStateVolume>& volumes, std::vector<std::byte>& out);
+spot_status DecodeUsnState(std::span<const std::byte> bytes, std::vector<UsnStateVolume>& out);
+
 /* Includes the initial 8-byte continuation value. Rejects unsupported versions,
  * truncated/misaligned records and out-of-record filenames before reading them. */
 spot_status ParseUsnRecords(std::span<const std::byte> buffer, std::vector<UsnRecord>& records);
@@ -50,13 +67,15 @@ spot_status ParseUsnRecords(std::span<const std::byte> buffer, std::vector<UsnRe
 class FileCatalog {
   public:
     explicit FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs = true,
-                         std::vector<std::filesystem::path> excluded = {});
+                         std::vector<std::filesystem::path> excluded = {}, std::filesystem::path usn_state_file = {});
     ~FileCatalog();
     FileCatalog(const FileCatalog&) = delete;
     FileCatalog& operator=(const FileCatalog&) = delete;
 
     spot_status Collect(const interop::CancelSource& cancel, std::vector<FileCatalogEntry>& out);
     spot_status CheckChanges(const interop::CancelSource& cancel, bool& changed);
+    /* Persist volume checkpoints and scoped records after a successful publish. */
+    spot_status SaveState(const interop::CancelSource& cancel) const;
     std::size_t ntfs_volume_count() const noexcept;
 
   private:

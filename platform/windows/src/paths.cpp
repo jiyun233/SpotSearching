@@ -41,8 +41,20 @@ std::filesystem::path AppPaths::DatabaseFile() const {
     return data_dir / L"spotsearching.db";
 }
 
+std::filesystem::path AppPaths::HistoryFile() const {
+    return data_dir / L"history.db";
+}
+
+std::filesystem::path AppPaths::QueryCacheFile() const {
+    return cache_dir / L"l0_cache.db";
+}
+
 std::filesystem::path AppPaths::FileIndexFile() const {
     return data_dir / L"files.db";
+}
+
+std::filesystem::path AppPaths::FileIndexStateFile() const {
+    return data_dir / L"files.usn";
 }
 
 std::vector<std::filesystem::path> AppPaths::DefaultIndexDirectories() {

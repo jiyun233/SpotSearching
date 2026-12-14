@@ -71,6 +71,11 @@ void SearchCoordinator::AddDeepSource(std::shared_ptr<DeepSearchSource> source) 
     }
 }
 
+void SearchCoordinator::RemoveDeepSource(std::string_view name) {
+    std::lock_guard lock(mutex_);
+    std::erase_if(deep_sources_, [name](const auto& source) { return source && source->Name() == name; });
+}
+
 void SearchCoordinator::SetFileSource(std::shared_ptr<DeepSearchSource> source) {
     std::lock_guard lock(mutex_);
     file_source_ = std::move(source);

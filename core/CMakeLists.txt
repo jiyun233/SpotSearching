@@ -15,6 +15,7 @@ add_library(spot_core STATIC
     src/index/file_index.c
     src/scheduler/thread_pool.c
     src/config/config.c
+    src/history/history.c
 )
 
 # 公开头文件不参与编译，但登记进 target 让 IDE（CLion）能正确归属与导航。
@@ -33,6 +34,7 @@ target_sources(spot_core PRIVATE
     include/spot/index/file_index.h
     include/spot/scheduler/thread_pool.h
     include/spot/config/config.h
+    include/spot/history/history.h
 )
 
 target_include_directories(spot_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

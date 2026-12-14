@@ -8,6 +8,8 @@ add_library(spot_platform STATIC
     src/logging.cpp
     src/file_catalog.cpp
     src/file_preview.cpp
+    src/privileged_index.cpp
+    src/windows_search.cpp
 )
 
 # 头文件不编译，仅登记进 target 供 IDE 归属
@@ -15,17 +17,19 @@ target_sources(spot_platform PRIVATE
     include/spot/platform/paths.h
     include/spot/platform/file_catalog.h
     include/spot/platform/file_preview.h
+    include/spot/platform/privileged_index.h
     include/spot/platform/utf.h
     include/spot/platform/logging.h
     include/spot/platform/shell.h
     include/spot/platform/shell_events.h
+    include/spot/platform/windows_search.h
 )
 
 target_include_directories(spot_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 target_link_libraries(spot_platform
     PUBLIC spot_core_cpp
-    PRIVATE spdlog::spdlog shell32 ole32 user32 advapi32
+    PRIVATE spdlog::spdlog shell32 ole32 oleaut32 oledb user32 advapi32
 )
 
 target_compile_definitions(spot_platform PRIVATE

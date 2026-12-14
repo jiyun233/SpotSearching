@@ -1,4 +1,5 @@
 find_package(GTest CONFIG REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 # Test executables share one DLL directory; serialize link/post-build copies.
 set_property(GLOBAL APPEND PROPERTY JOB_POOLS spot_test_link=1)
@@ -19,9 +20,10 @@ add_executable(spot_tests_core
     core/test_index.cpp
     core/test_file_index.cpp
     core/test_thread_pool.cpp
+    core/test_history.cpp
 )
 
-target_link_libraries(spot_tests_core PRIVATE spot_core_cpp GTest::gtest_main)
+target_link_libraries(spot_tests_core PRIVATE spot_core_cpp unofficial::sqlite3::sqlite3 GTest::gtest_main)
 spot_enable_warnings(spot_tests_core)
 set_property(TARGET spot_tests_core PROPERTY JOB_POOL_LINK spot_test_link)
 spot_copy_runtime_dlls(spot_tests_core)
@@ -38,6 +40,8 @@ if(WIN32)
         services/test_file_preview.cpp
         services/test_shell_events.cpp
         services/test_file_index_service.cpp
+        services/test_privileged_index.cpp
+        services/test_windows_search.cpp
         services/test_deep_search.cpp
         ui/test_launcher_view_model.cpp
     )

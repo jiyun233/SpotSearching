@@ -110,6 +110,7 @@ AppServices::AppServices()
     }
 
     language_->store(ParseLanguage(configuration_->config().language), std::memory_order_relaxed);
+    spot::platform::SetLogLevel(configuration_->config().log_level);
     engine_ = std::make_unique<spot::interop::Engine>();
     cache_ = std::make_unique<spot::interop::QueryCache>(512);
     index_ = std::make_unique<spot::interop::SqliteIndex>();
@@ -127,6 +128,22 @@ AppServices::AppServices()
         index_.reset();
     }
 
+    history_ = std::make_unique<spot::interop::History>();
+    const spot_status history_status = history_->open(spot::platform::ToUtf8(paths_->HistoryFile().native()));
+    if (!spot_status_ok(history_status)) {
+        SPOT_LOG_WARN("历史数据库不可用（%s），本次不记录查询与启动历史", spot_status_name(history_status));
+        history_.reset();
+    }
+
+    /* L0 缓存从磁盘恢复；文件缺失是首次运行的正常情况，损坏时保持空缓存。 */
+    const auto cache_file = paths_->QueryCacheFile();
+    if (std::filesystem::exists(cache_file)) {
+        const spot_status cache_status = cache_->load(spot::platform::ToUtf8(cache_file.native()), NowUnixSeconds());
+        if (!spot_status_ok(cache_status)) {
+            SPOT_LOG_WARN("查询缓存恢复失败（%s），使用空缓存", spot_status_name(cache_status));
+        }
+    }
+
     coordinator_ = std::make_unique<spot::services::SearchCoordinator>(*engine_, *cache_, pool_);
     coordinator_->SetMaxResults(static_cast<std::size_t>(configuration_->config().max_results));
     coordinator_->SetIndexSource(index_.get());
@@ -134,38 +151,11 @@ AppServices::AppServices()
     coordinator_->SetPreferences(
         {search_config.search_apps != 0, search_config.search_files != 0, search_config.sort_by_name != 0});
 
+    ApplyWindowsSearchSource(search_config.enable_windows_search != 0 && search_config.search_files != 0);
+
     default_index_directories_ = spot::platform::AppPaths::DefaultIndexDirectories();
     if (configuration_->config().enable_file_index) {
-        spot::services::FileIndexOptions options;
-        options.directories = default_index_directories_;
-        const auto& config = configuration_->config();
-        for (std::size_t i = 0; i < config.index_dir_count; ++i) {
-            options.directories.emplace_back(spot::platform::FromUtf8(config.index_dirs[i]));
-        }
-        options.cache_file = paths_->FileIndexFile();
-        options.excluded_directories = {paths_->root};
-        files_ = std::make_shared<spot::services::FileIndexService>(std::move(options));
-        coordinator_->SetFileSource(files_);
-        const auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
-        const auto pending = std::make_shared<std::atomic<bool>>(false);
-        files_->SetChangedHandler([dispatcher, pending, alive = index_alive_, coordinator = coordinator_.get()] {
-            if (pending->exchange(true)) {
-                return;
-            }
-            try {
-                if (!dispatcher.TryEnqueue([pending, alive, coordinator] {
-                        pending->store(false);
-                        if (alive->load(std::memory_order_acquire)) {
-                            coordinator->Refresh();
-                        }
-                    })) {
-                    pending->store(false);
-                }
-            } catch (...) {
-                pending->store(false);
-            }
-        });
-        files_->Start();
+        StartFileIndexing();
     }
 
     launcher_ = spot::ui::LauncherViewModel::Create(*coordinator_, strings_);
@@ -194,13 +184,74 @@ AppServices::~AppServices() {
     files_.reset();
     /* 线程池析构会等待在途任务结束：早于 L2 索引销毁，避免搜索任务用到已释放的索引。 */
     pool_.reset();
+    PersistQueryCache();
     index_.reset();
+    history_.reset();
+    windows_search_.reset();
     cache_.reset();
     engine_.reset();
     index_alive_.reset();
     configuration_.reset();
     paths_.reset();
     spot::platform::ShutdownLogging();
+}
+
+void AppServices::PersistQueryCache() {
+    if (!cache_ || !paths_) {
+        return;
+    }
+    const spot_status status = cache_->save(spot::platform::ToUtf8(paths_->QueryCacheFile().native()));
+    if (!spot_status_ok(status)) {
+        SPOT_LOG_WARN("查询缓存持久化失败（%s）", spot_status_name(status));
+    }
+}
+
+void AppServices::ApplyWindowsSearchSource(bool enabled) {
+    if (!coordinator_) {
+        return;
+    }
+    /* 幂等：先移除再按需加入，避免热生效时重复注册同一来源。 */
+    coordinator_->RemoveDeepSource("windows_search");
+    if (enabled) {
+        if (!windows_search_) {
+            windows_search_ = std::make_shared<spot::services::WindowsSearchSource>();
+        }
+        coordinator_->AddDeepSource(windows_search_);
+    }
+}
+
+void AppServices::StartFileIndexing() {
+    spot::services::FileIndexOptions options;
+    options.directories = default_index_directories_;
+    const auto& config = configuration_->config();
+    for (std::size_t i = 0; i < config.index_dir_count; ++i) {
+        options.directories.emplace_back(spot::platform::FromUtf8(config.index_dirs[i]));
+    }
+    options.cache_file = paths_->FileIndexFile();
+    options.usn_state_file = paths_->FileIndexStateFile();
+    options.excluded_directories = {paths_->root};
+    files_ = std::make_shared<spot::services::FileIndexService>(std::move(options));
+    coordinator_->SetFileSource(files_);
+    const auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+    const auto pending = std::make_shared<std::atomic<bool>>(false);
+    files_->SetChangedHandler([dispatcher, pending, alive = index_alive_, coordinator = coordinator_.get()] {
+        if (pending->exchange(true)) {
+            return;
+        }
+        try {
+            if (!dispatcher.TryEnqueue([pending, alive, coordinator] {
+                    pending->store(false);
+                    if (alive->load(std::memory_order_acquire)) {
+                        coordinator->Refresh();
+                    }
+                })) {
+                pending->store(false);
+            }
+        } catch (...) {
+            pending->store(false);
+        }
+    });
+    files_->Start();
 }
 
 void AppServices::StartAppIndexing() {
@@ -291,13 +342,25 @@ void AppServices::RecordInvocation(std::wstring_view query, const spot::ui::Laun
     if (!spot_status_ok(status)) {
         SPOT_LOG_WARN("写入查询缓存失败（%s）", spot_status_name(status));
     }
+
+    if (history_) {
+        const std::uint64_t now = NowUnixSeconds();
+        const spot_status query_status = history_->record_query(query_utf8, now);
+        const spot_status launch_status =
+            history_->record_launch(item.id, item.kind, title_utf8, subtitle_utf8, target_utf8, now);
+        if (!spot_status_ok(query_status) || !spot_status_ok(launch_status)) {
+            SPOT_LOG_WARN("写入历史失败（查询=%s，启动=%s）", spot_status_name(query_status),
+                          spot_status_name(launch_status));
+        }
+    }
 }
 
 winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveSearchSettings(
     int max_results, std::optional<std::vector<std::string>> directories,
-    std::optional<spot::services::SearchPreferences> search) {
+    std::optional<spot::services::SearchPreferences> search, std::optional<bool> windows_search) {
     InterfaceSettings changes;
     changes.search = search;
+    changes.windows_search = windows_search;
     return SaveConfiguration(max_results, std::move(directories), changes);
 }
 
@@ -335,6 +398,9 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
     }
     if (changes.reduce_motion) {
         updated.reduce_motion = *changes.reduce_motion;
+    }
+    if (changes.windows_search) {
+        updated.enable_windows_search = *changes.windows_search ? 1 : 0;
     }
     if (!directories) {
         for (std::size_t i = 0; i < original.index_dir_count; ++i) {
@@ -380,14 +446,7 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
             cache_->clear();
             files_->SetDirectories(std::move(roots));
         }
-        const auto limit = static_cast<std::size_t>(configuration_->config().max_results);
-        if (changes.search || limit != coordinator_->max_results()) {
-            coordinator_->SetMaxResults(limit);
-            if (changes.search) {
-                coordinator_->SetPreferences(*changes.search);
-            }
-            coordinator_->Refresh();
-        }
+        ApplyConfiguration();
         if ((changes.theme || changes.reduce_motion) && theme_changed_) {
             theme_changed_();
         }
@@ -400,6 +459,42 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
         }
     }
     co_return status;
+}
+
+void AppServices::ApplyConfiguration() {
+    if (!configuration_ || !coordinator_) {
+        return;
+    }
+    const auto& config = configuration_->config();
+    /* 日志等级与 Windows Search 开关热生效，无需重启。 */
+    spot::platform::SetLogLevel(config.log_level);
+    /* Windows Search 只补充文件结果：文件来源关闭时一并停用，避免无谓的索引查询。 */
+    ApplyWindowsSearchSource(config.enable_windows_search != 0 && config.search_files != 0);
+
+    const auto limit = static_cast<std::size_t>(config.max_results);
+    const spot::services::SearchPreferences preferences{config.search_apps != 0, config.search_files != 0,
+                                                        config.sort_by_name != 0};
+    coordinator_->SetMaxResults(limit);
+    coordinator_->SetPreferences(preferences);
+    coordinator_->Refresh();
+}
+
+spot_status AppServices::ReloadConfiguration() {
+    if (!configuration_) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    const spot_status status = configuration_->Reload();
+    if (status == SPOT_OK) {
+        language_->store(ParseLanguage(configuration_->config().language), std::memory_order_relaxed);
+        ApplyConfiguration();
+        if (language_changed_) {
+            language_changed_();
+        }
+        if (theme_changed_) {
+            theme_changed_();
+        }
+    }
+    return status;
 }
 
 bool AppServices::ApplyHotkey(std::wstring_view text) {

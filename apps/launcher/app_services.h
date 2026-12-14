@@ -19,6 +19,7 @@
 #include "spot/services/configuration_manager.h"
 #include "spot/services/file_index_service.h"
 #include "spot/services/search_coordinator.h"
+#include "spot/services/windows_search_source.h"
 #include "spot/ui/launcher_view_model.h"
 #include "spot/ui/strings.h"
 #include "theme.h"
@@ -37,6 +38,7 @@ struct InterfaceSettings {
     std::optional<ThemeChoice> theme;
     std::optional<bool> reduce_motion;
     std::optional<spot::services::SearchPreferences> search;
+    std::optional<bool> windows_search;
 };
 
 class AppServices {
@@ -70,6 +72,9 @@ class AppServices {
     spot::interop::SqliteIndex* index() noexcept {
         return index_.get();
     }
+    spot::interop::History* history() noexcept {
+        return history_.get();
+    }
 
     const std::vector<std::filesystem::path>& default_index_directories() const noexcept {
         return default_index_directories_;
@@ -79,7 +84,8 @@ class AppServices {
     }
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveSearchSettings(
         int max_results, std::optional<std::vector<std::string>> directories,
-        std::optional<spot::services::SearchPreferences> search = std::nullopt);
+        std::optional<spot::services::SearchPreferences> search = std::nullopt,
+        std::optional<bool> windows_search = std::nullopt);
 
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveInterfaceSettings(InterfaceSettings changes);
     LanguageChoice language() const noexcept;
@@ -103,10 +109,17 @@ class AppServices {
     /* 写入配置并通知外壳重刷所有窗口；窗口侧只负责把选择翻译成 ElementTheme。 */
     void SetThemeChangedHandler(std::function<void()> handler);
 
+    /* 从磁盘重新读取配置并热生效；失败时保留当前配置。 */
+    spot_status ReloadConfiguration();
+
   private:
     AppServices();
 
     void StartAppIndexing();
+    void StartFileIndexing();
+    void ApplyWindowsSearchSource(bool enabled);
+    void ApplyConfiguration();
+    void PersistQueryCache();
 
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveConfiguration(
         std::optional<int> max_results, std::optional<std::vector<std::string>> directories, InterfaceSettings changes);
@@ -118,6 +131,8 @@ class AppServices {
     std::unique_ptr<spot::interop::Engine> engine_;
     std::unique_ptr<spot::interop::QueryCache> cache_;
     std::unique_ptr<spot::interop::SqliteIndex> index_;
+    std::unique_ptr<spot::interop::History> history_;
+    std::shared_ptr<spot::services::WindowsSearchSource> windows_search_;
     std::vector<std::filesystem::path> default_index_directories_;
     std::shared_ptr<spot::services::FileIndexService> files_;
     std::shared_ptr<spot::interop::ThreadPool> pool_;

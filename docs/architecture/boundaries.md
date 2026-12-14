@@ -183,13 +183,15 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 
 - 文件名检索采用独立的不可变内存快照：Unicode 码点倒排候选、前缀快速通道、固定容量 Top-K；
   SQLite 负责后台恢复与持久化，FTS5 前缀查询不得阻挡子串/子序列结果。
+- 快照按根目录分片：内容未变的分片直接复用旧对象，只重建并重写发生变化的分片。
 - MFT 枚举、USN 读取、目录扫描及变化通知均在 platform/windows；服务层负责范围、生命周期与快照发布。
   core 只处理 UTF-8 元数据、匹配、评分、持久化，不持有卷句柄。
 - 索引使用独立固定后台线程，不占搜索/图标池；查询持有快照，不等待扫描或持久化。
 - NTFS 卷访问仅在已有权限时启用，不提权 UI、不自动安装服务；普通权限采用目录采集。
-  独立特权服务作为后续部署模块，启用前须明确 IPC 身份验证与逐用户范围隔离。
+  独立特权服务作为可选部署模块，启用前须通过受限命名管道与逐用户范围校验。
 - 快照按目录父子关系存储名称，完整路径仅为获选结果展开；文件结果按规范化路径生成公共稳定 ID。
 - 收集变更后合并批次，在后台构造并原子发布新快照；目录事件溢出、USN 日志失效必须重新同步。
+- 历史记录与 L0 缓存各自使用独立 SQLite 文件，不与 L2 索引库混用。
 
 - 默认索引目录：Desktop / Documents / Downloads / Pictures / Videos，加用户自定义目录。
 - **启动阶段不扫描全盘**；索引任务在后台增量执行，支持暂停/恢复/取消。
@@ -260,15 +262,15 @@ ui/ (spot_ui)  ──────────────►  services/ (spot_se
 | 项 | 现状 | 触发阶段 | 备注 |
 | --- | --- | --- | --- |
 | llama.cpp 通信协议（HTTP / stdio JSON） | 已定 sidecar 进程，协议未定 | P10 | 不得因此把 llama.cpp 链接进主进程 |
-| SQLite schema 与迁移细节 | schema 版本 1 已实现（`items` + `items_fts` + `meta`，见 [features/14](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地)）；迁移脚本未写 | F18 | 版本不符时当前策略是重建索引 |
-| 文件变化监控（ReadDirectoryChangesW / USN Journal） | 双路径已实现，目录路径已验证 | P5 | 特权 NTFS 实盘验证与高频增量压实待完成 |
+| SQLite schema 与迁移细节 | schema 版本 2 已实现（`items` + `items_fts` + `meta`），v1→v2 迁移脚本已落地；未来版本拒绝打开 | F18 | 见 [features/14](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地) |
+| 文件变化监控（ReadDirectoryChangesW / USN Journal） | 双路径已实现，目录路径已验证；跨重启 USN 检查点已实现 | P5 | 特权 NTFS 实盘验证待完成 |
 | 文件内容索引范围与提取器 | 未定，默认关闭 | P11 | 需考虑性能与隐私 |
 | 向量索引实现 | 未定 | P11 | 元数据表已在规划中 |
 | 插件权限与沙箱 | 未定，插件默认不加载 | P13 | 见第 11 节 |
 | 自动更新与安装包 | 未定 | P14 | 影响 unpackaged 分发方式 |
 | 交付 CI | 原生层构建、测试与格式检查已配置 | P14 | 补 WinUI 外壳构建与产物归档 |
 | vcpkg `builtin-baseline` | 未固定（manifest 无 baseline） | 首次 bootstrap 后 | 用 `vcpkg x-update-baseline` 写入 |
-| 错误码 → 资源键映射表 | 尚未建立 | P6 | UI 目前只处理成功路径 |
+| 错误码 → 资源键映射表 | 已建立（`spot_status` 全覆盖，有测试） | P6 | `ui/strings` 的 `StatusResourceKey` |
 
 ---
 

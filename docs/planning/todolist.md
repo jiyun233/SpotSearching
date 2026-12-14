@@ -211,15 +211,15 @@
 
 ## P5 · 索引
 
-### F17 SQLite 索引层 `[~]`
-- [x] schema（`items` 元数据表 + `items_fts` FTS5 外部内容表 + `meta` 版本表，版本 1）
+### F17 SQLite 索引层 `[x]`
+- [x] schema（`items` 元数据表 + `items_fts` FTS5 外部内容表 + `meta` 版本表，版本 2）
 - [x] WAL + 单写连接（写锁串行化）+ 读连接池（同一连接不跨线程并发）
 - [x] 批量写入单事务提交，`busy_timeout` + FTS5 触发器保证元数据与索引一致
 - [x] FTS5 查询（逐词 `"token"*` 前缀短语）→ 统一 item id 与评分
 - [x] 检索可取消（复用 F07 的 `CancelSource`，SQLite 进度回调中断）
 - [x] `interop::SqliteIndex` RAII + 读写锁，`SearchCoordinator` 增设 L2 批次
-- [ ] 扫描任务暂停/恢复（随 F18 的索引任务一起做）
-- [ ] schema 迁移脚本（当前版本不符时重建索引）
+- [x] 扫描任务暂停/恢复（随 F18 的索引任务一起做）
+- [x] schema 迁移脚本（v1→v2 追加 `idx_items_kind`；未来版本拒绝打开，迁移失败才重建）
 
 细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地)
 
@@ -232,18 +232,18 @@
 - [x] M5：108 项 Debug/Release 测试；百万合成文件名 Release 基准（见功能文档）
 - [x] 快照变更后刷新当前查询，取消/空输入不重新唤起
 - [x] 排除内部数据目录与通知，旧缓存恢复校验排除范围，避免缓存反馈重建
-- [ ] M6：独立特权索引服务与部署（普通权限 UI + 特权卷采集）
-- [ ] 路径分词匹配、硬链接完整枚举、跨重启 USN 检查点连续恢复
-- [ ] 大规模高频更新的分片/增量压实，避免完整快照重建与写入
+- [x] M6：独立特权索引服务与部署（`apps/index_service`，受限命名管道 + 逐用户范围校验）
+- [x] 路径分词匹配、硬链接完整枚举、跨重启 USN 检查点连续恢复
+- [x] 大规模高频更新的分片/增量压实（按根分片，未变化分片零重建、零写入）
 
 细节：[18-native-file-search.md](../features/18-native-file-search.md)
 
-### F19 Windows Search 接入 `[ ]`
-- [ ] 接口选型：OLE DB Provider vs `Windows.Storage.Search`
-- [ ] 查询结果映射与去重（与 F18 合并）
-- [ ] 失败降级：Windows Search 不可用时静默跳过
+### F19 Windows Search 接入 `[x]`
+- [x] 接口选型：OLE DB Provider `Search.CollatorDSO`（`platform/windows/windows_search`）
+- [x] 查询结果映射与去重（与 F18 合并，统一规范化路径 ID）
+- [x] 失败降级：Windows Search 不可用时静默跳过
 
-细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md)
+细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md#f19-windows-search)
 
 ---
 
@@ -266,11 +266,11 @@ AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪�
 
 ## P7 · 数据与运行时
 
-### F21 历史记录与持久化 `[~]`
-- [ ] 查询历史、启动历史（SQLite）
-- [ ] L0 缓存持久化与启动加载
+### F21 历史记录与持久化 `[x]`
+- [x] 查询历史、启动历史（SQLite，`core/src/history`，WAL + 单锁）
+- [x] L0 缓存持久化与启动加载（SQLite 快照，启动恢复、退出保存）
 - [x] 配置原子写（同目录临时文件、刷盘、原子替换）
-- [ ] 配置热生效（保存后无需重启）
+- [x] 配置热生效（保存后立即应用；`Reload()` 重新读盘，失败保留当前配置）
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)
 

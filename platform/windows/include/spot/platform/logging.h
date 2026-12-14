@@ -13,6 +13,9 @@ namespace spot::platform {
 /* core_log_level 取值与 spot_log_level 一致（0=Trace .. 5=Critical）。 */
 void InitLogging(const std::filesystem::path& log_file, int core_log_level);
 
+/* 运行时调整日志等级（配置热生效）；未初始化时为空操作。 */
+void SetLogLevel(int core_log_level);
+
 void ShutdownLogging();
 
 } // namespace spot::platform

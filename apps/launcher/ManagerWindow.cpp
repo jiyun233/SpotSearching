@@ -204,6 +204,7 @@ void ManagerWindow::LocalizeSearchSettings() {
     const auto custom_label = label(L"CustomLocationsLabel", L"Settings.Index.Custom");
     search_apps_.Content(box_value(strings.Get(L"Settings.Search.Applications")));
     search_files_.Content(box_value(strings.Get(L"Settings.Search.Files")));
+    search_windows_search_.Content(box_value(strings.Get(L"Settings.Search.WindowsSearch")));
     result_order_.Header(box_value(strings.Get(L"Settings.Search.Order")));
     FindNamed<ComboBoxItem>(root_, L"RelevanceOrder").Content(box_value(strings.Get(L"Settings.Search.Relevance")));
     FindNamed<ComboBoxItem>(root_, L"NameOrder").Content(box_value(strings.Get(L"Settings.Search.Name")));
@@ -251,6 +252,7 @@ void ManagerWindow::ShowPage(std::wstring const& tag) {
         result_limit_.Text(hstring{std::to_wstring(config.max_results)});
         search_apps_.IsChecked(config.search_apps != 0);
         search_files_.IsChecked(config.search_files != 0);
+        search_windows_search_.IsChecked(config.enable_windows_search != 0);
         result_order_.SelectedIndex(config.sort_by_name ? 1 : 0);
     }
     PlayPageAnimation();
@@ -384,6 +386,7 @@ void ManagerWindow::BindSearchSettings() {
     result_limit_ = FindNamed<TextBox>(root_, L"ResultLimit");
     search_apps_ = FindNamed<CheckBox>(root_, L"SearchApplications");
     search_files_ = FindNamed<CheckBox>(root_, L"SearchFiles");
+    search_windows_search_ = FindNamed<CheckBox>(root_, L"SearchWindowsSearch");
     result_order_ = FindNamed<ComboBox>(root_, L"ResultOrder");
     index_pause_ = FindNamed<Button>(root_, L"IndexPause");
     index_rebuild_ = FindNamed<Button>(root_, L"IndexRebuild");
@@ -493,6 +496,7 @@ void ManagerWindow::UpdateSettingsControls() {
     result_limit_.IsEnabled(idle);
     search_apps_.IsEnabled(idle);
     search_files_.IsEnabled(idle);
+    search_windows_search_.IsEnabled(idle);
     result_order_.IsEnabled(idle);
     startup_.IsEnabled(startup_known_ && !startup_busy_);
     save_startup_.IsEnabled(startup_known_ && !startup_busy_);
@@ -583,14 +587,16 @@ winrt::fire_and_forget ManagerWindow::SaveSettings(int max_results,
     UpdateSettingsControls();
     spot_status status = SPOT_ERR_INTERNAL;
     std::optional<spot::services::SearchPreferences> search;
+    std::optional<bool> windows_search;
     if (!update_index) {
         search = spot::services::SearchPreferences{unbox_value_or<bool>(search_apps_.IsChecked(), false),
                                                    unbox_value_or<bool>(search_files_.IsChecked(), false),
                                                    result_order_.SelectedIndex() == 1};
+        windows_search = unbox_value_or<bool>(search_windows_search_.IsChecked(), false);
     }
     try {
-        status =
-            static_cast<spot_status>(co_await services.SaveSearchSettings(max_results, std::move(directories), search));
+        status = static_cast<spot_status>(
+            co_await services.SaveSearchSettings(max_results, std::move(directories), search, windows_search));
     } catch (const hresult_error&) {
     }
     saving_ = false;

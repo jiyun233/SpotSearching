@@ -12,6 +12,7 @@
 
 #include "spot/cache/query_cache.h"
 #include "spot/config/config.h"
+#include "spot/history/history.h"
 #include "spot/index/index.h"
 #include "spot/index/file_index.h"
 #include "spot/search/engine.h"
@@ -363,8 +364,76 @@ class QueryCache {
         return spot_query_cache_size(handle_);
     }
 
+    spot_status save(const std::string& utf8_path) const noexcept {
+        return spot_query_cache_save(handle_, utf8_path.c_str());
+    }
+
+    /* 失败（NOT_FOUND / PARSE 等）时保持当前缓存内容不变。 */
+    spot_status load(const std::string& utf8_path, std::uint64_t now_unix) noexcept {
+        return spot_query_cache_load(handle_, utf8_path.c_str(), now_unix);
+    }
+
   private:
     spot_query_cache* handle_ = nullptr;
+};
+
+/*
+ * 查询历史 / 启动历史（SQLite）。C 层已用句柄内的单锁串行化全部操作；
+ * 销毁时调用方必须保证没有其他线程仍在使用该句柄。
+ */
+class History {
+  public:
+    History() = default;
+    ~History() {
+        spot_history_destroy(handle_);
+    }
+
+    History(const History&) = delete;
+    History& operator=(const History&) = delete;
+
+    bool valid() const noexcept {
+        return handle_ != nullptr;
+    }
+
+    /* 打开或创建历史库；失败时保持原句柄不变（首次打开失败则 valid() 为 false）。 */
+    spot_status open(const std::string& utf8_path) noexcept {
+        spot_history* opened = nullptr;
+        const spot_status status = spot_history_open_checked(utf8_path.c_str(), &opened);
+        if (status == SPOT_OK) {
+            spot_history_destroy(handle_);
+            handle_ = opened;
+        }
+        return status;
+    }
+
+    spot_status record_query(std::string_view query, std::uint64_t now_unix) noexcept {
+        return spot_history_record_query(handle_, View(query), now_unix);
+    }
+
+    spot_status record_launch(std::uint64_t id, spot_item_kind kind, std::string_view title, std::string_view subtitle,
+                              std::string_view target, std::uint64_t now_unix) noexcept {
+        return spot_history_record_launch(handle_, id, kind, View(title), View(subtitle), View(target), now_unix);
+    }
+
+    std::size_t query_count() const noexcept {
+        return spot_history_query_count(handle_);
+    }
+
+    std::size_t launch_count() const noexcept {
+        return spot_history_launch_count(handle_);
+    }
+
+    /* out 中的字符串借用 C 句柄内部 arena，下一次 recent_* 调用或销毁后失效。 */
+    spot_status recent_queries(std::size_t limit, std::span<spot_history_query> out, std::size_t& count) noexcept {
+        return spot_history_recent_queries(handle_, limit, out.data(), out.size(), &count);
+    }
+
+    spot_status recent_launches(std::size_t limit, std::span<spot_history_launch> out, std::size_t& count) noexcept {
+        return spot_history_recent_launches(handle_, limit, out.data(), out.size(), &count);
+    }
+
+  private:
+    spot_history* handle_ = nullptr;
 };
 
 class Config {
@@ -394,6 +463,10 @@ class Config {
 
     spot_status save(const std::string& utf8_path) const noexcept {
         return spot_config_save_json(handle_, utf8_path.c_str());
+    }
+
+    void swap(Config& other) noexcept {
+        std::swap(handle_, other.handle_);
     }
 
   private:

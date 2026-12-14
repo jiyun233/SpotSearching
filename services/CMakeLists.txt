@@ -3,6 +3,7 @@ add_library(spot_services STATIC
     src/configuration_manager.cpp
     src/app_discovery.cpp
     src/file_index_service.cpp
+    src/windows_search_source.cpp
 )
 
 # 头文件不编译，仅登记进 target 供 IDE 归属（含尚未被引用的接口）
@@ -14,6 +15,7 @@ target_sources(spot_services PRIVATE
     include/spot/services/index_coordinator.h
     include/spot/services/file_index_service.h
     include/spot/services/plugin_host.h
+    include/spot/services/windows_search_source.h
 )
 
 target_include_directories(spot_services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

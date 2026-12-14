@@ -83,6 +83,7 @@ class SearchCoordinator {
     void SetIndexSource(interop::SqliteIndex* index) noexcept;
     interop::SqliteIndex* index_source() const noexcept;
     void AddDeepSource(std::shared_ptr<DeepSearchSource> source);
+    void RemoveDeepSource(std::string_view name);
     void SetFileSource(std::shared_ptr<DeepSearchSource> source);
     void SetPreferences(SearchPreferences preferences);
 

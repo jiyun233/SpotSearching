@@ -77,3 +77,38 @@ TEST_F(ConfigurationManagerTest, FailedReplacementPreservesSettingsAndCleansStag
     EXPECT_EQ(reloaded.config().max_results, 37);
     EXPECT_EQ(std::distance(std::filesystem::directory_iterator{directory_}, std::filesystem::directory_iterator{}), 1);
 }
+
+TEST_F(ConfigurationManagerTest, ReloadPicksUpExternalChangesWithoutRestart) {
+    spot::services::ConfigurationManager manager{file_};
+    ASSERT_EQ(manager.Load(), SPOT_OK);
+    manager.config().max_results = 20;
+    ASSERT_EQ(manager.Save(), SPOT_OK);
+
+    {
+        spot::services::ConfigurationManager external{file_};
+        ASSERT_EQ(external.Load(), SPOT_OK);
+        external.config().max_results = 64;
+        external.config().enable_windows_search = 0;
+        ASSERT_EQ(external.Save(), SPOT_OK);
+    }
+
+    EXPECT_EQ(manager.config().max_results, 20);
+    ASSERT_EQ(manager.Reload(), SPOT_OK);
+    EXPECT_EQ(manager.config().max_results, 64);
+    EXPECT_EQ(manager.config().enable_windows_search, 0);
+}
+
+TEST_F(ConfigurationManagerTest, ReloadKeepsCurrentConfigurationWhenFileIsBroken) {
+    spot::services::ConfigurationManager manager{file_};
+    ASSERT_EQ(manager.Load(), SPOT_OK);
+    manager.config().max_results = 42;
+    ASSERT_EQ(manager.Save(), SPOT_OK);
+
+    {
+        std::ofstream broken(file_, std::ios::binary | std::ios::trunc);
+        broken << "{ broken";
+    }
+
+    EXPECT_EQ(manager.Reload(), SPOT_ERR_PARSE);
+    EXPECT_EQ(manager.config().max_results, 42);
+}

@@ -5,6 +5,8 @@
 #include <string>
 #include <system_error>
 
+#include <sqlite3.h>
+
 #include "spot/index/index.h"
 #include "spot/scheduler/thread_pool.h"
 
@@ -236,6 +238,115 @@ TEST_F(IndexTest, ReplacingAppKindUpdatesRenamedAppsAndRemovesStaleRows) {
     ASSERT_EQ(results.count, 1u);
     EXPECT_EQ(spot_index_count(index), 1u);
     EXPECT_EQ(results.items[0].kind, SPOT_ITEM_FILE);
+}
+
+class IndexMigrationTest : public ::testing::Test {
+  protected:
+    void SetUp() override {
+        const auto stamp = std::to_string(::testing::UnitTest::GetInstance()->random_seed());
+        database_ =
+            std::filesystem::temp_directory_path() /
+            ("spot_index_migration_" + std::to_string(reinterpret_cast<std::uintptr_t>(this)) + "_" + stamp + ".db");
+        RemoveDatabase();
+    }
+    void TearDown() override {
+        RemoveDatabase();
+    }
+    void RemoveDatabase() const {
+        std::error_code error;
+        std::filesystem::remove(database_, error);
+        std::filesystem::remove(database_.string() + "-wal", error);
+        std::filesystem::remove(database_.string() + "-shm", error);
+    }
+    void Exec(const char* sql) {
+        sqlite3* db = nullptr;
+        ASSERT_EQ(sqlite3_open(database_.string().c_str(), &db), SQLITE_OK);
+        char* message = nullptr;
+        const int rc = sqlite3_exec(db, sql, nullptr, nullptr, &message);
+        const std::string error = message != nullptr ? message : "";
+        sqlite3_free(message);
+        sqlite3_close(db);
+        ASSERT_EQ(rc, SQLITE_OK) << error;
+    }
+    std::string QueryText(const char* sql) {
+        sqlite3* db = nullptr;
+        EXPECT_EQ(sqlite3_open_v2(database_.string().c_str(), &db, SQLITE_OPEN_READONLY, nullptr), SQLITE_OK);
+        sqlite3_stmt* stmt = nullptr;
+        std::string value;
+        if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK && sqlite3_step(stmt) == SQLITE_ROW) {
+            if (const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)); text != nullptr) {
+                value = text;
+            }
+        }
+        sqlite3_finalize(stmt);
+        sqlite3_close(db);
+        return value;
+    }
+    void CreateVersionOneDatabase(const char* version) {
+        Exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;"
+             "CREATE TABLE items (id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, title TEXT NOT NULL,"
+             " subtitle TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, keywords TEXT NOT NULL DEFAULT '',"
+             " size_bytes INTEGER NOT NULL DEFAULT 0, mtime_unix INTEGER NOT NULL DEFAULT 0);"
+             "CREATE INDEX idx_items_target ON items(target);"
+             "CREATE VIRTUAL TABLE items_fts USING fts5(title, subtitle, keywords, target,"
+             " content='items', content_rowid='id', tokenize='unicode61 remove_diacritics 2');"
+             "CREATE TRIGGER items_after_insert AFTER INSERT ON items BEGIN"
+             " INSERT INTO items_fts(rowid, title, subtitle, keywords, target)"
+             " VALUES (new.id, new.title, new.subtitle, new.keywords, new.target); END;"
+             "CREATE TRIGGER items_after_delete AFTER DELETE ON items BEGIN"
+             " INSERT INTO items_fts(items_fts, rowid, title, subtitle, keywords, target)"
+             " VALUES ('delete', old.id, old.title, old.subtitle, old.keywords, old.target); END;"
+             "CREATE TRIGGER items_after_update AFTER UPDATE ON items BEGIN"
+             " INSERT INTO items_fts(items_fts, rowid, title, subtitle, keywords, target)"
+             " VALUES ('delete', old.id, old.title, old.subtitle, old.keywords, old.target);"
+             " INSERT INTO items_fts(rowid, title, subtitle, keywords, target)"
+             " VALUES (new.id, new.title, new.subtitle, new.keywords, new.target); END;"
+             "INSERT INTO items (id, kind, title, subtitle, target, keywords, size_bytes, mtime_unix)"
+             " VALUES (77, 2, 'persisted.txt', 'C:/Docs', 'C:/Docs/persisted.txt', '', 12, 0);");
+        const std::string statement = std::string("INSERT INTO meta VALUES('schema_version', '") + version + "');";
+        Exec(statement.c_str());
+    }
+    std::filesystem::path database_;
+};
+
+TEST_F(IndexMigrationTest, MigratesVersionOneWithoutLosingEntries) {
+    CreateVersionOneDatabase("1");
+    spot_index* index = spot_index_open(database_.string().c_str());
+    ASSERT_NE(index, nullptr);
+    std::uint32_t version = 0;
+    ASSERT_EQ(spot_index_schema_version(index, &version), SPOT_OK);
+    EXPECT_EQ(version, 2u);
+    EXPECT_EQ(spot_index_count(index), 1u);
+
+    spot_result_list results{};
+    spot_result_list_init(&results);
+    ASSERT_EQ(spot_index_search(index, spot_str_from_cstr("persist"), kNow, 10, nullptr, &results), SPOT_OK);
+    ASSERT_EQ(results.count, 1u);
+    EXPECT_EQ(results.items[0].id, 77u);
+    EXPECT_EQ(ViewOf(results.items[0].title), "persisted.txt");
+    spot_result_list_free(&results);
+    spot_index_destroy(index);
+    EXPECT_EQ(QueryText("SELECT value FROM meta WHERE key='schema_version'"), "2");
+    EXPECT_EQ(QueryText("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_items_kind'"),
+              "idx_items_kind");
+}
+
+TEST_F(IndexMigrationTest, RebuildsUnknownOldSchema) {
+    CreateVersionOneDatabase("0");
+    spot_index* index = spot_index_open(database_.string().c_str());
+    ASSERT_NE(index, nullptr);
+    std::uint32_t version = 0;
+    ASSERT_EQ(spot_index_schema_version(index, &version), SPOT_OK);
+    EXPECT_EQ(version, SPOT_INDEX_SCHEMA_VERSION);
+    EXPECT_EQ(spot_index_count(index), 0u);
+    spot_index_destroy(index);
+}
+
+TEST_F(IndexMigrationTest, RefusesFutureSchemaWithoutDestroyingData) {
+    CreateVersionOneDatabase("99");
+    EXPECT_EQ(spot_index_open(database_.string().c_str()), nullptr);
+    EXPECT_EQ(QueryText("SELECT value FROM meta WHERE key='schema_version'"), "99");
+    EXPECT_EQ(QueryText("SELECT count(*) FROM items"), "1");
 }
 
 TEST_F(IndexTest, ReplacingAppKindRejectsCrossKindCollisionWithoutPruning) {

@@ -73,6 +73,7 @@ static const char* const kCreateSql[] = {
     "  mtime_unix INTEGER NOT NULL DEFAULT 0"
     ")",
     "CREATE INDEX IF NOT EXISTS idx_items_target ON items(target)",
+    "CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind)",
     "CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5("
     "  title, subtitle, keywords, target,"
     "  content='items',"
@@ -357,7 +358,7 @@ static spot_status read_schema_version(sqlite3* db, uint32_t* out_version) {
     return status;
 }
 
-static spot_status write_schema_version(sqlite3* db) {
+static spot_status write_schema_version_value(sqlite3* db, uint32_t version) {
     sqlite3_stmt* stmt = NULL;
     spot_status status;
     char buffer[16];
@@ -370,11 +371,51 @@ static spot_status write_schema_version(sqlite3* db) {
         return status;
     }
 
-    (void)snprintf(buffer, sizeof(buffer), "%u", (unsigned)SPOT_INDEX_SCHEMA_VERSION);
+    (void)snprintf(buffer, sizeof(buffer), "%u", (unsigned)version);
     bind_text(stmt, 1, spot_str_from_cstr(buffer));
 
     status = status_from_sqlite(sqlite3_step(stmt));
     sqlite3_finalize(stmt);
+    return status;
+}
+
+static spot_status write_schema_version(sqlite3* db) {
+    return write_schema_version_value(db, SPOT_INDEX_SCHEMA_VERSION);
+}
+
+static spot_status create_latest_schema(sqlite3* db) {
+    spot_status status = exec_all(db, kDropSql, sizeof(kDropSql) / sizeof(kDropSql[0]));
+    if (spot_status_ok(status)) {
+        status = exec_all(db, kCreateSql, sizeof(kCreateSql) / sizeof(kCreateSql[0]));
+        if (!spot_status_ok(status) && strstr(sqlite3_errmsg(db), "fts5") != NULL) {
+            /* 当前链接的 SQLite 没有编入 FTS5：这是构建问题，不是数据问题。 */
+            status = SPOT_ERR_UNSUPPORTED;
+        }
+    }
+    if (spot_status_ok(status)) {
+        status = write_schema_version(db);
+    }
+    return status;
+}
+
+/*
+ * 迁移脚本随版本号递增：从 v1 起逐级升级，全部在调用方的事务内执行。
+ * 每一级只允许追加/重建可推导结构，不删除已有条目数据。
+ */
+static spot_status migrate_schema(sqlite3* db, uint32_t from_version) {
+    spot_status status = SPOT_OK;
+    uint32_t version = from_version;
+
+    if (version == 1) {
+        status = exec_one(db, "CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind)");
+        if (spot_status_ok(status)) {
+            version = 2;
+            status = write_schema_version_value(db, version);
+        }
+    }
+    if (spot_status_ok(status) && version != SPOT_INDEX_SCHEMA_VERSION) {
+        status = SPOT_ERR_PARSE;
+    }
     return status;
 }
 
@@ -386,28 +427,38 @@ static spot_status ensure_schema(spot_index* index) {
     if (spot_status_ok(status) && version == SPOT_INDEX_SCHEMA_VERSION) {
         return SPOT_OK;
     }
+    if (spot_status_ok(status) && version > SPOT_INDEX_SCHEMA_VERSION) {
+        /* 禁止破坏性降级：旧程序不能悄悄清空新版本写入的索引。 */
+        SPOT_LOG_ERROR("索引 schema 版本 %u 高于当前支持的 %u，拒绝打开", (unsigned)version,
+                       (unsigned)SPOT_INDEX_SCHEMA_VERSION);
+        return SPOT_ERR_UNSUPPORTED;
+    }
+
+    /* 有版本的旧库先尝试迁移脚本；迁移失败或无法识别的旧库重建。 */
+    if (spot_status_ok(status) && version >= 1) {
+        status = begin_transaction(index->writer);
+        if (!spot_status_ok(status)) {
+            return status;
+        }
+        const spot_status migrated = migrate_schema(index->writer, version);
+        if (spot_status_ok(migrated)) {
+            SPOT_LOG_INFO("索引 schema 已从版本 %u 迁移到 %u", (unsigned)version, (unsigned)SPOT_INDEX_SCHEMA_VERSION);
+            return commit_transaction(index->writer);
+        }
+        rollback_transaction(index->writer);
+        SPOT_LOG_WARN("索引 schema 迁移 %u→%u 失败（%s），重建索引", (unsigned)version,
+                      (unsigned)SPOT_INDEX_SCHEMA_VERSION, spot_status_name(migrated));
+    }
 
     status = begin_transaction(index->writer);
     if (!spot_status_ok(status)) {
         return status;
     }
-
     if (spot_status_ok(read_schema_version(index->writer, &version))) {
         SPOT_LOG_WARN("索引 schema 版本 %u 与当前 %u 不一致，重建索引", (unsigned)version,
                       (unsigned)SPOT_INDEX_SCHEMA_VERSION);
-        status = exec_all(index->writer, kDropSql, sizeof(kDropSql) / sizeof(kDropSql[0]));
     }
-    if (spot_status_ok(status)) {
-        status = exec_all(index->writer, kCreateSql, sizeof(kCreateSql) / sizeof(kCreateSql[0]));
-        if (!spot_status_ok(status) && strstr(sqlite3_errmsg(index->writer), "fts5") != NULL) {
-            /* 当前链接的 SQLite 没有编入 FTS5：这是构建问题，不是数据问题。 */
-            status = SPOT_ERR_UNSUPPORTED;
-        }
-    }
-    if (spot_status_ok(status)) {
-        status = write_schema_version(index->writer);
-    }
-
+    status = create_latest_schema(index->writer);
     if (spot_status_ok(status)) {
         return commit_transaction(index->writer);
     }

@@ -342,6 +342,9 @@
   <data name="Settings.Search.Files" xml:space="preserve">
     <value>搜索本地文件和文件夹</value>
   </data>
+  <data name="Settings.Search.WindowsSearch" xml:space="preserve">
+    <value>同时查询 Windows Search 索引（不可用时静默跳过）</value>
+  </data>
   <data name="Settings.Search.Order" xml:space="preserve">
     <value>各类别内的结果顺序</value>
   </data>

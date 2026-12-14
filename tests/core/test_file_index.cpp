@@ -137,6 +137,71 @@ TEST(FileIndex, CancellationHasNoPartialResultsAndBuildCanRetry) {
     EXPECT_EQ(count, 0u);
 }
 
+TEST(FileIndex, MatchesPathComponentsAcrossTerms) {
+    Index index;
+    ASSERT_EQ(Add(index, 1, SPOT_FILE_NO_PARENT, "C:\\UniqueRootXYZ", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 2, 0, "Projects", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 3, 1, "Reports 2024", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 4, 2, "budget.txt"), SPOT_OK);
+    ASSERT_EQ(Add(index, 5, 0, "notes.txt"), SPOT_OK);
+    ASSERT_EQ(index.build(), SPOT_OK);
+
+    const auto cross = Search(index, "projects budget");
+    ASSERT_FALSE(cross.empty());
+    EXPECT_EQ(cross[0].ordinal, 3u);
+
+    const auto by_folder = Search(index, "reports");
+    ASSERT_FALSE(by_folder.empty());
+    bool saw_path_match = false;
+    for (const auto& match : by_folder) {
+        if (match.ordinal == 3u) {
+            saw_path_match = true;
+            EXPECT_LE(match.quality, 750u);
+        }
+    }
+    EXPECT_TRUE(saw_path_match);
+
+    /* The root row (full path) is never a searchable path component. */
+    EXPECT_TRUE(Search(index, "uniqueroot").empty());
+    EXPECT_TRUE(Search(index, "notes budget").empty());
+}
+
+TEST(FileIndex, PathMatchesRankBelowFilenameMatches) {
+    Index index;
+    ASSERT_EQ(Add(index, 1, SPOT_FILE_NO_PARENT, "C:\\Test", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 2, 0, "docs", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 3, 1, "budget.txt"), SPOT_OK);
+    ASSERT_EQ(index.build(), SPOT_OK);
+
+    const auto matches = Search(index, "docs");
+    ASSERT_EQ(matches.size(), 2u);
+    EXPECT_EQ(matches[0].ordinal, 1u);
+    EXPECT_EQ(matches[0].match, SPOT_MATCH_EXACT);
+    EXPECT_EQ(matches[1].ordinal, 2u);
+    EXPECT_LT(matches[1].quality, matches[0].quality);
+    EXPECT_LE(matches[1].quality, 750u);
+}
+
+TEST(FileIndex, PrefixFastPathCanSkipLowerQualityPathMatches) {
+    Index index;
+    ASSERT_EQ(Add(index, 1, SPOT_FILE_NO_PARENT, "C:\\Test", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 2, 0, "target-folder", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 3, 1, "inside.txt"), SPOT_OK);
+    std::uint64_t id = 100;
+    for (std::uint32_t i = 0; i < 5; ++i) {
+        ASSERT_EQ(Add(index, id++, 0, "target-" + std::to_string(i) + ".txt"), SPOT_OK);
+    }
+    ASSERT_EQ(index.build(), SPOT_OK);
+
+    const auto limited = Search(index, "target", 5);
+    ASSERT_EQ(limited.size(), 5u);
+    for (const auto& match : limited) {
+        EXPECT_TRUE(match.ordinal == 1u || match.ordinal >= 3u)
+            << "path-only matches must not displace filename prefix matches";
+        EXPECT_GE(match.quality, 800u);
+    }
+}
+
 TEST(FileIndex, SnapshotRoundTripAndCorruptionPreserveLoadedIndex) {
     const auto path = std::filesystem::temp_directory_path() / "spot-file-index-unit-test.db";
     Index index;

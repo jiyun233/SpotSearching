@@ -8,6 +8,20 @@
 #
 # 布局文件、资源与工程文件本身不是编译输入，仍然标记为 HEADER_FILE_ONLY。
 
+# 独立特权索引服务（Windows 服务 + 同名命名管道 IPC）。
+# 普通权限的启动器通过命名管道连接它；服务未安装/未启动时自动退回目录采集。
+add_executable(spot_index_service index_service/main.cpp)
+target_link_libraries(spot_index_service PRIVATE spot_platform)
+target_compile_definitions(spot_index_service PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    UNICODE
+    _UNICODE
+    _WIN32_WINNT=0x0A00
+)
+spot_enable_warnings(spot_index_service)
+spot_copy_runtime_dlls(spot_index_service)
+
 set(SPOT_SHELL_HEADERS
     launcher/shell_common.h
     launcher/app_services.h

@@ -1,6 +1,6 @@
 # F20/F21/F22/F28 设置、持久化、外观与交付
 
-**状态**：F20、F22 已完成，F21、F28 部分完成 · 对应清单：[todolist](../planning/todolist.md#f20-设置页控件-x)
+**状态**：F20、F21、F22 已完成，F28 部分完成 · 对应清单：[todolist](../planning/todolist.md#f20-设置页控件-x)
 
 ## F20 设置页控件
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | General | `hotkey`、当前用户的登录启动注册 | 快捷键校验与冲突处理。登录启动后驻留托盘 |
 | Indexing | `index.enableFileIndex`、`index.directories` | 已接入自定义目录增删、索引状态与条目数、暂停/恢复和重建 |
-| Search | `search.maxResults`、`search.applications`、`search.files`、`search.sortByName` | 应用与本地文件来源独立控制。相关性决定纳入结果的条目，按名称时在每个分类内排序 |
+| Search | `search.maxResults`、`search.applications`、`search.files`、`search.sortByName`、`index.enableWindowsSearch` | 应用与本地文件来源独立控制，可叠加 Windows Search 索引。相关性决定纳入结果的条目，按名称时在每个分类内排序 |
 | AI | `ai.enabled`、`ai.provider`、`ai.baseUrl`、`ai.model` | Provider 下拉 + 能力位提示；密钥走凭据存储 |
 | Web Search | 待加字段 | 默认关闭，开启时明确网络提示 |
 | Plugins | 插件目录与启用状态 | ABI/能力展示，加载失败原因可见 |
@@ -22,11 +22,32 @@
 
 ## F21 历史记录与持久化
 
-- 表：`query_history(query, last_used, count)`、`launch_history(item_id, last_used, count)`。
-- L0 缓存当前是易失的：启动后第一次输入没有"最近"来源。持久化方案有两种，
-  二选一需实测：写入 SQLite（与 F17 同库）或单独的 JSON 快照。
-- `ConfigurationManager` 将 JSON 写入同目录的独立临时文件，刷盘后通过 `MoveFileEx` 替换正式文件。目标被占用导致替换失败时，保留旧配置并清理本次临时文件，该路径已有回归测试。
-- 热生效：结果上限和自定义目录在后台保存成功后立即更新，快捷键和主题已可在设置页调整。其他字段的运行时应用待实现。
+### 查询与启动历史（`core/src/history`）
+
+- 单连接 SQLite，`PRAGMA user_version = 1`，WAL + `busy_timeout`，句柄内单锁串行化全部操作。
+- 表：`query_history(query TEXT PRIMARY KEY, last_used, count)`、
+  `launch_history(id INTEGER PRIMARY KEY, kind, title, subtitle, target, last_used, count)`。
+- 同一查询/同一 id 再次记录时 upsert：`count + 1`、`last_used` 更新，启动历史同时刷新文本字段。
+- `recent_queries` / `recent_launches` 按 `last_used` 降序返回，字符串借用句柄内只读 arena，
+  下一次调用或销毁后失效。
+- 遇到未来版本（`user_version > 1`）不重建、不改数据，直接 `SPOT_ERR_UNSUPPORTED`。
+- 外壳在用户打开某条结果时同时写查询历史与启动历史；库不可用时只记警告，不影响搜索。
+
+### L0 缓存持久化（`core/src/cache/query_cache`）
+
+- 单文件 SQLite 快照（`user_version = 1`，默认回滚日志），整体写入在单个事务内完成。
+- 启动时 `spot_query_cache_load`：文件缺失返回 `NOT_FOUND`，损坏或版本不符返回 `PARSE`，
+  两种情况都保持当前缓存不变；成功时先构建临时缓存再整体替换，超出上限的部分按 LRU 截断，
+  时间戳钳制到 `[0, now]`。
+- 退出时 `spot_query_cache_save` 覆盖写入；外壳只在文件存在时加载，首次运行不打警告。
+
+### 配置
+
+- `ConfigurationManager` 将 JSON 写入同目录的独立临时文件，刷盘后通过 `MoveFileEx` 替换正式文件。
+  目标被占用导致替换失败时，保留旧配置并清理本次临时文件，该路径有回归测试。
+- `Reload()` 重新读盘并整体替换；失败时保留当前配置（损坏文件有回归测试）。
+- 热生效：保存或重载成功后立即应用结果上限、来源开关、排序偏好、日志等级与 Windows Search 开关，
+  并刷新当前查询；主题、语言仍通过各自的回调通知窗口。
 
 ## F22 外观
 

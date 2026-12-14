@@ -13,8 +13,8 @@
 extern "C" {
 #endif
 
-/* 元数据表 + FTS5 虚表的 schema 版本。版本不符时索引会被重建（见 spot_index_open）。 */
-#define SPOT_INDEX_SCHEMA_VERSION 1u
+/* 元数据表 + FTS5 虚表的 schema 版本。旧版本按迁移脚本升级；未知/未来版本另有处理（见 spot_index_open）。 */
+#define SPOT_INDEX_SCHEMA_VERSION 2u
 
 /*
  * L2 索引条目：只存元数据，不存文件内容（内容索引属于 P11）。

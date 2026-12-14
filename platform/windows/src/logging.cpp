@@ -72,6 +72,13 @@ void InitLogging(const std::filesystem::path& log_file, int core_log_level) {
     spot_log_set_sink(&CoreLogSink, nullptr);
 }
 
+void SetLogLevel(int core_log_level) {
+    if (!g_logger) {
+        return;
+    }
+    g_logger->set_level(ToSpdlogLevel(static_cast<spot_log_level>(core_log_level)));
+}
+
 void ShutdownLogging() {
     spot_log_set_sink(nullptr, nullptr);
     spdlog::drop("spotsearching");

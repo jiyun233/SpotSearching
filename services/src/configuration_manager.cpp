@@ -66,6 +66,18 @@ spot_status ConfigurationManager::Load() {
     }
 }
 
+spot_status ConfigurationManager::Reload() {
+    interop::Config fresh;
+    const spot_status status = fresh.load(ToUtf8Path(path_));
+    if (status != SPOT_OK) {
+        SPOT_LOG_WARN("configuration reload failed (%s), keeping current", spot_status_name(status));
+        return status;
+    }
+    config_.swap(fresh);
+    SPOT_LOG_INFO("configuration reloaded from %s", ToUtf8Path(path_).c_str());
+    return SPOT_OK;
+}
+
 spot_status ConfigurationManager::Save() const {
     std::error_code error;
     if (!path_.parent_path().empty()) {

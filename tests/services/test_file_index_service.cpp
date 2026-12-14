@@ -70,10 +70,14 @@ TEST_F(FileIndexServiceTest, PublishesIsolatedSnapshotsAndTracksFilesystemChange
         service.Search("revised", 20, cancel, results);
         return results.size() == 1;
     }));
-    std::array<spot_file_match, 2> old_matches{};
-    std::size_t count = 0;
-    EXPECT_EQ(old->search("annual", old_matches, count), SPOT_OK);
-    EXPECT_EQ(count, 1u);
+    std::size_t old_count = 0;
+    for (const auto& shard : old->shards()) {
+        std::array<spot_file_match, 2> old_matches{};
+        std::size_t count = 0;
+        EXPECT_EQ(shard.index->search("annual", old_matches, count), SPOT_OK);
+        old_count += count;
+    }
+    EXPECT_EQ(old_count, 1u);
     std::filesystem::remove(root / L"files" / L"Revised.txt");
     ASSERT_TRUE(Until([&] {
         service.Search("revised", 20, cancel, results);
@@ -133,6 +137,50 @@ TEST_F(FileIndexServiceTest, ReplacingScopeWhilePausedDropsRemovedResultsImmedia
         Until([&] { return service.Search("new scope", 20, cancel, results) == SPOT_OK && results.size() == 1; }));
     ASSERT_EQ(service.Search("former scope", 20, cancel, results), SPOT_OK);
     EXPECT_TRUE(results.empty());
+}
+
+TEST_F(FileIndexServiceTest, RebuildsOnlyTheShardWhoseRootChanged) {
+    const auto first = root / L"root-a";
+    const auto second = root / L"root-b";
+    std::filesystem::create_directories(first);
+    std::filesystem::create_directories(second);
+    std::ofstream(first / L"alpha.txt") << "a";
+    std::ofstream(second / L"beta.txt") << "b";
+    FileIndexService service({{first, second}, root / L"cache.db", false});
+    ASSERT_EQ(service.Start(), SPOT_OK);
+    ASSERT_TRUE(Until([&] { return service.generation() > 0; }));
+    const auto before = service.Snapshot();
+    ASSERT_TRUE(before);
+    ASSERT_EQ(before->shards().size(), 2u);
+    const std::string first_root = spot::platform::ToUtf8(spot::platform::NormalizeFilePath(first).native());
+    const std::string second_root = spot::platform::ToUtf8(spot::platform::NormalizeFilePath(second).native());
+    std::shared_ptr<const spot::interop::FileIndex> first_before;
+    std::shared_ptr<const spot::interop::FileIndex> second_before;
+    for (const auto& shard : before->shards()) {
+        if (shard.root == first_root) {
+            first_before = shard.index;
+        } else if (shard.root == second_root) {
+            second_before = shard.index;
+        }
+    }
+    ASSERT_TRUE(first_before);
+    ASSERT_TRUE(second_before);
+
+    std::ofstream(second / L"gamma.txt") << "c";
+    spot::interop::CancelSource cancel;
+    std::vector<spot::services::SearchItem> results;
+    ASSERT_TRUE(Until([&] { return service.Search("gamma", 20, cancel, results) == SPOT_OK && results.size() == 1; }));
+    const auto after = service.Snapshot();
+    ASSERT_TRUE(after);
+    ASSERT_EQ(after->shards().size(), 2u);
+    for (const auto& shard : after->shards()) {
+        if (shard.root == first_root) {
+            EXPECT_EQ(shard.index.get(), first_before.get());
+        } else if (shard.root == second_root) {
+            EXPECT_NE(shard.index.get(), second_before.get());
+        }
+    }
+    service.Stop();
 }
 
 TEST_F(FileIndexServiceTest, RejectsCacheContainingExcludedTreeAndAvoidsCacheWriteFeedback) {

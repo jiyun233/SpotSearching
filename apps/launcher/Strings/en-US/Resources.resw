@@ -342,6 +342,9 @@
   <data name="Settings.Search.Files" xml:space="preserve">
     <value>Search local files and folders</value>
   </data>
+  <data name="Settings.Search.WindowsSearch" xml:space="preserve">
+    <value>Also query the Windows Search index (silently skipped when unavailable)</value>
+  </data>
   <data name="Settings.Search.Order" xml:space="preserve">
     <value>Result order within each category</value>
   </data>

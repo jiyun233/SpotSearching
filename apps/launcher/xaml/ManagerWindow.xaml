@@ -224,6 +224,7 @@
                         <StackPanel Spacing="10">
                             <CheckBox x:Name="SearchApplications" />
                             <CheckBox x:Name="SearchFiles" />
+                            <CheckBox x:Name="SearchWindowsSearch" />
                             <ComboBox x:Name="ResultOrder" MinWidth="168">
                                 <ComboBoxItem x:Name="RelevanceOrder" />
                                 <ComboBoxItem x:Name="NameOrder" />

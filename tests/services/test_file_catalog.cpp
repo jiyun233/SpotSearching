@@ -170,4 +170,70 @@ TEST_F(FileCatalogTest, ExcludingAncestorSkipsConfiguredRoot) {
     ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
     EXPECT_FALSE(changed);
 }
+
+TEST_F(FileCatalogTest, EnumeratesAllHardLinksThroughDirectoryWalk) {
+    const auto first = root / L"first.txt";
+    std::ofstream(first) << "linked";
+    const auto second = root / L"sub" / L"second.txt";
+    ASSERT_NE(CreateHardLinkW(second.c_str(), first.c_str(), nullptr), 0);
+    spot::interop::CancelSource cancel;
+    FileCatalog catalog({root}, false);
+    std::vector<FileCatalogEntry> entries;
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    const auto count = std::count_if(entries.begin(), entries.end(), [](const auto& entry) {
+        return entry.name == "first.txt" || entry.name == "second.txt";
+    });
+    EXPECT_EQ(count, 2);
+}
+
+TEST(FileCatalogState, EncodesAndDecodesScopedUsnState) {
+    std::vector<UsnStateVolume> states(1);
+    states[0].root = L"c:\\";
+    states[0].journal_id = 42;
+    states[0].next_usn = 900;
+    states[0].records.push_back({10, 5, 0x20, L"folder"});
+    states[0].records.push_back({11, 10, 0, L"报告.txt"});
+    std::vector<std::byte> bytes;
+    ASSERT_TRUE(EncodeUsnState(states, bytes));
+    std::vector<UsnStateVolume> decoded;
+    ASSERT_EQ(DecodeUsnState(bytes, decoded), SPOT_OK);
+    ASSERT_EQ(decoded.size(), 1u);
+    EXPECT_EQ(decoded[0].root, L"c:\\");
+    EXPECT_EQ(decoded[0].journal_id, 42u);
+    EXPECT_EQ(decoded[0].next_usn, 900);
+    ASSERT_EQ(decoded[0].records.size(), 2u);
+    EXPECT_EQ(decoded[0].records[1].name, L"报告.txt");
+
+    EXPECT_EQ(DecodeUsnState(std::span(bytes).first(bytes.size() - 1), decoded), SPOT_ERR_PARSE);
+    bytes[0] = std::byte{'X'};
+    EXPECT_EQ(DecodeUsnState(bytes, decoded), SPOT_ERR_PARSE);
+
+    states[0].records.push_back({12, 10, 0, L"bad/name"});
+    EXPECT_FALSE(EncodeUsnState(states, bytes));
+}
+
+TEST_F(FileCatalogTest, NtfsVolumeResumeAcrossRestartWhenElevated) {
+    std::ofstream(root / L"sub" / L"before.txt") << "one";
+    spot::interop::CancelSource cancel;
+    const auto state = root / L"usn.state";
+    {
+        FileCatalog catalog({root}, true, {}, state);
+        std::vector<FileCatalogEntry> entries;
+        ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+        if (catalog.ntfs_volume_count() == 0) {
+            GTEST_SKIP() << "requires a privileged token to open the NTFS volume";
+        }
+        ASSERT_EQ(catalog.SaveState(cancel), SPOT_OK);
+        EXPECT_TRUE(std::filesystem::exists(state));
+    }
+    std::ofstream(root / L"sub" / L"after.txt") << "two";
+    {
+        FileCatalog resumed({root}, true, {}, state);
+        std::vector<FileCatalogEntry> entries;
+        ASSERT_EQ(resumed.Collect(cancel, entries), SPOT_OK);
+        EXPECT_GT(resumed.ntfs_volume_count(), 0u);
+        EXPECT_TRUE(
+            std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return entry.name == "after.txt"; }));
+    }
+}
 } // namespace

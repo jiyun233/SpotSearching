@@ -24,7 +24,10 @@ struct AppPaths {
 
     std::filesystem::path ConfigFile() const;
     std::filesystem::path DatabaseFile() const;
+    std::filesystem::path HistoryFile() const;
+    std::filesystem::path QueryCacheFile() const;
     std::filesystem::path FileIndexFile() const;
+    std::filesystem::path FileIndexStateFile() const;
     static std::vector<std::filesystem::path> DefaultIndexDirectories();
     std::filesystem::path LogFile() const;
 

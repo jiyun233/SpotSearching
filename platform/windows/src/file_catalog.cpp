@@ -7,12 +7,15 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
+#include "spot/common/log.h"
 #include "spot/platform/utf.h"
 
 namespace spot::platform {
@@ -76,6 +79,27 @@ bool Excluded(const std::filesystem::path& path, std::span<const std::filesystem
     return std::any_of(excluded.begin(), excluded.end(),
                        [&](const auto& root) { return Within(normalized.native(), root.native()); });
 }
+
+/* A hard link is identified by (file, parent, name): one file reference can
+ * have several directory entries with different parents and names. */
+struct LinkKey {
+    std::uint64_t file = 0;
+    std::uint64_t parent = 0;
+    std::wstring name;
+
+    bool operator==(const LinkKey& other) const noexcept {
+        return file == other.file && parent == other.parent && name == other.name;
+    }
+};
+
+struct LinkKeyHash {
+    std::size_t operator()(const LinkKey& key) const noexcept {
+        std::size_t hash = std::hash<std::uint64_t>{}(key.file);
+        hash ^= std::hash<std::uint64_t>{}(key.parent) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
+        hash ^= std::hash<std::wstring>{}(key.name) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u);
+        return hash;
+    }
+};
 
 bool ReparseDirectory(DWORD attributes) {
     constexpr DWORD mask = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
@@ -183,32 +207,44 @@ struct Volume {
     Handle handle;
     std::uint64_t journal_id = 0;
     USN next_usn = 0;
-    std::unordered_map<std::uint64_t, UsnRecord> records;
+    std::unordered_map<LinkKey, UsnRecord, LinkKeyHash> records;
+    std::unordered_map<std::uint64_t, std::uint64_t> dir_parent;
+    std::unordered_map<std::uint64_t, std::wstring> dir_name;
     std::unordered_set<std::uint64_t> scopes;
     std::unordered_set<std::uint64_t> excluded;
 
-    bool InScope(std::uint64_t file) const {
+    bool InScope(std::uint64_t id) const {
         for (std::size_t depth = 0; depth < 4096; ++depth) {
-            if (excluded.contains(file)) {
+            if (excluded.contains(id)) {
                 return false;
             }
-            if (scopes.contains(file)) {
+            if (scopes.contains(id)) {
                 return true;
             }
-            const auto found = records.find(file);
-            if (found == records.end() || found->second.parent == file) {
+            if (id == 0) {
                 return false;
             }
-            file = found->second.parent;
+            const auto found = dir_parent.find(id);
+            if (found == dir_parent.end() || found->second == id) {
+                return false;
+            }
+            id = found->second;
         }
         return false;
     }
 
-    spot_status ReadChanges(const interop::CancelSource& cancel, bool& changed) {
-        USN_JOURNAL_DATA_V0 journal{};
+    spot_status QueryJournal(USN_JOURNAL_DATA_V0& journal) const {
         DWORD bytes = 0;
         if (!DeviceIoControl(handle.get(), FSCTL_QUERY_USN_JOURNAL, nullptr, 0, &journal, sizeof(journal), &bytes,
-                             nullptr) ||
+                             nullptr)) {
+            return SPOT_ERR_IO;
+        }
+        return SPOT_OK;
+    }
+
+    spot_status ReadChanges(const interop::CancelSource& cancel, bool& changed) {
+        USN_JOURNAL_DATA_V0 journal{};
+        if (QueryJournal(journal) != SPOT_OK ||
             !IsUsnCheckpointValid({journal_id, next_usn}, journal.UsnJournalID, journal.FirstUsn,
                                   journal.LowestValidUsn, journal.NextUsn)) {
             return SPOT_ERR_IO;
@@ -222,8 +258,10 @@ struct Volume {
             READ_USN_JOURNAL_DATA_V0 request{};
             request.StartUsn = next_usn;
             request.ReasonMask = USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE | USN_REASON_RENAME_NEW_NAME |
-                                 USN_REASON_RENAME_OLD_NAME | USN_REASON_BASIC_INFO_CHANGE;
+                                 USN_REASON_RENAME_OLD_NAME | USN_REASON_BASIC_INFO_CHANGE |
+                                 USN_REASON_HARD_LINK_CHANGE;
             request.UsnJournalID = journal_id;
+            DWORD bytes = 0;
             if (!DeviceIoControl(handle.get(), FSCTL_READ_USN_JOURNAL, &request, sizeof(request), buffer.data(),
                                  static_cast<DWORD>(buffer.size()), &bytes, nullptr) ||
                 bytes < sizeof(USN)) {
@@ -240,14 +278,24 @@ struct Volume {
                 return SPOT_ERR_IO;
             }
             for (auto& record : updates) {
-                const bool was_in_scope = InScope(record.file);
-                const bool parent_in_scope = InScope(record.parent);
-                changed = changed || was_in_scope || parent_in_scope;
+                const bool folder = (record.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                const bool touched = InScope(record.file) || InScope(record.parent);
+                changed = changed || touched;
+                LinkKey key{record.file, record.parent, record.name};
                 if ((record.reason & USN_REASON_FILE_DELETE) != 0) {
-                    records.erase(record.file);
-                } else if ((record.reason & USN_REASON_RENAME_OLD_NAME) == 0 ||
-                           (record.reason & USN_REASON_RENAME_NEW_NAME) != 0) {
-                    records.insert_or_assign(record.file, std::move(record));
+                    records.erase(key);
+                    if (folder) {
+                        dir_parent.erase(record.file);
+                        dir_name.erase(record.file);
+                    }
+                } else if ((record.reason & USN_REASON_RENAME_OLD_NAME) != 0) {
+                    records.erase(key);
+                } else {
+                    if (folder) {
+                        dir_parent[record.file] = record.parent;
+                        dir_name[record.file] = record.name;
+                    }
+                    records.insert_or_assign(std::move(key), std::move(record));
                 }
             }
             next_usn = next;
@@ -255,24 +303,17 @@ struct Volume {
         return SPOT_OK;
     }
 
-    spot_status Open(const interop::CancelSource& cancel) {
+    spot_status OpenHandle() {
         std::wstring device = L"\\\\.\\" + root.native();
         while (device.ends_with(L"\\")) {
             device.pop_back();
         }
         handle = Handle{CreateFileW(device.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                     OPEN_EXISTING, 0, nullptr)};
-        if (!handle.valid()) {
-            return SPOT_ERR_UNSUPPORTED;
-        }
-        USN_JOURNAL_DATA_V0 journal{};
-        DWORD bytes = 0;
-        if (!DeviceIoControl(handle.get(), FSCTL_QUERY_USN_JOURNAL, nullptr, 0, &journal, sizeof(journal), &bytes,
-                             nullptr)) {
-            return SPOT_ERR_UNSUPPORTED;
-        }
-        journal_id = journal.UsnJournalID;
-        next_usn = journal.NextUsn;
+        return handle.valid() ? SPOT_OK : SPOT_ERR_UNSUPPORTED;
+    }
+
+    spot_status EnumerateMft(const interop::CancelSource& cancel) {
         MFT_ENUM_DATA_V0 request{};
         request.HighUsn = std::numeric_limits<USN>::max();
         std::array<std::byte, 65536> buffer{};
@@ -280,6 +321,7 @@ struct Volume {
             if (cancel.cancelled()) {
                 return SPOT_ERR_CANCELLED;
             }
+            DWORD bytes = 0;
             if (!DeviceIoControl(handle.get(), FSCTL_ENUM_USN_DATA, &request, sizeof(request), buffer.data(),
                                  static_cast<DWORD>(buffer.size()), &bytes, nullptr)) {
                 if (GetLastError() == ERROR_HANDLE_EOF) {
@@ -299,11 +341,192 @@ struct Volume {
             }
             request.StartFileReferenceNumber = next;
             for (auto& record : batch) {
-                records.insert_or_assign(record.file, std::move(record));
+                if ((record.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                    dir_parent[record.file] = record.parent;
+                    dir_name[record.file] = record.name;
+                }
+                records.insert_or_assign(LinkKey{record.file, record.parent, record.name}, std::move(record));
             }
+        }
+        return SPOT_OK;
+    }
+
+    std::wstring FolderPath(std::uint64_t id, std::unordered_map<std::uint64_t, std::wstring>& cache,
+                            int depth = 0) const {
+        if (id == 0 || depth >= 4096) {
+            return {};
+        }
+        if (const auto cached = cache.find(id); cached != cache.end()) {
+            return cached->second;
+        }
+        const auto name = dir_name.find(id);
+        const auto parent = dir_parent.find(id);
+        if (name == dir_name.end() || parent == dir_parent.end()) {
+            return {};
+        }
+        std::wstring result;
+        if (parent->second == id) {
+            result = root.native();
+        } else {
+            std::wstring base = FolderPath(parent->second, cache, depth + 1);
+            if (base.empty()) {
+                return {};
+            }
+            if (!base.ends_with(L'\\')) {
+                base.push_back(L'\\');
+            }
+            result = base + name->second;
+        }
+        cache.emplace(id, result);
+        return result;
+    }
+
+    static std::wstring DevicePathToDrive(std::wstring_view link, std::wstring_view device, std::wstring_view drive) {
+        std::wstring text{link};
+        if (text.starts_with(L"\\\\?\\UNC\\")) {
+            return {};
+        }
+        if (text.starts_with(L"\\\\?\\")) {
+            text.erase(0, 4);
+        } else if (text.starts_with(L"\\??\\")) {
+            text.erase(0, 4);
+        }
+        if (text.size() >= 2 && text[1] == L':') {
+            return Fold(text.substr(0, 2)) == Fold(std::wstring{drive}) ? text : std::wstring{};
+        }
+        if (!device.empty() && text.size() > device.size() && text[device.size()] == L'\\' &&
+            Fold(text.substr(0, device.size())) == Fold(std::wstring{device})) {
+            return std::wstring{drive} + text.substr(device.size());
+        }
+        return {};
+    }
+
+    /* MFT enumeration returns only one name for a file with several hard links.
+     * Resolve every in-scope file through the file-system API once per open so
+     * the initial snapshot contains all links; USN updates maintain them later. */
+    spot_status EnumerateHardLinks(const interop::CancelSource& cancel) {
+        std::unordered_map<std::uint64_t, std::wstring> paths;
+        std::unordered_map<std::wstring, std::uint64_t> folder_by_path;
+        for (const auto& [id, parent] : dir_parent) {
+            (void)parent;
+            if (cancel.cancelled()) {
+                return SPOT_ERR_CANCELLED;
+            }
+            const std::wstring path = FolderPath(id, paths);
+            if (!path.empty()) {
+                folder_by_path.emplace(Fold(path), id);
+            }
+        }
+        const std::wstring drive = root.native().substr(0, 2);
+        std::array<wchar_t, 32768> device_buffer{};
+        const wchar_t* device =
+            QueryDosDeviceW(drive.c_str(), device_buffer.data(), static_cast<DWORD>(device_buffer.size()))
+                ? device_buffer.data()
+                : L"";
+        std::vector<UsnRecord> files;
+        files.reserve(records.size());
+        for (const auto& [key, record] : records) {
+            (void)key;
+            if ((record.attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && InScope(record.parent)) {
+                files.push_back(record);
+            }
+        }
+        std::array<wchar_t, 32768> name_buffer{};
+        for (const auto& record : files) {
+            if (cancel.cancelled()) {
+                return SPOT_ERR_CANCELLED;
+            }
+            const std::wstring parent_path = FolderPath(record.parent, paths);
+            if (parent_path.empty() || record.name.empty()) {
+                continue;
+            }
+            std::wstring query = parent_path;
+            if (!query.ends_with(L'\\')) {
+                query.push_back(L'\\');
+            }
+            query += record.name;
+            DWORD length = static_cast<DWORD>(name_buffer.size());
+            HANDLE finder = FindFirstFileNameW(query.c_str(), 0, &length, name_buffer.data());
+            if (finder == INVALID_HANDLE_VALUE) {
+                continue;
+            }
+            do {
+                if (length > 0 && length < name_buffer.size()) {
+                    const std::wstring link =
+                        DevicePathToDrive(std::wstring_view{name_buffer.data(), length}, device, drive);
+                    const auto slash = link.find_last_of(L'\\');
+                    if (!link.empty() && slash != std::wstring::npos && slash + 1 < link.size()) {
+                        std::wstring link_parent = link.substr(0, slash);
+                        if (link_parent.size() == 2 && link_parent[1] == L':') {
+                            link_parent.push_back(L'\\');
+                        }
+                        const std::wstring link_name = link.substr(slash + 1);
+                        const auto folder = folder_by_path.find(Fold(link_parent));
+                        if (folder != folder_by_path.end() && InScope(folder->second)) {
+                            LinkKey key{record.file, folder->second, link_name};
+                            records.insert_or_assign(std::move(key), UsnRecord{record.file, folder->second,
+                                                                               record.attributes, 0, link_name});
+                        }
+                    }
+                }
+                length = static_cast<DWORD>(name_buffer.size());
+            } while (FindNextFileNameW(finder, &length, name_buffer.data()));
+            FindClose(finder);
+        }
+        return SPOT_OK;
+    }
+
+    spot_status OpenFull(const interop::CancelSource& cancel) {
+        USN_JOURNAL_DATA_V0 journal{};
+        if (QueryJournal(journal) != SPOT_OK) {
+            return SPOT_ERR_UNSUPPORTED;
+        }
+        journal_id = journal.UsnJournalID;
+        next_usn = journal.NextUsn;
+        spot_status status = EnumerateMft(cancel);
+        if (status == SPOT_OK) {
+            status = EnumerateHardLinks(cancel);
+        }
+        if (status != SPOT_OK) {
+            return status;
         }
         bool ignored = false;
         return ReadChanges(cancel, ignored);
+    }
+
+    spot_status Resume(const interop::CancelSource& cancel, const UsnStateVolume& state) {
+        if (state.records.empty() || state.next_usn <= 0) {
+            return SPOT_ERR_PARSE;
+        }
+        journal_id = state.journal_id;
+        next_usn = state.next_usn;
+        records.clear();
+        dir_parent.clear();
+        dir_name.clear();
+        for (const auto& row : state.records) {
+            if ((row.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                dir_parent[row.file] = row.parent;
+                dir_name[row.file] = row.name;
+            }
+            records.emplace(LinkKey{row.file, row.parent, row.name},
+                            UsnRecord{row.file, row.parent, row.attributes, 0, row.name});
+        }
+        bool ignored = false;
+        return ReadChanges(cancel, ignored);
+    }
+
+    UsnStateVolume ExportState() const {
+        UsnStateVolume out;
+        out.root = root.native();
+        out.journal_id = journal_id;
+        out.next_usn = next_usn;
+        for (const auto& [key, record] : records) {
+            (void)key;
+            if (InScope(record.file) || InScope(record.parent)) {
+                out.records.push_back({record.file, record.parent, record.attributes, record.name});
+            }
+        }
+        return out;
     }
 };
 
@@ -468,19 +691,192 @@ bool IsUsnCheckpointValid(UsnCheckpoint checkpoint, std::uint64_t current_journa
            checkpoint.next_usn >= lowest_valid_usn && checkpoint.next_usn <= next_usn;
 }
 
+namespace {
+constexpr char kUsnStateMagic[8] = {'S', 'P', 'O', 'T', 'U', 'S', 'N', '1'};
+constexpr std::uint32_t kUsnStateVersion = 1;
+constexpr std::size_t kUsnStateMaxText = 32768;
+
+void AppendBytes(std::vector<std::byte>& out, const void* data, std::size_t size) {
+    const auto* begin = static_cast<const std::byte*>(data);
+    out.insert(out.end(), begin, begin + size);
+}
+void AppendU32(std::vector<std::byte>& out, std::uint32_t value) {
+    AppendBytes(out, &value, sizeof(value));
+}
+void AppendU64(std::vector<std::byte>& out, std::uint64_t value) {
+    AppendBytes(out, &value, sizeof(value));
+}
+void AppendI64(std::vector<std::byte>& out, std::int64_t value) {
+    AppendBytes(out, &value, sizeof(value));
+}
+
+struct StateReader {
+    std::span<const std::byte> data;
+    std::size_t position = 0;
+
+    bool Take(void* dst, std::size_t size) {
+        if (position > data.size() || size > data.size() - position) {
+            return false;
+        }
+        std::memcpy(dst, data.data() + position, size);
+        position += size;
+        return true;
+    }
+    bool U32(std::uint32_t& value) {
+        return Take(&value, sizeof(value));
+    }
+    bool U64(std::uint64_t& value) {
+        return Take(&value, sizeof(value));
+    }
+    bool I64(std::int64_t& value) {
+        return Take(&value, sizeof(value));
+    }
+};
+
+bool ValidUsnName(const std::wstring& name) {
+    if (name.empty() || name.size() > 32767) {
+        return false;
+    }
+    return name.find_first_of(L"\\/\0", 0, 3) == std::wstring::npos;
+}
+} // namespace
+
+bool EncodeUsnState(const std::vector<UsnStateVolume>& volumes, std::vector<std::byte>& out) {
+    out.clear();
+    AppendBytes(out, kUsnStateMagic, sizeof(kUsnStateMagic));
+    AppendU32(out, kUsnStateVersion);
+    AppendU32(out, static_cast<std::uint32_t>(volumes.size()));
+    for (const auto& volume : volumes) {
+        if (volume.root.empty() || volume.root.size() > kUsnStateMaxText) {
+            return false;
+        }
+        AppendU32(out, static_cast<std::uint32_t>(volume.root.size()));
+        AppendBytes(out, volume.root.data(), volume.root.size() * sizeof(wchar_t));
+        AppendU64(out, volume.journal_id);
+        AppendI64(out, volume.next_usn);
+        AppendU64(out, static_cast<std::uint64_t>(volume.records.size()));
+        for (const auto& record : volume.records) {
+            if (!ValidUsnName(record.name)) {
+                return false;
+            }
+            AppendU64(out, record.file);
+            AppendU64(out, record.parent);
+            AppendU32(out, record.attributes);
+            AppendU32(out, static_cast<std::uint32_t>(record.name.size()));
+            AppendBytes(out, record.name.data(), record.name.size() * sizeof(wchar_t));
+        }
+    }
+    return true;
+}
+
+spot_status DecodeUsnState(std::span<const std::byte> bytes, std::vector<UsnStateVolume>& out) {
+    out.clear();
+    StateReader reader{bytes};
+    char magic[8]{};
+    if (!reader.Take(magic, sizeof(magic)) || std::memcmp(magic, kUsnStateMagic, sizeof(magic)) != 0) {
+        return SPOT_ERR_PARSE;
+    }
+    std::uint32_t version = 0;
+    if (!reader.U32(version)) {
+        return SPOT_ERR_PARSE;
+    }
+    if (version != kUsnStateVersion) {
+        return SPOT_ERR_UNSUPPORTED;
+    }
+    std::uint32_t volume_count = 0;
+    if (!reader.U32(volume_count) || volume_count > 1024) {
+        return SPOT_ERR_PARSE;
+    }
+    std::vector<UsnStateVolume> result;
+    result.reserve(volume_count);
+    for (std::uint32_t i = 0; i < volume_count; ++i) {
+        UsnStateVolume volume;
+        std::uint32_t root_length = 0;
+        if (!reader.U32(root_length) || root_length == 0 || root_length > kUsnStateMaxText) {
+            return SPOT_ERR_PARSE;
+        }
+        volume.root.resize(root_length);
+        if (!reader.Take(volume.root.data(), root_length * sizeof(wchar_t)) || !reader.U64(volume.journal_id) ||
+            !reader.I64(volume.next_usn)) {
+            return SPOT_ERR_PARSE;
+        }
+        std::uint64_t record_count = 0;
+        if (!reader.U64(record_count) || record_count > bytes.size() / 16u) {
+            return SPOT_ERR_PARSE;
+        }
+        volume.records.reserve(static_cast<std::size_t>(record_count));
+        for (std::uint64_t r = 0; r < record_count; ++r) {
+            UsnStateRecord record;
+            std::uint32_t name_length = 0;
+            if (!reader.U64(record.file) || !reader.U64(record.parent) || !reader.U32(record.attributes) ||
+                !reader.U32(name_length) || name_length == 0 || name_length > 32767) {
+                return SPOT_ERR_PARSE;
+            }
+            record.name.resize(name_length);
+            if (!reader.Take(record.name.data(), name_length * sizeof(wchar_t)) || !ValidUsnName(record.name)) {
+                return SPOT_ERR_PARSE;
+            }
+            volume.records.push_back(std::move(record));
+        }
+        result.push_back(std::move(volume));
+    }
+    if (reader.position != bytes.size()) {
+        return SPOT_ERR_PARSE;
+    }
+    out = std::move(result);
+    return SPOT_OK;
+}
+
 struct FileCatalog::Impl {
     using Children = std::unordered_map<std::uint64_t, std::vector<const UsnRecord*>>;
     std::vector<std::filesystem::path> directories;
     std::vector<std::filesystem::path> excluded;
     std::map<std::wstring, std::unique_ptr<Volume>> volumes;
     std::vector<std::unique_ptr<Watch>> watches;
+    std::filesystem::path state_file;
     bool try_ntfs = true;
     bool initialized = false;
+
+    std::map<std::wstring, UsnStateVolume> LoadStates() const {
+        std::map<std::wstring, UsnStateVolume> loaded;
+        if (state_file.empty()) {
+            return loaded;
+        }
+        const HANDLE file =
+            CreateFileW(state_file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            return loaded;
+        }
+        LARGE_INTEGER size{};
+        std::vector<std::byte> bytes;
+        if (GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= 512ll * 1024 * 1024) {
+            bytes.resize(static_cast<std::size_t>(size.QuadPart));
+            DWORD read = 0;
+            if (!ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) ||
+                read != bytes.size()) {
+                bytes.clear();
+            }
+        }
+        CloseHandle(file);
+        if (bytes.empty()) {
+            return loaded;
+        }
+        std::vector<UsnStateVolume> states;
+        if (DecodeUsnState(bytes, states) != SPOT_OK) {
+            SPOT_LOG_WARN("USN 状态文件无法解析，将重新枚举卷");
+            return loaded;
+        }
+        for (auto& state : states) {
+            loaded.emplace(state.root, std::move(state));
+        }
+        return loaded;
+    }
 
     spot_status Initialize(const interop::CancelSource& cancel) {
         volumes.clear();
         watches.clear();
-        std::unordered_set<std::wstring> attempted;
+        std::map<std::wstring, std::unique_ptr<Volume>> pending;
         for (const auto& directory : directories) {
             if (Excluded(directory, excluded)) {
                 continue;
@@ -491,33 +887,72 @@ struct FileCatalog::Impl {
             }
             const auto root = directory.root_path();
             const auto key = root.native();
-            if (!attempted.insert(key).second) {
-                continue;
+            auto& volume = pending[key];
+            if (!volume) {
+                volume = std::make_unique<Volume>();
+                volume->root = root;
             }
-            auto volume = std::make_unique<Volume>();
-            volume->root = root;
-            const spot_status status = volume->Open(cancel);
-            if (status == SPOT_ERR_CANCELLED) {
-                return status;
-            }
-            if (status == SPOT_OK) {
-                volumes.emplace(key, std::move(volume));
+            const auto id = FileReference(directory);
+            if (id != 0) {
+                volume->scopes.insert(id);
             }
         }
-        for (const auto& directory : directories) {
-            const auto found = volumes.find(directory.root_path().native());
-            if (found != volumes.end()) {
-                found->second->scopes.insert(FileReference(directory));
-            }
-        }
-        for (const auto& directory : excluded) {
-            const auto found = volumes.find(directory.root_path().native());
-            if (found != volumes.end()) {
+        if (try_ntfs) {
+            for (const auto& directory : excluded) {
+                if (directory.native().starts_with(L"\\\\")) {
+                    continue;
+                }
+                const auto found = pending.find(directory.root_path().native());
+                if (found == pending.end()) {
+                    continue;
+                }
                 const auto id = FileReference(directory);
                 if (id != 0) {
                     found->second->excluded.insert(id);
                 }
             }
+        }
+        const auto loaded = LoadStates();
+        for (auto& [key, volume] : pending) {
+            const spot_status opened = volume->OpenHandle();
+            if (opened == SPOT_ERR_CANCELLED) {
+                return opened;
+            }
+            if (opened != SPOT_OK) {
+                continue;
+            }
+            USN_JOURNAL_DATA_V0 journal{};
+            if (volume->QueryJournal(journal) != SPOT_OK) {
+                continue;
+            }
+            bool resumed = false;
+            if (const auto found = loaded.find(key);
+                found != loaded.end() &&
+                IsUsnCheckpointValid({found->second.journal_id, found->second.next_usn}, journal.UsnJournalID,
+                                     journal.FirstUsn, journal.LowestValidUsn, journal.NextUsn)) {
+                const spot_status status = volume->Resume(cancel, found->second);
+                if (status == SPOT_ERR_CANCELLED) {
+                    return status;
+                }
+                if (status == SPOT_OK) {
+                    resumed = true;
+                    SPOT_LOG_INFO("USN 检查点恢复卷 %s：%zu 条记录", ToUtf8(key).c_str(), volume->records.size());
+                } else {
+                    volume->records.clear();
+                    volume->dir_parent.clear();
+                    volume->dir_name.clear();
+                }
+            }
+            if (!resumed) {
+                const spot_status status = volume->OpenFull(cancel);
+                if (status == SPOT_ERR_CANCELLED) {
+                    return status;
+                }
+                if (status != SPOT_OK) {
+                    continue;
+                }
+            }
+            volumes.emplace(key, std::move(volume));
         }
         initialized = true;
         return SPOT_OK;
@@ -547,14 +982,16 @@ struct FileCatalog::Impl {
                 continue;
             }
             for (const auto* record : found->second) {
-                if (!seen.insert(record->file).second) {
+                const bool folder = (record->attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                /* Hard links share a file reference but are distinct names; only
+                 * directories need cycle protection while walking the tree. */
+                if (folder && !seen.insert(record->file).second) {
                     continue;
                 }
                 if (out.size() >= UINT32_MAX) {
                     return SPOT_ERR_BUFFER_TOO_SMALL;
                 }
                 const auto ordinal = static_cast<std::uint32_t>(out.size());
-                const bool folder = (record->attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 const std::string name = ToUtf8(record->name);
                 out.push_back({record->file, parent, folder ? SPOT_ITEM_FOLDER : SPOT_ITEM_FILE, name,
                                NormalizeSearchText(name)});
@@ -568,13 +1005,78 @@ struct FileCatalog::Impl {
 };
 
 FileCatalog::FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs,
-                         std::vector<std::filesystem::path> excluded)
+                         std::vector<std::filesystem::path> excluded, std::filesystem::path usn_state_file)
     : impl_(std::make_unique<Impl>()) {
     impl_->directories = NormalizeIndexDirectories(std::move(directories));
     impl_->try_ntfs = try_ntfs;
     impl_->excluded = NormalizeIndexDirectories(std::move(excluded));
+    impl_->state_file = std::move(usn_state_file);
 }
 FileCatalog::~FileCatalog() = default;
+
+spot_status FileCatalog::SaveState(const interop::CancelSource& cancel) const {
+    if (cancel.cancelled()) {
+        return SPOT_ERR_CANCELLED;
+    }
+    if (impl_->state_file.empty()) {
+        return SPOT_OK;
+    }
+    if (impl_->volumes.empty()) {
+        return SPOT_OK;
+    }
+    std::vector<UsnStateVolume> states;
+    states.reserve(impl_->volumes.size());
+    for (const auto& [key, volume] : impl_->volumes) {
+        (void)key;
+        states.push_back(volume->ExportState());
+    }
+    std::vector<std::byte> bytes;
+    if (!EncodeUsnState(states, bytes)) {
+        return SPOT_ERR_INTERNAL;
+    }
+    std::error_code error;
+    if (!impl_->state_file.parent_path().empty()) {
+        std::filesystem::create_directories(impl_->state_file.parent_path(), error);
+        if (error) {
+            return SPOT_ERR_IO;
+        }
+    }
+    auto temporary = impl_->state_file;
+    temporary += L".tmp";
+    const HANDLE file =
+        CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return SPOT_ERR_IO;
+    }
+    bool written = true;
+    for (std::size_t offset = 0; offset < bytes.size();) {
+        if (cancel.cancelled()) {
+            written = false;
+            break;
+        }
+        const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - offset, 1u << 20));
+        DWORD done = 0;
+        if (!WriteFile(file, bytes.data() + offset, chunk, &done, nullptr) || done != chunk) {
+            written = false;
+            break;
+        }
+        offset += done;
+    }
+    if (written) {
+        written = FlushFileBuffers(file) != FALSE;
+    }
+    CloseHandle(file);
+    if (!written) {
+        DeleteFileW(temporary.c_str());
+        return cancel.cancelled() ? SPOT_ERR_CANCELLED : SPOT_ERR_IO;
+    }
+    if (!MoveFileExW(temporary.c_str(), impl_->state_file.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(temporary.c_str());
+        return SPOT_ERR_IO;
+    }
+    return SPOT_OK;
+}
 
 spot_status FileCatalog::Collect(const interop::CancelSource& cancel, std::vector<FileCatalogEntry>& out) {
     out.clear();
@@ -587,11 +1089,13 @@ spot_status FileCatalog::Collect(const interop::CancelSource& cancel, std::vecto
     std::map<std::wstring, Impl::Children> children;
     for (const auto& [key, volume] : impl_->volumes) {
         auto& tree = children[key];
-        for (const auto& [id, record] : volume->records) {
+        for (const auto& item : volume->records) {
             if (cancel.cancelled()) {
                 return SPOT_ERR_CANCELLED;
             }
-            if (id != record.parent && !ReparseDirectory(record.attributes) && !volume->excluded.contains(id)) {
+            const UsnRecord& record = item.second;
+            if (record.file != record.parent && !ReparseDirectory(record.attributes) &&
+                !volume->excluded.contains(record.file)) {
                 tree[record.parent].push_back(&record);
             }
         }

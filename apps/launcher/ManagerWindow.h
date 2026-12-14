@@ -111,6 +111,7 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     winrt::Microsoft::UI::Xaml::Controls::TextBlock index_feedback_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::CheckBox search_apps_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::CheckBox search_files_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::CheckBox search_windows_search_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ComboBox result_order_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox result_limit_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button save_result_limit_{nullptr};

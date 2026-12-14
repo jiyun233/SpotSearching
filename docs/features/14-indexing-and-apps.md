@@ -1,8 +1,8 @@
 # F16/F17/F18/F19 索引与应用发现
 
-**状态**：F16 已落地（开始菜单 + App Paths + 图标） · F17 L2 索引层已落地
+**状态**：F16、F17、F19 已落地 · F18 除特权卷实测外已落地
 对应清单：[todolist](../planning/todolist.md#f16-应用发现与-l1-填充-) ·
-[F17](../planning/todolist.md#f17-sqlite-索引层-)
+[F17](../planning/todolist.md#f17-sqlite-索引层-x)
 
 ## 现状
 
@@ -46,9 +46,9 @@
 
 ```
 应用发现（F16）─► 规范化路径 ID ─► SQLite/FTS5（F17）─► L2 批次
-文件采集（F18）─► MFT/USN 或目录扫描/通知 ─► 内存快照 ─► L3 文件批次
-                                                   └─► SQLite 快照缓存
-Windows Search（F19，待实现）────────────────────────────► L3 补充批次
+文件采集（F18）─► MFT/USN 或目录扫描/通知 ─► 分片内存快照 ─► L3 文件批次
+                                                   └─► 分片 SQLite 快照缓存
+Windows Search（F19）────────────────────────────► L3 补充批次
 ```
 
 ## F16 应用发现要点
@@ -75,7 +75,7 @@ Windows Search（F19，待实现）───────────────
 | `services/src/search_coordinator.cpp` | `SetIndexSource()` 后先发 L1（`is_final=false`），再发 L2（`SPOT_SOURCE_INDEX`，final） |
 | `apps/launcher/app_services.cpp` | 打开 `%LOCALAPPDATA%\SpotSearching\data\spotsearching.db`，应用发现结果同时写 L1 与 L2 |
 
-### schema（版本 1，记录在 `meta.schema_version`）
+### schema（版本 2，记录在 `meta.schema_version`）
 
 ```sql
 meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID
@@ -85,10 +85,14 @@ items_fts  USING fts5(title, subtitle, keywords, target,
                       tokenize='unicode61 remove_diacritics 2')
 items_after_insert / items_after_delete / items_after_update  -- 触发器维持 FTS 与元数据一致
 idx_items_target ON items(target)
+idx_items_kind ON items(kind)
 ```
 
-- 版本不符时**重建**索引（当前阶段无历史数据需要迁移）；后续迁移脚本随版本号递增。
+- 打开时比对版本：一致直接使用；低于当前版本走**迁移脚本**逐级升级（v1→v2 追加
+  `idx_items_kind`，不删除已有条目）；高于当前版本返回 `SPOT_ERR_UNSUPPORTED`，
+  **不做破坏性降级**；迁移失败或版本无法识别才重建索引。
 - `PRAGMA journal_mode=WAL`、`synchronous=NORMAL`、`busy_timeout=3000`。
+- 实机日志确认旧库 `索引 schema 已从版本 1 迁移到 2`，二次启动不再触发迁移。
 
 ### 并发与写入
 
@@ -108,9 +112,9 @@ idx_items_target ON items(target)
 
 ### 已知限制
 
-- 暂停/恢复随 F18 的扫描任务一起做；当前只支持取消。
+- 暂停/恢复由 F18 的索引线程提供，L2 本身只支持取消。
 - `unicode61` 不切分中文词，`"文件"*` 可命中以"文件"开头的词，但无法命中词中间的字。
-- F18 已统一应用与文件的规范化路径 ID；Windows Search 具体来源仍待实现。
+- 文件名检索走 F18 专用内存索引，L2 负责应用条目与持久化。
 
 ## F18 原生文件索引
 
@@ -120,13 +124,21 @@ idx_items_target ON items(target)
 | USN Journal | 覆盖全卷、适合大目录 | 需要卷句柄与管理员权限边界，实现复杂 |
 
 已采用双采集路径，详见 [模块实施与验证](18-native-file-search.md)。目录路径已完成临时目录验证；
-MFT/USN 路径已编译、解析与失效判断有测试，特权卷集成验证和独立权限服务仍待完成。
+MFT/USN 路径已编译、解析与失效判断有测试，跨重启检查点恢复有特权令牌下才运行的用例。
+独立特权索引服务已落地（`apps/index_service`），未安装时自动降级为目录采集。
 
 ## F19 Windows Search
 
-- 选型未定：OLE DB Provider（`Search.CollatorDSO`）vs `Windows.Storage.Search`。
-- 只作为 **L3 深搜**接入，失败静默降级，不影响普通搜索。
-- 结果与自建索引按规范化路径合并，保留信息更全的一条。
+- 选型：OLE DB Provider `Search.CollatorDSO`（`platform/windows/windows_search`），
+  放弃 `Windows.Storage.Search`（无法在 worker 线程上稳定取消、无法表达 `SCOPE` 过滤）。
+- 只作为 **L3 深搜**接入，失败静默降级，不影响普通搜索：
+  未安装/未启用返回 `SPOT_ERR_UNSUPPORTED`，COM 或读取失败返回 `SPOT_ERR_IO`，
+  coordinator 清空该批次并继续。
+- 查询串先剔除 NUL、裁剪空白，再转义 LIKE 通配符（`%` `_` `[`）与单引号，
+  SQL 形如 `SELECT TOP n ... FROM SystemIndex WHERE SCOPE='file:' AND System.ItemNameDisplay LIKE '%q%'`。
+- 结果与自建索引按规范化路径生成同一稳定 ID，ViewModel 按 id 去重，只保留分数更高的一条。
+- 开关由配置 `enableWindowsSearch` 控制，设置页「搜索」分区可改，保存后热生效；
+  关闭本地文件来源时一并停用，避免无谓的索引查询。
 
 ## 验收标准
 

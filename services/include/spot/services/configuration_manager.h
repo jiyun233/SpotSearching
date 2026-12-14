@@ -26,6 +26,9 @@ class ConfigurationManager {
 
     spot_status Save() const;
 
+    /* 从磁盘重新读取完整配置；失败时保留当前配置不变。 */
+    spot_status Reload();
+
     spot_config& config() noexcept {
         return *config_.get();
     }
