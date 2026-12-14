@@ -223,10 +223,10 @@
 
 细节：[14-indexing-and-apps.md](../features/14-indexing-and-apps.md#f17-l2-索引实现已落地)
 
-### F18 文件索引与监控 `[~]`
+### F18 文件索引与监控 `[x]`
 - [x] 技术路线：自建 MFT + USN，普通权限目录采集，独立内存模糊索引
 - [x] M1：紧凑父子目录、Unicode 候选过滤、前缀快速通道、Top-K、C ABI/RAII
-- [~] M2：NTFS MFT/USN 已编译；目录扫描/变化通知、路径规范化与范围去重已验证；特权卷实测待完成
+- [x] M2：NTFS MFT/USN 已编译并在管理员宿主实测；目录扫描/变化通知、路径规范化与范围去重已验证
 - [x] M3：独立索引线程、快照隔离、恢复与持久化、暂停/恢复/取消、状态
 - [x] M4：默认/自定义目录、渐进文件批次、统一路径 ID、生命周期
 - [x] M5：108 项 Debug/Release 测试；百万合成文件名 Release 基准（见功能文档）
@@ -235,6 +235,7 @@
 - [x] M6：独立特权索引服务与部署（`apps/index_service`，受限命名管道 + 逐用户范围校验）
 - [x] 路径分词匹配、硬链接完整枚举、跨重启 USN 检查点连续恢复
 - [x] 大规模高频更新的分片/增量压实（按根分片，未变化分片零重建、零写入）
+- [x] 按名称排除索引根下的应用数据目录（`Tencent Files` / `xwechat_files` / `WXWork`），扫描、NTFS 与目录通知三条路径统一生效
 
 细节：[18-native-file-search.md](../features/18-native-file-search.md)
 

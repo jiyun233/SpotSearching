@@ -1,6 +1,6 @@
 # F16/F17/F18/F19 索引与应用发现
 
-**状态**：F16、F17、F19 已落地 · F18 除特权卷实测外已落地
+**状态**：F16、F17、F18、F19 均已落地
 对应清单：[todolist](../planning/todolist.md#f16-应用发现与-l1-填充-) ·
 [F17](../planning/todolist.md#f17-sqlite-索引层-x)
 
