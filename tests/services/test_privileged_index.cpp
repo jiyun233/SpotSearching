@@ -21,13 +21,17 @@ using namespace std::chrono_literals;
 TEST(PrivilegedIndexIpc, RequestAndSnapshotCodecsRoundTrip) {
     const std::vector<std::filesystem::path> roots{L"C:\\Users\\测试\\Documents"};
     const std::vector<std::filesystem::path> excluded{L"C:\\Users\\测试\\Documents\\.cache"};
-    const auto request = EncodePrivilegedRequest(roots, excluded);
+    const std::vector<std::wstring> excluded_names{L"Tencent Files", L"xwechat_files"};
+    const auto request = EncodePrivilegedRequest(roots, excluded, excluded_names);
     std::vector<std::filesystem::path> decoded_roots;
     std::vector<std::filesystem::path> decoded_excluded;
-    ASSERT_EQ(DecodePrivilegedRequest(request, decoded_roots, decoded_excluded), SPOT_OK);
+    std::vector<std::wstring> decoded_names;
+    ASSERT_EQ(DecodePrivilegedRequest(request, decoded_roots, decoded_excluded, decoded_names), SPOT_OK);
     ASSERT_EQ(decoded_roots, roots);
     ASSERT_EQ(decoded_excluded, excluded);
-    EXPECT_EQ(DecodePrivilegedRequest(std::span(request).first(request.size() - 1), decoded_roots, decoded_excluded),
+    ASSERT_EQ(decoded_names, excluded_names);
+    EXPECT_EQ(DecodePrivilegedRequest(std::span(request).first(request.size() - 1), decoded_roots, decoded_excluded,
+                                      decoded_names),
               SPOT_ERR_PARSE);
 
     PrivilegedIndexSnapshot snapshot;
@@ -71,7 +75,7 @@ TEST(PrivilegedIndexIpc, ServesSnapshotOverRestrictedPipe) {
     const auto deadline = std::chrono::steady_clock::now() + 60s;
     bool served = false;
     while (std::chrono::steady_clock::now() < deadline) {
-        status = FetchPrivilegedSnapshot({root}, {}, cancel, snapshot, pipe_name.c_str());
+        status = FetchPrivilegedSnapshot({root}, {}, {}, cancel, snapshot, pipe_name.c_str());
         if (status == SPOT_OK && snapshot.status == SPOT_OK) {
             served = true;
             break;
@@ -98,7 +102,8 @@ TEST(PrivilegedIndexIpc, CancelledClientDoesNotConnect) {
     spot::interop::CancelSource cancel;
     cancel.cancel();
     PrivilegedIndexSnapshot snapshot;
-    EXPECT_EQ(FetchPrivilegedSnapshot({L"C:\\Windows"}, {}, cancel, snapshot, L"\\\\.\\pipe\\SpotSearching.Missing"),
-              SPOT_ERR_CANCELLED);
+    EXPECT_EQ(
+        FetchPrivilegedSnapshot({L"C:\\Windows"}, {}, {}, cancel, snapshot, L"\\\\.\\pipe\\SpotSearching.Missing"),
+        SPOT_ERR_CANCELLED);
 }
 } // namespace

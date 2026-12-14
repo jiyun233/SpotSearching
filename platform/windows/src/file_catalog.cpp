@@ -80,6 +80,25 @@ bool Excluded(const std::filesystem::path& path, std::span<const std::filesystem
                        [&](const auto& root) { return Within(normalized.native(), root.native()); });
 }
 
+/* Names are compared case-insensitively because Windows directory names are.
+ * Only a direct child of an index root is considered: a same-named folder
+ * nested deeper is a user directory and stays indexed. */
+bool NoiseName(std::wstring_view name, std::span<const std::wstring> excluded_names) {
+    if (excluded_names.empty()) {
+        return false;
+    }
+    const std::wstring folded = Fold(name);
+    return std::any_of(excluded_names.begin(), excluded_names.end(),
+                       [&](const std::wstring& candidate) { return candidate == folded; });
+}
+
+/* The leading component of a watcher-relative path, e.g. "Tencent Files" for
+ * "Tencent Files\123\nt_qq\...". */
+std::wstring_view FirstComponent(std::wstring_view relative) {
+    const auto separator = relative.find(L'\\');
+    return separator == std::wstring_view::npos ? relative : relative.substr(0, separator);
+}
+
 /* A hard link is identified by (file, parent, name): one file reference can
  * have several directory entries with different parents and names. */
 struct LinkKey {
@@ -116,6 +135,35 @@ std::uint64_t FileReference(const std::filesystem::path& path) {
     return (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32u) | info.nFileIndexLow;
 }
 
+/* File references of the noise directories directly under an index root, so
+ * the NTFS path can prune those subtrees by id instead of by path. */
+std::vector<std::uint64_t> NoiseReferences(const std::filesystem::path& root,
+                                           std::span<const std::wstring> excluded_names) {
+    std::vector<std::uint64_t> ids;
+    if (excluded_names.empty()) {
+        return ids;
+    }
+    WIN32_FIND_DATAW data{};
+    HANDLE finder = FindFirstFileExW((root / L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
+                                     FIND_FIRST_EX_LARGE_FETCH);
+    if (finder == INVALID_HANDLE_VALUE) {
+        return ids;
+    }
+    do {
+        const std::wstring_view name{data.cFileName};
+        if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 || name == L"." || name == L".." ||
+            ReparseDirectory(data.dwFileAttributes) || !NoiseName(name, excluded_names)) {
+            continue;
+        }
+        const std::uint64_t id = FileReference(root / name);
+        if (id != 0) {
+            ids.push_back(id);
+        }
+    } while (FindNextFileW(finder, &data));
+    FindClose(finder);
+    return ids;
+}
+
 struct Watch {
     std::filesystem::path root;
     std::chrono::steady_clock::time_point retry{};
@@ -125,11 +173,13 @@ struct Watch {
     alignas(DWORD) std::array<std::byte, 32768> buffer{};
     bool pending = false;
     std::vector<std::filesystem::path> excluded;
-    explicit Watch(const std::filesystem::path& path, std::vector<std::filesystem::path> exclusions)
+    std::vector<std::wstring> excluded_names;
+    explicit Watch(const std::filesystem::path& path, std::vector<std::filesystem::path> exclusions,
+                   std::vector<std::wstring> noise_names)
         : root(path), directory(CreateFileW(path.c_str(), FILE_LIST_DIRECTORY,
                                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                             OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr)),
-          excluded(std::move(exclusions)) {
+          excluded(std::move(exclusions)), excluded_names(std::move(noise_names)) {
         overlapped.hEvent = event.get();
         Arm();
     }
@@ -187,7 +237,7 @@ struct Watch {
             }
             std::wstring name(record.FileNameLength / sizeof(wchar_t), L'\0');
             std::memcpy(name.data(), buffer.data() + offset + header_size, record.FileNameLength);
-            relevant = !Excluded(root / name, excluded);
+            relevant = !Excluded(root / name, excluded) && !NoiseName(FirstComponent(name), excluded_names);
             if (relevant) {
                 first = name;
             }
@@ -215,8 +265,10 @@ struct Watch {
 };
 
 /* A saved record set only covers the subtrees of the scopes it was exported
- * for, so it may only be resumed for exactly the same scope set. */
-bool SameScopes(const std::vector<std::uint64_t>& saved, const std::unordered_set<std::uint64_t>& current) {
+ * for, pruned by the exclusions in effect at the time. Resuming is valid only
+ * when both sets match exactly; otherwise a whole subtree could be silently
+ * missing (or stale noise kept) without any visible error. */
+bool SameIds(const std::vector<std::uint64_t>& saved, const std::unordered_set<std::uint64_t>& current) {
     if (saved.size() != current.size()) {
         return false;
     }
@@ -543,6 +595,8 @@ struct Volume {
         out.next_usn = next_usn;
         out.scopes.assign(scopes.begin(), scopes.end());
         std::sort(out.scopes.begin(), out.scopes.end());
+        out.excluded.assign(excluded.begin(), excluded.end());
+        std::sort(out.excluded.begin(), out.excluded.end());
         for (const auto& [key, record] : records) {
             (void)key;
             if (InScope(record.file) || InScope(record.parent)) {
@@ -562,7 +616,8 @@ std::uint64_t NameId(std::uint32_t parent, std::string_view name) {
 }
 
 spot_status ScanDirectory(const std::filesystem::path& root, const interop::CancelSource& cancel,
-                          std::span<const std::filesystem::path> excluded, std::vector<FileCatalogEntry>& out) {
+                          std::span<const std::filesystem::path> excluded, std::span<const std::wstring> excluded_names,
+                          std::vector<FileCatalogEntry>& out) {
     const DWORD attributes = GetFileAttributesW(root.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
         (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || Excluded(root, excluded)) {
@@ -594,15 +649,17 @@ spot_status ScanDirectory(const std::filesystem::path& root, const interop::Canc
                 return SPOT_ERR_CANCELLED;
             }
             const std::wstring_view name{data.cFileName};
+            const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             if (name == L"." || name == L".." || ReparseDirectory(data.dwFileAttributes) ||
-                ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && Excluded(directory / name, excluded))) {
+                (folder && Excluded(directory / name, excluded)) ||
+                /* Only a direct child of the index root is treated as noise. */
+                (folder && directory == root && NoiseName(name, excluded_names))) {
                 continue;
             }
             if (out.size() >= UINT32_MAX) {
                 FindClose(finder);
                 return SPOT_ERR_BUFFER_TOO_SMALL;
             }
-            const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             const std::string utf8 = ToUtf8(name);
             const auto ordinal = static_cast<std::uint32_t>(out.size());
             out.push_back({NameId(parent, utf8), parent, folder ? SPOT_ITEM_FOLDER : SPOT_ITEM_FILE, utf8,
@@ -716,7 +773,7 @@ bool IsUsnCheckpointValid(UsnCheckpoint checkpoint, std::uint64_t current_journa
 
 namespace {
 constexpr char kUsnStateMagic[8] = {'S', 'P', 'O', 'T', 'U', 'S', 'N', '1'};
-constexpr std::uint32_t kUsnStateVersion = 2;
+constexpr std::uint32_t kUsnStateVersion = 3;
 constexpr std::size_t kUsnStateMaxText = 32768;
 
 void AppendBytes(std::vector<std::byte>& out, const void* data, std::size_t size) {
@@ -781,6 +838,10 @@ bool EncodeUsnState(const std::vector<UsnStateVolume>& volumes, std::vector<std:
         for (const std::uint64_t scope : volume.scopes) {
             AppendU64(out, scope);
         }
+        AppendU64(out, static_cast<std::uint64_t>(volume.excluded.size()));
+        for (const std::uint64_t excluded : volume.excluded) {
+            AppendU64(out, excluded);
+        }
         AppendU64(out, static_cast<std::uint64_t>(volume.records.size()));
         for (const auto& record : volume.records) {
             if (!ValidUsnName(record.name)) {
@@ -839,6 +900,18 @@ spot_status DecodeUsnState(std::span<const std::byte> bytes, std::vector<UsnStat
             }
             volume.scopes.push_back(scope);
         }
+        std::uint64_t excluded_count = 0;
+        if (!reader.U64(excluded_count) || excluded_count > bytes.size() / 8u) {
+            return SPOT_ERR_PARSE;
+        }
+        volume.excluded.reserve(static_cast<std::size_t>(excluded_count));
+        for (std::uint64_t e = 0; e < excluded_count; ++e) {
+            std::uint64_t excluded = 0;
+            if (!reader.U64(excluded)) {
+                return SPOT_ERR_PARSE;
+            }
+            volume.excluded.push_back(excluded);
+        }
         std::uint64_t record_count = 0;
         if (!reader.U64(record_count) || record_count > bytes.size() / 16u) {
             return SPOT_ERR_PARSE;
@@ -870,6 +943,7 @@ struct FileCatalog::Impl {
     using Children = std::unordered_map<std::uint64_t, std::vector<const UsnRecord*>>;
     std::vector<std::filesystem::path> directories;
     std::vector<std::filesystem::path> excluded;
+    std::vector<std::wstring> excluded_names;
     std::map<std::wstring, std::unique_ptr<Volume>> volumes;
     std::vector<std::unique_ptr<Watch>> watches;
     std::filesystem::path state_file;
@@ -920,7 +994,7 @@ struct FileCatalog::Impl {
             if (Excluded(directory, excluded)) {
                 continue;
             }
-            watches.push_back(std::make_unique<Watch>(directory, excluded));
+            watches.push_back(std::make_unique<Watch>(directory, excluded, excluded_names));
             if (!try_ntfs || directory.native().starts_with(L"\\\\")) {
                 continue;
             }
@@ -934,6 +1008,9 @@ struct FileCatalog::Impl {
             const auto id = FileReference(directory);
             if (id != 0) {
                 volume->scopes.insert(id);
+            }
+            for (const std::uint64_t noise : NoiseReferences(directory, excluded_names)) {
+                volume->excluded.insert(noise);
             }
         }
         if (try_ntfs) {
@@ -966,10 +1043,14 @@ struct FileCatalog::Impl {
             }
             bool resumed = false;
             const auto found = loaded.find(key);
-            if (found != loaded.end() && !SameScopes(found->second.scopes, volume->scopes)) {
+            if (found != loaded.end() && !SameIds(found->second.scopes, volume->scopes)) {
                 /* Records are only kept inside the scopes they were exported for;
                  * resuming with a different scope set would drop whole subtrees. */
                 SPOT_LOG_INFO("USN 状态作用域已变化，重新枚举卷 %s", ToUtf8(key).c_str());
+            } else if (found != loaded.end() && !SameIds(found->second.excluded, volume->excluded)) {
+                /* A different exclusion set means a different set of subtrees was
+                 * pruned; a resume would silently keep or drop whole trees. */
+                SPOT_LOG_INFO("USN 状态排除集已变化，重新枚举卷 %s", ToUtf8(key).c_str());
             } else if (found != loaded.end() &&
                        IsUsnCheckpointValid({found->second.journal_id, found->second.next_usn}, journal.UsnJournalID,
                                             journal.FirstUsn, journal.LowestValidUsn, journal.NextUsn)) {
@@ -1048,12 +1129,19 @@ struct FileCatalog::Impl {
 };
 
 FileCatalog::FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs,
-                         std::vector<std::filesystem::path> excluded, std::filesystem::path usn_state_file)
+                         std::vector<std::filesystem::path> excluded, std::filesystem::path usn_state_file,
+                         std::vector<std::wstring> excluded_names)
     : impl_(std::make_unique<Impl>()) {
     impl_->directories = NormalizeIndexDirectories(std::move(directories));
     impl_->try_ntfs = try_ntfs;
     impl_->excluded = NormalizeIndexDirectories(std::move(excluded));
     impl_->state_file = std::move(usn_state_file);
+    /* Folded once so every later comparison is a plain equality check. */
+    for (auto& name : excluded_names) {
+        if (!name.empty()) {
+            impl_->excluded_names.push_back(Fold(name));
+        }
+    }
 }
 FileCatalog::~FileCatalog() = default;
 
@@ -1150,7 +1238,7 @@ spot_status FileCatalog::Collect(const interop::CancelSource& cancel, std::vecto
         }
         const auto found = impl_->volumes.find(directory.root_path().native());
         const spot_status status = found == impl_->volumes.end()
-                                       ? ScanDirectory(directory, cancel, impl_->excluded, out)
+                                       ? ScanDirectory(directory, cancel, impl_->excluded, impl_->excluded_names, out)
                                        : impl_->AppendNtfs(children.at(found->first), directory, cancel, out);
         if (status != SPOT_OK) {
             out.clear();

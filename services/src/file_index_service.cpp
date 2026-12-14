@@ -68,6 +68,15 @@ bool Within(const std::wstring& path, const std::wstring& root) {
                             (root.ends_with(L"\\") || path[root.size()] == L'\\'));
 }
 
+/* Ordinal comparison: directory names are case-insensitive but must not be
+ * subject to the current locale's collation. */
+bool NameMatches(std::wstring_view name, const std::vector<std::wstring>& candidates) {
+    return std::any_of(candidates.begin(), candidates.end(), [&](const std::wstring& candidate) {
+        return CompareStringOrdinal(name.data(), static_cast<int>(name.size()), candidate.data(),
+                                    static_cast<int>(candidate.size()), TRUE) == CSTR_EQUAL;
+    });
+}
+
 std::string ShardId(const std::string& root) {
     const std::uint64_t hash = HashBytes(kFnvOffset, root.data(), root.size());
     char buffer[17]{};
@@ -88,10 +97,12 @@ std::filesystem::path ShardCachePath(const FileIndexOptions& options, const std:
 }
 
 /* A cached shard is only accepted when it contains exactly this root and no
- * entry beneath an excluded directory. */
+ * entry beneath an excluded directory or a noise directory. */
 bool ShardMatchesScope(const interop::FileIndex& index, const FileIndexOptions& options, const std::string& root) {
     std::size_t roots = 0;
     bool root_ok = false;
+    const bool check_paths = !options.excluded_directories.empty() || !options.excluded_names.empty();
+    const std::wstring root_native = platform::FromUtf8(root);
     for (std::size_t i = 0; i < index.size(); ++i) {
         spot_file_entry entry{};
         if (index.entry(static_cast<std::uint32_t>(i), entry) != SPOT_OK) {
@@ -101,7 +112,7 @@ bool ShardMatchesScope(const interop::FileIndex& index, const FileIndexOptions& 
             ++roots;
             root_ok = interop::View(entry.name) == root;
         }
-        if (entry.kind == SPOT_ITEM_FOLDER && !options.excluded_directories.empty()) {
+        if (entry.kind == SPOT_ITEM_FOLDER && check_paths) {
             std::size_t required = 0;
             index.path(static_cast<std::uint32_t>(i), {}, required);
             std::string text(required, '\0');
@@ -112,6 +123,18 @@ bool ShardMatchesScope(const interop::FileIndex& index, const FileIndexOptions& 
             const auto path = platform::NormalizeFilePath(platform::FromUtf8(text));
             for (const auto& excluded : options.excluded_directories) {
                 if (Within(path.native(), excluded.native())) {
+                    return false;
+                }
+            }
+            /* Noise directories are direct children of the root; the directory
+             * itself is present whenever its contents are. */
+            const std::wstring& native = path.native();
+            if (!options.excluded_names.empty() && native.size() > root_native.size() &&
+                native.starts_with(root_native) && native[root_native.size()] == L'\\') {
+                const std::wstring_view rest = std::wstring_view{native}.substr(root_native.size() + 1);
+                const auto separator = rest.find(L'\\');
+                const std::wstring_view first = separator == std::wstring_view::npos ? rest : rest.substr(0, separator);
+                if (NameMatches(first, options.excluded_names)) {
                     return false;
                 }
             }
@@ -486,9 +509,9 @@ void FileIndexService::Run() {
             if (!catalog) {
                 /* When the privileged service is expected, the local catalog only
                  * watches directories for changes; enumeration comes from the service. */
-                catalog =
-                    std::make_unique<platform::FileCatalog>(options.directories, options.try_ntfs && !expect_service,
-                                                            options.excluded_directories, options.usn_state_file);
+                catalog = std::make_unique<platform::FileCatalog>(
+                    options.directories, options.try_ntfs && !expect_service, options.excluded_directories,
+                    options.usn_state_file, options.excluded_names);
             }
             if (restore && !options.cache_file.empty()) {
                 restore = false;
@@ -555,13 +578,14 @@ void FileIndexService::Run() {
             bool used_service = false;
             const auto restore_local_catalog = [&] {
                 catalog = std::make_unique<platform::FileCatalog>(options.directories, options.try_ntfs,
-                                                                  options.excluded_directories, options.usn_state_file);
+                                                                  options.excluded_directories, options.usn_state_file,
+                                                                  options.excluded_names);
             };
             if (expect_service) {
                 if (!service_checked || service_available) {
                     platform::PrivilegedIndexSnapshot remote;
                     const spot_status remote_status = platform::FetchPrivilegedSnapshot(
-                        options.directories, options.excluded_directories, *cancel, remote);
+                        options.directories, options.excluded_directories, options.excluded_names, *cancel, remote);
                     if (remote_status == SPOT_ERR_CANCELLED) {
                         continue;
                     }

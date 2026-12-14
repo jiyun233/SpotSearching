@@ -211,12 +211,74 @@ TEST_F(FileCatalogTest, EnumeratesAllHardLinksThroughDirectoryWalk) {
     EXPECT_EQ(count, 2);
 }
 
+/* Application data trees under an index root are skipped by name. Only a direct
+ * child matches: a same-named folder nested deeper is a user directory. */
+TEST_F(FileCatalogTest, SkipsNoiseDirectoriesOnlyDirectlyUnderRoot) {
+    std::filesystem::create_directories(root / L"Tencent Files" / L"123" / L"nt_qq");
+    std::filesystem::create_directories(root / L"sub" / L"Tencent Files");
+    std::filesystem::create_directories(root / L"tencent files-other");
+    std::ofstream(root / L"Tencent Files" / L"123" / L"nt_qq" / L"cache.dat") << "noise";
+    std::ofstream(root / L"sub" / L"Tencent Files" / L"nested.txt") << "kept";
+    std::ofstream(root / L"tencent files-other" / L"sibling.txt") << "kept";
+    std::ofstream(root / L"visible.txt") << "kept";
+    spot::interop::CancelSource cancel;
+    /* The configured name is deliberately lower case to pin case-insensitivity. */
+    FileCatalog catalog({root}, false, {}, {}, {L"tencent files"});
+    std::vector<FileCatalogEntry> entries;
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    const auto has = [&](std::string_view name) {
+        return std::any_of(entries.begin(), entries.end(), [&](const auto& entry) { return entry.name == name; });
+    };
+    EXPECT_TRUE(has("visible.txt"));
+    EXPECT_TRUE(has("nested.txt"));
+    EXPECT_TRUE(has("sibling.txt"));
+    EXPECT_FALSE(has("cache.dat"));
+    EXPECT_FALSE(has("123"));
+    EXPECT_FALSE(has("nt_qq"));
+}
+
+/* Writes inside a noise directory must not make the index dirty, otherwise the
+ * chat caches that motivated the exclusion would still force a rebuild. */
+TEST_F(FileCatalogTest, IgnoresNotificationsInsideNoiseDirectories) {
+    std::filesystem::create_directories(root / L"xwechat_files" / L"wxid");
+    std::ofstream(root / L"xwechat_files" / L"wxid" / L"session.db") << "one";
+    spot::interop::CancelSource cancel;
+    FileCatalog catalog({root}, false, {}, {}, {L"xwechat_files"});
+    std::vector<FileCatalogEntry> entries;
+    ASSERT_EQ(catalog.Collect(cancel, entries), SPOT_OK);
+    bool changed = false;
+    ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+    for (int i = 0; i < 30; ++i) {
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        ASSERT_FALSE(changed);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::ofstream(root / L"xwechat_files" / L"wxid" / L"session.db") << "rewritten";
+    std::ofstream(root / L"xwechat_files" / L"wxid" / L"thumb.jpg") << "new";
+    for (int i = 0; i < 30; ++i) {
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        ASSERT_FALSE(changed);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    /* A write outside the noise tree still has to be reported. */
+    std::ofstream(root / L"real.txt") << "visible";
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!changed && std::chrono::steady_clock::now() < deadline) {
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        if (!changed) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    EXPECT_TRUE(changed);
+}
+
 TEST(FileCatalogState, EncodesAndDecodesScopedUsnState) {
     std::vector<UsnStateVolume> states(1);
     states[0].root = L"c:\\";
     states[0].journal_id = 42;
     states[0].next_usn = 900;
     states[0].scopes = {5, 77};
+    states[0].excluded = {31, 32};
     states[0].records.push_back({10, 5, 0x20, L"folder"});
     states[0].records.push_back({11, 10, 0, L"报告.txt"});
     std::vector<std::byte> bytes;
@@ -228,6 +290,7 @@ TEST(FileCatalogState, EncodesAndDecodesScopedUsnState) {
     EXPECT_EQ(decoded[0].journal_id, 42u);
     EXPECT_EQ(decoded[0].next_usn, 900);
     EXPECT_EQ(decoded[0].scopes, states[0].scopes);
+    EXPECT_EQ(decoded[0].excluded, states[0].excluded);
     ASSERT_EQ(decoded[0].records.size(), 2u);
     EXPECT_EQ(decoded[0].records[1].name, L"报告.txt");
 
@@ -237,6 +300,24 @@ TEST(FileCatalogState, EncodesAndDecodesScopedUsnState) {
 
     states[0].records.push_back({12, 10, 0, L"bad/name"});
     EXPECT_FALSE(EncodeUsnState(states, bytes));
+}
+
+/* A state file written by an older format must be rejected rather than
+ * misread: the record layout changed when the exclusion set was added. */
+TEST(FileCatalogState, RejectsStateFromOlderFormatVersion) {
+    std::vector<UsnStateVolume> states(1);
+    states[0].root = L"c:\\";
+    states[0].journal_id = 42;
+    states[0].next_usn = 900;
+    states[0].scopes = {5};
+    states[0].records.push_back({10, 5, 0x20, L"folder"});
+    std::vector<std::byte> bytes;
+    ASSERT_TRUE(EncodeUsnState(states, bytes));
+    /* Version sits right after the 8-byte magic. */
+    std::uint32_t stale = 2;
+    std::memcpy(bytes.data() + 8, &stale, sizeof(stale));
+    std::vector<UsnStateVolume> decoded;
+    EXPECT_EQ(DecodeUsnState(bytes, decoded), SPOT_ERR_UNSUPPORTED);
 }
 
 TEST_F(FileCatalogTest, NtfsVolumeResumeAcrossRestartWhenElevated) {

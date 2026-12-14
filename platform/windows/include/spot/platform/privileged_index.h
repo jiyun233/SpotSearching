@@ -23,7 +23,7 @@ namespace spot::platform {
 
 inline constexpr const wchar_t* kPrivilegedIndexPipeName = L"\\\\.\\pipe\\SpotSearching.IndexService";
 inline constexpr const wchar_t* kPrivilegedIndexServiceName = L"SpotSearchingIndexService";
-inline constexpr std::uint32_t kPrivilegedIndexProtocolVersion = 1;
+inline constexpr std::uint32_t kPrivilegedIndexProtocolVersion = 2;
 
 struct PrivilegedIndexSnapshot {
     std::uint32_t status = 0; /* spot_status */
@@ -33,16 +33,20 @@ struct PrivilegedIndexSnapshot {
 
 /* Frame codecs are exposed so the wire format can be unit tested without a pipe. */
 std::vector<std::byte> EncodePrivilegedRequest(const std::vector<std::filesystem::path>& roots,
-                                               const std::vector<std::filesystem::path>& excluded);
+                                               const std::vector<std::filesystem::path>& excluded,
+                                               const std::vector<std::wstring>& excluded_names);
 spot_status DecodePrivilegedRequest(std::span<const std::byte> payload, std::vector<std::filesystem::path>& roots,
-                                    std::vector<std::filesystem::path>& excluded);
+                                    std::vector<std::filesystem::path>& excluded,
+                                    std::vector<std::wstring>& excluded_names);
 std::vector<std::byte> EncodePrivilegedSnapshot(const PrivilegedIndexSnapshot& snapshot);
 spot_status DecodePrivilegedSnapshot(std::span<const std::byte> payload, PrivilegedIndexSnapshot& out);
 
 /* Client side. Returns SPOT_ERR_NOT_FOUND when the service is not running,
- * SPOT_ERR_UNSUPPORTED when the peer protocol/version does not match. */
+ * SPOT_ERR_UNSUPPORTED when the peer protocol/version does not match.
+ * excluded_names only narrows the result, so the service may apply it as sent. */
 spot_status FetchPrivilegedSnapshot(const std::vector<std::filesystem::path>& roots,
                                     const std::vector<std::filesystem::path>& excluded,
+                                    const std::vector<std::wstring>& excluded_names,
                                     const interop::CancelSource& cancel, PrivilegedIndexSnapshot& out,
                                     const wchar_t* pipe_name = kPrivilegedIndexPipeName);
 

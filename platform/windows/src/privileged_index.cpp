@@ -83,6 +83,36 @@ bool DecodePathList(Reader& reader, std::vector<std::filesystem::path>& paths) {
     return true;
 }
 
+void AppendNameList(std::vector<std::byte>& out, const std::vector<std::wstring>& names) {
+    AppendU32(out, static_cast<std::uint32_t>(names.size()));
+    for (const std::wstring& name : names) {
+        AppendU32(out, static_cast<std::uint32_t>(name.size()));
+        AppendBytes(out, name.data(), name.size() * sizeof(wchar_t));
+    }
+}
+
+bool DecodeNameList(Reader& reader, std::vector<std::wstring>& names) {
+    std::uint32_t count = 0;
+    if (!reader.U32(count) || count > 4096) {
+        return false;
+    }
+    names.clear();
+    names.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        std::uint32_t length = 0;
+        if (!reader.U32(length) || length == 0 || length > 32767) {
+            return false;
+        }
+        std::wstring text(length, L'\0');
+        if (!reader.Take(text.data(), length * sizeof(wchar_t)) ||
+            text.find(static_cast<wchar_t>(0)) != std::wstring::npos) {
+            return false;
+        }
+        names.push_back(std::move(text));
+    }
+    return true;
+}
+
 bool IsLocalDrivePath(const std::filesystem::path& path) {
     const std::wstring& text = path.native();
     return text.size() >= 3 && ((text[0] >= L'A' && text[0] <= L'Z') || (text[0] >= L'a' && text[0] <= L'z')) &&
@@ -165,11 +195,12 @@ std::filesystem::path ServiceStateFile() {
 
 PrivilegedIndexSnapshot BuildSnapshot(const std::vector<std::filesystem::path>& roots,
                                       const std::vector<std::filesystem::path>& excluded,
+                                      const std::vector<std::wstring>& excluded_names,
                                       const std::filesystem::path& state_file) {
     PrivilegedIndexSnapshot snapshot;
     interop::CancelSource cancel;
     const auto started = std::chrono::steady_clock::now();
-    FileCatalog catalog(roots, true, excluded, state_file);
+    FileCatalog catalog(roots, true, excluded, state_file, excluded_names);
     std::vector<FileCatalogEntry> entries;
     const spot_status status = catalog.Collect(cancel, entries);
     if (status == SPOT_OK) {
@@ -181,9 +212,10 @@ PrivilegedIndexSnapshot BuildSnapshot(const std::vector<std::filesystem::path>& 
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
     SPOT_LOG_INFO(
-        "index service snapshot: roots=%zu excluded=%zu entries=%zu ntfs_volumes=%zu status=%s elapsed_ms=%lld",
-        roots.size(), excluded.size(), entries.size(), catalog.ntfs_volume_count(), spot_status_name(status),
-        static_cast<long long>(elapsed));
+        "index service snapshot: roots=%zu excluded=%zu excluded_names=%zu entries=%zu ntfs_volumes=%zu status=%s "
+        "elapsed_ms=%lld",
+        roots.size(), excluded.size(), excluded_names.size(), entries.size(), catalog.ntfs_volume_count(),
+        spot_status_name(status), static_cast<long long>(elapsed));
     snapshot.status = static_cast<std::uint32_t>(status);
     if (status == SPOT_OK) {
         std::uint64_t hash = 1469598103934665603ull;
@@ -316,17 +348,21 @@ class PipeConnection {
 } // namespace
 
 std::vector<std::byte> EncodePrivilegedRequest(const std::vector<std::filesystem::path>& roots,
-                                               const std::vector<std::filesystem::path>& excluded) {
+                                               const std::vector<std::filesystem::path>& excluded,
+                                               const std::vector<std::wstring>& excluded_names) {
     std::vector<std::byte> out;
     AppendPathList(out, roots);
     AppendPathList(out, excluded);
+    AppendNameList(out, excluded_names);
     return out;
 }
 
 spot_status DecodePrivilegedRequest(std::span<const std::byte> payload, std::vector<std::filesystem::path>& roots,
-                                    std::vector<std::filesystem::path>& excluded) {
+                                    std::vector<std::filesystem::path>& excluded,
+                                    std::vector<std::wstring>& excluded_names) {
     Reader reader{payload};
-    if (!DecodePathList(reader, roots) || !DecodePathList(reader, excluded) || reader.position != payload.size()) {
+    if (!DecodePathList(reader, roots) || !DecodePathList(reader, excluded) ||
+        !DecodeNameList(reader, excluded_names) || reader.position != payload.size()) {
         return SPOT_ERR_PARSE;
     }
     return SPOT_OK;
@@ -397,6 +433,7 @@ spot_status DecodePrivilegedSnapshot(std::span<const std::byte> payload, Privile
 
 spot_status FetchPrivilegedSnapshot(const std::vector<std::filesystem::path>& roots,
                                     const std::vector<std::filesystem::path>& excluded,
+                                    const std::vector<std::wstring>& excluded_names,
                                     const interop::CancelSource& cancel, PrivilegedIndexSnapshot& out,
                                     const wchar_t* pipe_name) {
     out = {};
@@ -406,7 +443,7 @@ spot_status FetchPrivilegedSnapshot(const std::vector<std::filesystem::path>& ro
     if (roots.empty()) {
         return SPOT_ERR_INVALID_ARGUMENT;
     }
-    const std::vector<std::byte> payload = EncodePrivilegedRequest(roots, excluded);
+    const std::vector<std::byte> payload = EncodePrivilegedRequest(roots, excluded, excluded_names);
     if (payload.size() > kMaxRequestPayload) {
         return SPOT_ERR_BUFFER_TOO_SMALL;
     }
@@ -533,8 +570,9 @@ spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* p
                     if (request_size == 0 || connection.Read(request.data(), request_size, &stop)) {
                         std::vector<std::filesystem::path> roots;
                         std::vector<std::filesystem::path> excluded;
+                        std::vector<std::wstring> excluded_names;
                         PrivilegedIndexSnapshot snapshot;
-                        const spot_status decoded = DecodePrivilegedRequest(request, roots, excluded);
+                        const spot_status decoded = DecodePrivilegedRequest(request, roots, excluded, excluded_names);
                         if (decoded != SPOT_OK) {
                             snapshot.status = static_cast<std::uint32_t>(decoded);
                         } else if (roots.empty()) {
@@ -545,7 +583,7 @@ spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* p
                         } else if (!ClientCanListRoots(connection.handle(), roots)) {
                             snapshot.status = static_cast<std::uint32_t>(SPOT_ERR_UNSUPPORTED);
                         } else {
-                            snapshot = BuildSnapshot(roots, excluded, checkpoint);
+                            snapshot = BuildSnapshot(roots, excluded, excluded_names, checkpoint);
                         }
                         const std::vector<std::byte> payload = EncodePrivilegedSnapshot(snapshot);
                         if (payload.size() <= kMaxPayload) {

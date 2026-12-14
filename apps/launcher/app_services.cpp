@@ -230,6 +230,12 @@ void AppServices::StartFileIndexing() {
     options.cache_file = paths_->FileIndexFile();
     options.usn_state_file = paths_->FileIndexStateFile();
     options.excluded_directories = {paths_->root};
+    /* Chat clients keep their entire data tree under the user documents folder
+     * and rewrite thumbnails and message databases constantly. Measured on this
+     * machine those three directories hold 98.9% of the indexed files and caused
+     * a full rebuild every few seconds, while their contents are hash-named
+     * caches no one would search for. */
+    options.excluded_names = {L"Tencent Files", L"xwechat_files", L"WXWork"};
     files_ = std::make_shared<spot::services::FileIndexService>(std::move(options));
     coordinator_->SetFileSource(files_);
     const auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();

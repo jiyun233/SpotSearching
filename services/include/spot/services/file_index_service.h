@@ -19,6 +19,9 @@ struct FileIndexOptions {
     std::filesystem::path cache_file;
     bool try_ntfs = true;
     std::vector<std::filesystem::path> excluded_directories;
+    /* Directory names skipped when directly under an index root: application
+     * data trees that churn constantly without being searchable content. */
+    std::vector<std::wstring> excluded_names;
     std::filesystem::path usn_state_file;
     bool use_privileged_service = true;
 };

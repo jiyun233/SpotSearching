@@ -58,6 +58,9 @@ struct UsnStateVolume {
      * scopes match the requested ones exactly; otherwise the volume must be
      * enumerated again instead of silently returning an incomplete tree. */
     std::vector<std::uint64_t> scopes;
+    /* Excluded file references the record set was pruned with. Changing the
+     * exclusion set changes which subtrees are kept, so it must match too. */
+    std::vector<std::uint64_t> excluded;
     std::vector<UsnStateRecord> records;
 };
 bool EncodeUsnState(const std::vector<UsnStateVolume>& volumes, std::vector<std::byte>& out);
@@ -71,8 +74,13 @@ spot_status ParseUsnRecords(std::span<const std::byte> buffer, std::vector<UsnRe
  * between updates; destructor cancels and drains pending directory IO. */
 class FileCatalog {
   public:
+    /* excluded_names are directory names skipped when they appear directly
+     * under an index root. Application data trees (chat caches, browser
+     * profiles) churn constantly and would otherwise force a full rebuild on
+     * every write while adding nothing a user would search for. */
     explicit FileCatalog(std::vector<std::filesystem::path> directories, bool try_ntfs = true,
-                         std::vector<std::filesystem::path> excluded = {}, std::filesystem::path usn_state_file = {});
+                         std::vector<std::filesystem::path> excluded = {}, std::filesystem::path usn_state_file = {},
+                         std::vector<std::wstring> excluded_names = {});
     ~FileCatalog();
     FileCatalog(const FileCatalog&) = delete;
     FileCatalog& operator=(const FileCatalog&) = delete;
