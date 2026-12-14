@@ -2,128 +2,20 @@
 
 #include <yyjson.h>
 
-#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
-#include "spot/common/log.h"
+#include "spot/services/llm_json.h"
 
 namespace spot::services {
-namespace {
-
-constexpr auto kCancelSlice = std::chrono::milliseconds{25};
-
-std::string JoinUrl(std::string_view base, std::string_view path) {
-    std::string url(base);
-    while (!url.empty() && url.back() == '/') {
-        url.pop_back();
-    }
-    url += '/';
-    url += path;
-    return url;
-}
-
-bool SleepCancelable(std::chrono::milliseconds delay, const interop::CancelSource& cancel) {
-    const auto deadline = std::chrono::steady_clock::now() + delay;
-    while (std::chrono::steady_clock::now() < deadline) {
-        if (cancel.cancelled()) {
-            return false;
-        }
-        std::this_thread::sleep_for(kCancelSlice);
-    }
-    return !cancel.cancelled();
-}
-
-spot_status MapHttpStatus(int http_status) noexcept {
-    if (http_status >= 200 && http_status < 300) {
-        return SPOT_OK;
-    }
-    if (http_status == 404) {
-        return SPOT_ERR_NOT_FOUND;
-    }
-    if (http_status == 400 || http_status == 401 || http_status == 403 || http_status == 422) {
-        return SPOT_ERR_INVALID_ARGUMENT;
-    }
-    return SPOT_ERR_IO;
-}
-
-bool IsRetryableHttp(int http_status) noexcept {
-    return http_status == 408 || http_status == 429 || http_status >= 500;
-}
-
-class JsonWriter {
-  public:
-    JsonWriter() noexcept : doc_(yyjson_mut_doc_new(nullptr)) {}
-    ~JsonWriter() {
-        if (doc_ != nullptr) {
-            yyjson_mut_doc_free(doc_);
-        }
-    }
-
-    JsonWriter(const JsonWriter&) = delete;
-    JsonWriter& operator=(const JsonWriter&) = delete;
-
-    bool valid() const noexcept {
-        return doc_ != nullptr;
-    }
-
-    yyjson_mut_doc* doc() const noexcept {
-        return doc_;
-    }
-
-    std::string Write() const {
-        if (doc_ == nullptr) {
-            return {};
-        }
-        char* text = yyjson_mut_write(doc_, 0, nullptr);
-        if (text == nullptr) {
-            return {};
-        }
-        std::string out(text);
-        std::free(text);
-        return out;
-    }
-
-  private:
-    yyjson_mut_doc* doc_ = nullptr;
-};
-
-class JsonReader {
-  public:
-    explicit JsonReader(std::string_view json) : buffer_(json) {
-        yyjson_read_err error{};
-        doc_ = yyjson_read_opts(buffer_.data(), buffer_.size(), 0, nullptr, &error);
-    }
-
-    ~JsonReader() {
-        if (doc_ != nullptr) {
-            yyjson_doc_free(doc_);
-        }
-    }
-
-    JsonReader(const JsonReader&) = delete;
-    JsonReader& operator=(const JsonReader&) = delete;
-
-    yyjson_val* root() const noexcept {
-        return doc_ != nullptr ? yyjson_doc_get_root(doc_) : nullptr;
-    }
-
-  private:
-    std::string buffer_;
-    yyjson_doc* doc_ = nullptr;
-};
-
-} // namespace
 
 std::string BuildChatRequestBody(const AiChatRequest& request) {
-    JsonWriter writer;
+    LlmJsonWriter writer;
     if (!writer.valid()) {
         return {};
     }
@@ -160,7 +52,7 @@ std::string BuildChatRequestBody(const AiChatRequest& request) {
 }
 
 std::string BuildEmbeddingRequestBody(const AiEmbeddingRequest& request) {
-    JsonWriter writer;
+    LlmJsonWriter writer;
     if (!writer.valid()) {
         return {};
     }
@@ -190,7 +82,7 @@ spot_status ParseChatResponse(std::string_view json, AiChatResult& out) {
     out.text.clear();
     out.finish_reason.clear();
 
-    JsonReader reader(json);
+    LlmJsonReader reader(json);
     yyjson_val* root = reader.root();
     if (!yyjson_is_obj(root)) {
         return SPOT_ERR_PARSE;
@@ -222,7 +114,7 @@ spot_status ParseEmbeddingResponse(std::string_view json, AiEmbeddingResult& out
     out.status = SPOT_ERR_PARSE;
     out.vectors.clear();
 
-    JsonReader reader(json);
+    LlmJsonReader reader(json);
     yyjson_val* root = reader.root();
     if (!yyjson_is_obj(root)) {
         return SPOT_ERR_PARSE;
@@ -279,81 +171,25 @@ spot_status ParseEmbeddingResponse(std::string_view json, AiEmbeddingResult& out
 OpenAiCompatibleProvider::OpenAiCompatibleProvider(OpenAiProviderOptions options,
                                                    std::shared_ptr<platform::HttpClient> http,
                                                    std::shared_ptr<platform::CredentialStore> credentials)
-    : options_(std::move(options)), http_(std::move(http)), credentials_(std::move(credentials)) {}
+    : options_(std::move(options)), transport_(std::move(http), std::move(credentials),
+                                               LlmTransportOptions{.timeout = options_.timeout,
+                                                                   .max_retries = options_.max_retries,
+                                                                   .retry_backoff = options_.retry_backoff}) {}
 
 std::chrono::milliseconds OpenAiCompatibleProvider::EffectiveTimeout(
     std::chrono::milliseconds requested) const noexcept {
-    if (requested.count() <= 0) {
-        return options_.timeout;
-    }
-    if (options_.timeout.count() <= 0) {
-        return requested;
-    }
-    return std::min(requested, options_.timeout);
+    return transport_.EffectiveTimeout(requested);
 }
 
 spot_status OpenAiCompatibleProvider::Send(const std::string& path, const std::string& body,
                                            std::chrono::milliseconds timeout, const interop::CancelSource& cancel,
                                            std::string& response_body) {
-    if (http_ == nullptr || options_.base_url.empty()) {
+    if (options_.base_url.empty()) {
         return SPOT_ERR_INVALID_ARGUMENT;
     }
-
-    platform::HttpRequest request;
-    request.method = "POST";
-    request.url = JoinUrl(options_.base_url, path);
-    request.body = body;
-    request.timeout = timeout.count() > 0 ? timeout : options_.timeout;
-    request.headers.emplace_back("Content-Type", "application/json");
-    request.headers.emplace_back("Accept", "application/json");
-
-    if (!options_.credential_target.empty()) {
-        if (credentials_ == nullptr) {
-            return SPOT_ERR_NOT_FOUND;
-        }
-        platform::Credential credential;
-        const spot_status status = credentials_->Read(options_.credential_target, credential);
-        if (status != SPOT_OK) {
-            return status;
-        }
-        request.headers.emplace_back("Authorization", "Bearer " + credential.secret);
-    }
-
-    const std::uint32_t attempts = options_.max_retries + 1;
-    spot_status last = SPOT_ERR_INTERNAL;
-    for (std::uint32_t attempt = 0; attempt < attempts; ++attempt) {
-        if (cancel.cancelled()) {
-            return SPOT_ERR_CANCELLED;
-        }
-        if (attempt > 0 && !SleepCancelable(options_.retry_backoff * attempt, cancel)) {
-            return SPOT_ERR_CANCELLED;
-        }
-
-        const platform::HttpResponse response = http_->Send(request, &cancel);
-        if (response.status != SPOT_OK) {
-            if (response.status == SPOT_ERR_CANCELLED) {
-                return SPOT_ERR_CANCELLED;
-            }
-            last = response.status;
-            if (response.status == SPOT_ERR_IO && attempt + 1 < attempts) {
-                continue;
-            }
-            return response.status;
-        }
-
-        const spot_status mapped = MapHttpStatus(response.http_status);
-        if (mapped == SPOT_OK) {
-            response_body = response.body;
-            return SPOT_OK;
-        }
-        last = mapped;
-        if (IsRetryableHttp(response.http_status) && attempt + 1 < attempts) {
-            continue;
-        }
-        SPOT_LOG_WARN("ai provider %s rejected request: http %d", options_.id.c_str(), response.http_status);
-        return mapped;
-    }
-    return last;
+    return transport_.Post(JoinLlmUrl(options_.base_url, path), body, options_.credential_target,
+                           LlmAuthHeader{.header = "Authorization", .prefix = "Bearer "}, {}, timeout, cancel,
+                           response_body);
 }
 
 AiChatResult OpenAiCompatibleProvider::Chat(const AiChatRequest& request, const interop::CancelSource& cancel) {

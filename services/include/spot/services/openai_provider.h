@@ -10,6 +10,7 @@
 #include "spot/platform/credential_store.h"
 #include "spot/platform/http_client.h"
 #include "spot/services/ai_provider.h"
+#include "spot/services/llm_transport.h"
 
 /*
  * OpenAI 兼容 Provider：云端端点与本地 llama.cpp sidecar 共用同一实现，
@@ -60,8 +61,7 @@ class OpenAiCompatibleProvider final : public AiProvider {
     std::chrono::milliseconds EffectiveTimeout(std::chrono::milliseconds requested) const noexcept;
 
     OpenAiProviderOptions options_;
-    std::shared_ptr<platform::HttpClient> http_;
-    std::shared_ptr<platform::CredentialStore> credentials_;
+    LlmTransport transport_;
 };
 
 /* 纯函数：请求体构造与响应解析，测试直接覆盖，不需要网络。 */

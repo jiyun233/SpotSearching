@@ -4,21 +4,28 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <winrt/Windows.Foundation.h>
 
+#include "spot/config/config.h"
 #include "spot/core/interop.hpp"
 #include "spot/common/log.h"
+#include "spot/platform/credential_store.h"
+#include "spot/platform/http_client.h"
 #include "spot/platform/paths.h"
 #include "spot/platform/shell_events.h"
+#include "spot/services/ai_service.h"
 #include "spot/services/configuration_manager.h"
 #include "spot/services/file_index_service.h"
 #include "spot/services/search_coordinator.h"
+#include "spot/services/semantic_search.h"
 #include "spot/services/windows_search_source.h"
 #include "spot/ui/launcher_view_model.h"
 #include "spot/ui/strings.h"
@@ -39,6 +46,18 @@ struct InterfaceSettings {
     std::optional<bool> reduce_motion;
     std::optional<spot::services::SearchPreferences> search;
     std::optional<bool> windows_search;
+};
+
+/* AI 设置的一次变更；未设置的字段保持不变。 */
+struct AiSettings {
+    std::optional<bool> semantic_enabled;
+    std::optional<bool> upload_consent;
+    std::optional<int> candidates;
+    std::optional<bool> include_apps;
+    std::optional<std::string> active_provider;
+    std::optional<spot_llm_provider> upsert_provider;
+    std::optional<std::string> remove_provider;
+    std::optional<std::pair<std::string, std::string>> credential; /* 凭据目标名, 密钥 */
 };
 
 class AppServices {
@@ -88,6 +107,12 @@ class AppServices {
         std::optional<bool> windows_search = std::nullopt);
 
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveInterfaceSettings(InterfaceSettings changes);
+
+    /* 保存 AI 设置并重建 Provider 与语义搜索来源。 */
+    winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveAiSettings(AiSettings changes);
+    spot::services::SemanticSearchService* semantic() noexcept {
+        return semantic_.get();
+    }
     LanguageChoice language() const noexcept;
     const spot::platform::AppPaths& paths() const noexcept {
         return *paths_;
@@ -118,6 +143,7 @@ class AppServices {
     void StartAppIndexing();
     void StartFileIndexing();
     void ApplyWindowsSearchSource(bool enabled);
+    void ApplyAiConfiguration();
     void ApplyConfiguration();
     void PersistQueryCache();
 
@@ -135,6 +161,12 @@ class AppServices {
     std::shared_ptr<spot::services::WindowsSearchSource> windows_search_;
     std::vector<std::filesystem::path> default_index_directories_;
     std::shared_ptr<spot::services::FileIndexService> files_;
+    std::unique_ptr<spot::services::AiService> ai_;
+    std::shared_ptr<spot::services::SemanticSearchService> semantic_;
+    std::shared_ptr<spot::platform::HttpClient> http_;
+    std::shared_ptr<spot::platform::CredentialStore> credentials_;
+    std::mutex app_catalog_mutex_;
+    std::shared_ptr<const std::vector<spot::services::DiscoveredApp>> app_catalog_;
     std::shared_ptr<spot::interop::ThreadPool> pool_;
     std::unique_ptr<spot::services::SearchCoordinator> coordinator_;
     std::shared_ptr<spot::ui::LauncherViewModel> launcher_;

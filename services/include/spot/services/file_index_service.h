@@ -53,6 +53,16 @@ class FileIndexSnapshot final {
     std::size_t memory_ = 0;
 };
 
+/* 本地预筛出的候选条目：语义搜索用它构造上下文，搜索用它生成结果。 */
+struct FileCandidate {
+    std::uint64_t id = 0;
+    spot_item_kind kind = SPOT_ITEM_UNKNOWN;
+    spot_match_kind match = SPOT_MATCH_NONE;
+    std::uint32_t score = 0;
+    std::string name;
+    std::string path;
+};
+
 class FileIndexService final : public DeepSearchSource, public IndexCoordinator {
   public:
     explicit FileIndexService(FileIndexOptions options);
@@ -75,6 +85,11 @@ class FileIndexService final : public DeepSearchSource, public IndexCoordinator 
     std::string_view State() const noexcept override;
 
     std::shared_ptr<const FileIndexSnapshot> Snapshot() const noexcept;
+
+    /* 按相关度从所有分片收集候选；查询为空或没有快照时返回空列表与 SPOT_OK。 */
+    spot_status CollectCandidates(std::string_view query, std::size_t limit, const interop::CancelSource& cancel,
+                                  std::vector<FileCandidate>& out) const;
+
     std::uint64_t generation() const noexcept {
         return generation_.load();
     }

@@ -16,6 +16,8 @@
 #include "spot/platform/file_catalog.h"
 #include "spot/platform/utf.h"
 #include "spot/services/app_discovery.h"
+#include "spot/services/llm_provider.h"
+#include "spot/services/llm_provider_catalog.h"
 
 namespace {
 
@@ -160,6 +162,11 @@ AppServices::AppServices()
 
     launcher_ = spot::ui::LauncherViewModel::Create(*coordinator_, strings_);
 
+    http_ = spot::platform::MakeWinHttpClient();
+    credentials_ = spot::platform::MakeWindowsCredentialStore();
+    ai_ = std::make_unique<spot::services::AiService>();
+    ApplyAiConfiguration();
+
     SPOT_LOG_INFO("核心服务就绪，L1 索引条目数=%zu", engine_->size());
     StartAppIndexing();
 }
@@ -169,6 +176,12 @@ AppServices::~AppServices() {
     if (index_alive_) {
         index_alive_->store(false, std::memory_order_release);
     }
+    /* 语义搜索持有 AiService 引用：必须在 AiService 与索引服务之前释放。 */
+    if (coordinator_) {
+        coordinator_->RemoveDeepSource("llm_semantic");
+    }
+    semantic_.reset();
+    ai_.reset();
     if (app_index_worker_.joinable()) {
         app_index_worker_.request_stop();
         app_index_worker_.join();
@@ -182,6 +195,8 @@ AppServices::~AppServices() {
     launcher_.reset();
     coordinator_.reset();
     files_.reset();
+    http_.reset();
+    credentials_.reset();
     /* 线程池析构会等待在途任务结束：早于 L2 索引销毁，避免搜索任务用到已释放的索引。 */
     pool_.reset();
     PersistQueryCache();
@@ -217,6 +232,68 @@ void AppServices::ApplyWindowsSearchSource(bool enabled) {
             windows_search_ = std::make_shared<spot::services::WindowsSearchSource>();
         }
         coordinator_->AddDeepSource(windows_search_);
+    }
+}
+
+void AppServices::ApplyAiConfiguration() {
+    if (!coordinator_ || !configuration_ || !ai_) {
+        return;
+    }
+    coordinator_->RemoveDeepSource("llm_semantic");
+    semantic_.reset();
+
+    const auto& config = configuration_->config();
+    /* 每次都重建注册表：配置变更后旧 Provider 必须失效。 */
+    ai_ = std::make_unique<spot::services::AiService>();
+
+    const spot_llm_provider* active =
+        spot_config_find_llm_provider_const(&config, spot_str_from_cstr(config.ai_active_provider));
+    bool ready = false;
+    if (active != nullptr && http_ != nullptr) {
+        spot::services::LlmProviderOptions options;
+        if (spot::services::MakeLlmProviderOptions(*active, options)) {
+            ai_->Register(
+                std::make_unique<spot::services::ConfigurableLlmProvider>(std::move(options), http_, credentials_));
+            ready = true;
+        } else {
+            SPOT_LOG_WARN("LLM 提供商配置无效：%s", active->id);
+        }
+    }
+
+    spot::services::SemanticOptions semantic_options;
+    semantic_options.max_candidates = static_cast<std::size_t>(config.ai_context_candidates);
+    semantic_options.max_results = static_cast<std::size_t>(config.max_results);
+    semantic_options.include_apps = config.ai_context_apps != 0;
+
+    const bool include_apps = config.ai_context_apps != 0;
+    semantic_ = std::make_shared<spot::services::SemanticSearchService>(
+        *ai_,
+        [this, include_apps](std::string_view query, std::size_t max_candidates,
+                             const spot::interop::CancelSource& cancel, spot::services::SemanticContext& out) {
+            std::vector<spot::services::FileCandidate> files;
+            if (files_) {
+                const spot_status status = files_->CollectCandidates(query, max_candidates, cancel, files);
+                if (status != SPOT_OK) {
+                    return status;
+                }
+            }
+            std::vector<spot::services::DiscoveredApp> apps;
+            {
+                const std::lock_guard lock(app_catalog_mutex_);
+                if (app_catalog_) {
+                    apps = *app_catalog_;
+                }
+            }
+            out = spot::services::BuildSemanticContext(query, files, apps, include_apps);
+            return SPOT_OK;
+        },
+        semantic_options);
+
+    const bool enabled = ready && config.ai_semantic_enabled != 0 && config.ai_upload_consent != 0;
+    semantic_->SetEnabled(enabled);
+    if (enabled) {
+        coordinator_->AddDeepSource(semantic_);
+        SPOT_LOG_INFO("大模型语义搜索已启用：%s", config.ai_active_provider);
     }
 }
 
@@ -277,6 +354,10 @@ void AppServices::StartAppIndexing() {
                     return;
                 }
                 auto next = std::make_shared<const Catalog>(std::move(apps));
+                {
+                    const std::lock_guard lock(app_catalog_mutex_);
+                    app_catalog_ = next;
+                }
                 std::vector<spot_item> memory;
                 std::vector<spot_index_entry> disk;
                 memory.reserve(next->size());
@@ -389,6 +470,15 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
     updated = original;
     updated.index_dirs = nullptr;
     updated.index_dir_count = 0;
+    /* 提供商数组归原配置所有：这里只置空指针，随后逐条深拷贝，避免两个配置共享同一块内存。 */
+    updated.ai_providers = nullptr;
+    updated.ai_provider_count = 0;
+    for (std::size_t i = 0; i < original.ai_provider_count; ++i) {
+        const spot_status provider_status = spot_config_add_llm_provider(&updated, &original.ai_providers[i]);
+        if (provider_status != SPOT_OK) {
+            co_return provider_status;
+        }
+    }
     updated.max_results = max_results.value_or(original.max_results);
     if (changes.language) {
         std::snprintf(updated.language, sizeof(updated.language), "%s",
@@ -467,6 +557,94 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
     co_return status;
 }
 
+winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveAiSettings(AiSettings changes) {
+    if (settings_saving_) {
+        co_return SPOT_ERR_CANCELLED;
+    }
+
+    auto candidate = std::make_unique<spot::services::ConfigurationManager>(configuration_->path());
+    const auto& original = configuration_->config();
+    auto& updated = candidate->config();
+    updated = original;
+    updated.index_dirs = nullptr;
+    updated.index_dir_count = 0;
+    updated.ai_providers = nullptr;
+    updated.ai_provider_count = 0;
+    for (std::size_t i = 0; i < original.index_dir_count; ++i) {
+        const spot_status status = spot_config_add_index_dir(&updated, spot_str_from_cstr(original.index_dirs[i]));
+        if (status != SPOT_OK) {
+            co_return status;
+        }
+    }
+    for (std::size_t i = 0; i < original.ai_provider_count; ++i) {
+        const spot_status status = spot_config_add_llm_provider(&updated, &original.ai_providers[i]);
+        if (status != SPOT_OK) {
+            co_return status;
+        }
+    }
+
+    if (changes.remove_provider) {
+        spot_config_remove_llm_provider(&updated, spot_str_from_cstr(changes.remove_provider->c_str()));
+        if (changes.remove_provider == updated.ai_active_provider) {
+            updated.ai_active_provider[0] = '\0';
+        }
+    }
+    if (changes.upsert_provider) {
+        const spot_status status = spot_config_add_llm_provider(&updated, &*changes.upsert_provider);
+        if (status != SPOT_OK) {
+            co_return status;
+        }
+    }
+    if (changes.active_provider) {
+        std::snprintf(updated.ai_active_provider, sizeof(updated.ai_active_provider), "%s",
+                      changes.active_provider->c_str());
+    }
+    if (changes.semantic_enabled) {
+        updated.ai_semantic_enabled = *changes.semantic_enabled ? 1 : 0;
+    }
+    if (changes.upload_consent) {
+        updated.ai_upload_consent = *changes.upload_consent ? 1 : 0;
+    }
+    if (changes.include_apps) {
+        updated.ai_context_apps = *changes.include_apps ? 1 : 0;
+    }
+    if (changes.candidates) {
+        updated.ai_context_candidates = *changes.candidates;
+    }
+    /* 开启语义搜索必然意味着同意上传：没有授权时强制关闭，避免静默外发。 */
+    if (updated.ai_upload_consent == 0) {
+        updated.ai_semantic_enabled = 0;
+    }
+
+    const winrt::apartment_context ui;
+    const auto alive = index_alive_;
+    settings_saving_ = true;
+    co_await winrt::resume_background();
+    spot_status status = SPOT_OK;
+    try {
+        if (changes.credential && credentials_) {
+            status = credentials_->Write(spot::platform::Credential{
+                .target = changes.credential->first, .user = {}, .secret = changes.credential->second});
+        }
+        if (status == SPOT_OK) {
+            status = candidate->Save();
+        }
+    } catch (const std::exception& error) {
+        SPOT_LOG_WARN("ai settings save failed: %s", error.what());
+        status = SPOT_ERR_INTERNAL;
+    }
+    co_await ui;
+    settings_saving_ = false;
+    if (!alive->load(std::memory_order_acquire)) {
+        co_return SPOT_ERR_CANCELLED;
+    }
+    if (status == SPOT_OK) {
+        configuration_ = std::move(candidate);
+        ApplyAiConfiguration();
+    }
+    co_return status;
+}
+
 void AppServices::ApplyConfiguration() {
     if (!configuration_ || !coordinator_) {
         return;
@@ -482,6 +660,7 @@ void AppServices::ApplyConfiguration() {
                                                         config.sort_by_name != 0};
     coordinator_->SetMaxResults(limit);
     coordinator_->SetPreferences(preferences);
+    ApplyAiConfiguration();
     coordinator_->Refresh();
 }
 

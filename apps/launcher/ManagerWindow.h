@@ -39,6 +39,7 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     void LocalizeSearchSettings();
     void RenderFeaturePage();
     winrt::fire_and_forget SaveInterface(InterfaceSettings changes);
+    winrt::fire_and_forget SaveAi(AiSettings changes);
     winrt::fire_and_forget RefreshFolderContents(std::filesystem::path path, bool models,
                                                  winrt::Microsoft::UI::Xaml::Controls::TextBlock output);
     winrt::fire_and_forget OpenWebQuery(std::wstring query);

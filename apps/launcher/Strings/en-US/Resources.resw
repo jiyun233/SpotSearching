@@ -390,4 +390,46 @@
   <data name="Status.Internal" xml:space="preserve">
     <value>An unexpected error occurred.</value>
   </data>
+  <data name="Settings.AI.Semantic.Title" xml:space="preserve">
+    <value>LLM semantic search</value>
+  </data>
+  <data name="Settings.AI.Semantic.Hint" xml:space="preserve">
+    <value>When enabled, start a query with "?" (for example "? reports I edited last week"). Candidates are pre-filtered locally, then file names, paths and the app list are sent to the selected provider so the model can pick matching entries. Only metadata is sent, never file contents.</value>
+  </data>
+  <data name="Settings.AI.Semantic.Enable" xml:space="preserve">
+    <value>Enable LLM semantic search</value>
+  </data>
+  <data name="Settings.AI.Semantic.Consent" xml:space="preserve">
+    <value>I agree to send file names, paths and the app list to the selected provider</value>
+  </data>
+  <data name="Settings.AI.Semantic.IncludeApps" xml:space="preserve">
+    <value>Include installed applications in the context</value>
+  </data>
+  <data name="Settings.AI.Semantic.Save" xml:space="preserve">
+    <value>Save semantic search settings</value>
+  </data>
+  <data name="Settings.AI.Provider.Title" xml:space="preserve">
+    <value>Providers</value>
+  </data>
+  <data name="Settings.AI.Provider.Name" xml:space="preserve">
+    <value>Display name (optional)</value>
+  </data>
+  <data name="Settings.AI.Provider.BaseUrl" xml:space="preserve">
+    <value>Request URL (leave empty for the preset)</value>
+  </data>
+  <data name="Settings.AI.Provider.Model" xml:space="preserve">
+    <value>Model (leave empty for the preset)</value>
+  </data>
+  <data name="Settings.AI.Provider.ApiKey" xml:space="preserve">
+    <value>API key (stored only in Windows Credential Manager)</value>
+  </data>
+  <data name="Settings.AI.Provider.Add" xml:space="preserve">
+    <value>Add or update the provider from the selected preset</value>
+  </data>
+  <data name="Settings.AI.Provider.Activate" xml:space="preserve">
+    <value>Use the selected provider</value>
+  </data>
+  <data name="Settings.AI.Provider.Remove" xml:space="preserve">
+    <value>Remove the selected provider</value>
+  </data>
 </root>

@@ -9,6 +9,12 @@ add_library(spot_services STATIC
     src/openai_provider.cpp
     src/ai_service.cpp
     src/llama_sidecar.cpp
+    src/llm_json.cpp
+    src/llm_transport.cpp
+    src/llm_format.cpp
+    src/llm_provider_catalog.cpp
+    src/llm_provider.cpp
+    src/semantic_search.cpp
 )
 
 # 头文件不编译，仅登记进 target 供 IDE 归属（含尚未被引用的接口）
@@ -20,6 +26,12 @@ target_sources(spot_services PRIVATE
     include/spot/services/ai_service.h
     include/spot/services/openai_provider.h
     include/spot/services/llama_sidecar.h
+    include/spot/services/llm_json.h
+    include/spot/services/llm_transport.h
+    include/spot/services/llm_format.h
+    include/spot/services/llm_provider_catalog.h
+    include/spot/services/llm_provider.h
+    include/spot/services/semantic_search.h
     include/spot/services/index_coordinator.h
     include/spot/services/file_index_service.h
     include/spot/services/plugin_host.h

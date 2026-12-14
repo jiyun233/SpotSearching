@@ -274,8 +274,9 @@ std::shared_ptr<const FileIndexSnapshot> FileIndexService::Snapshot() const noex
     return snapshot_.load(std::memory_order_acquire);
 }
 
-spot_status FileIndexService::Search(std::string_view query, std::size_t limit, const interop::CancelSource& cancel,
-                                     std::vector<SearchItem>& out) {
+spot_status FileIndexService::CollectCandidates(std::string_view query, std::size_t limit,
+                                                const interop::CancelSource& cancel,
+                                                std::vector<FileCandidate>& out) const {
     out.clear();
     if (cancel.cancelled()) {
         return SPOT_ERR_CANCELLED;
@@ -341,14 +342,39 @@ spot_status FileIndexService::Search(std::string_view query, std::size_t limit, 
             return SPOT_ERR_INTERNAL;
         }
         path.resize(required - 1);
-        SearchItem item;
+
+        FileCandidate item;
         item.id = platform::StablePathId(path);
         item.kind = entry.kind;
-        item.source = SPOT_SOURCE_INDEX;
         item.match = candidate.match.match;
         item.score = candidate.match.score;
-        item.title = interop::View(entry.name);
-        item.target = std::move(path);
+        item.name = interop::View(entry.name);
+        item.path = std::move(path);
+        out.push_back(std::move(item));
+    }
+    return SPOT_OK;
+}
+
+spot_status FileIndexService::Search(std::string_view query, std::size_t limit, const interop::CancelSource& cancel,
+                                     std::vector<SearchItem>& out) {
+    out.clear();
+    std::vector<FileCandidate> candidates;
+    const spot_status status = CollectCandidates(query, limit, cancel, candidates);
+    if (status != SPOT_OK) {
+        out.clear();
+        return status;
+    }
+
+    out.reserve(candidates.size());
+    for (FileCandidate& candidate : candidates) {
+        SearchItem item;
+        item.id = candidate.id;
+        item.kind = candidate.kind;
+        item.source = SPOT_SOURCE_INDEX;
+        item.match = candidate.match;
+        item.score = candidate.score;
+        item.title = std::move(candidate.name);
+        item.target = std::move(candidate.path);
         const auto slash = item.target.find_last_of("\\/");
         item.subtitle = slash == std::string::npos ? std::string{} : item.target.substr(0, slash);
         out.push_back(std::move(item));

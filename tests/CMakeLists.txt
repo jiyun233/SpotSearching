@@ -44,6 +44,7 @@ if(WIN32)
         services/test_windows_search.cpp
         services/test_deep_search.cpp
         services/test_ai_provider.cpp
+        services/test_llm_semantic.cpp
         ui/test_launcher_view_model.cpp
     )
 

@@ -103,9 +103,24 @@ spot_config* spot_config_create_default(void) {
     config->enable_file_index = 1;
     config->log_level = SPOT_LOG_LEVEL_INFO;
     config->ai_enabled = 0;
+    config->ai_semantic_enabled = 0;
+    config->ai_upload_consent = 0;
+    config->ai_context_candidates = SPOT_CONFIG_CANDIDATES_DEFAULT;
+    config->ai_context_apps = 1;
     config->index_dirs = NULL;
     config->index_dir_count = 0;
+    config->ai_providers = NULL;
+    config->ai_provider_count = 0;
     return config;
+}
+
+void spot_config_clear_llm_providers(spot_config* config) {
+    if (config == NULL) {
+        return;
+    }
+    free(config->ai_providers);
+    config->ai_providers = NULL;
+    config->ai_provider_count = 0;
 }
 
 void spot_config_destroy(spot_config* config) {
@@ -118,7 +133,70 @@ void spot_config_destroy(spot_config* config) {
         free(config->index_dirs[i]);
     }
     free(config->index_dirs);
+    spot_config_clear_llm_providers(config);
     free(config);
+}
+
+const spot_llm_provider* spot_config_find_llm_provider_const(const spot_config* config, spot_str id) {
+    size_t i;
+
+    if (config == NULL || spot_str_is_empty(id)) {
+        return NULL;
+    }
+    for (i = 0; i < config->ai_provider_count; ++i) {
+        if (spot_str_eq_ascii_ci(spot_str_from_cstr(config->ai_providers[i].id), id)) {
+            return &config->ai_providers[i];
+        }
+    }
+    return NULL;
+}
+
+spot_llm_provider* spot_config_find_llm_provider(spot_config* config, spot_str id) {
+    return (spot_llm_provider*)spot_config_find_llm_provider_const(config, id);
+}
+
+spot_status spot_config_add_llm_provider(spot_config* config, const spot_llm_provider* provider) {
+    spot_llm_provider* existing;
+    spot_llm_provider* grown;
+
+    if (config == NULL || provider == NULL || provider->id[0] == '\0') {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+
+    existing = spot_config_find_llm_provider(config, spot_str_from_cstr(provider->id));
+    if (existing != NULL) {
+        *existing = *provider;
+        return SPOT_OK;
+    }
+
+    grown =
+        (spot_llm_provider*)realloc(config->ai_providers, (config->ai_provider_count + 1) * sizeof(spot_llm_provider));
+    if (grown == NULL) {
+        return SPOT_ERR_OUT_OF_MEMORY;
+    }
+    config->ai_providers = grown;
+    config->ai_providers[config->ai_provider_count] = *provider;
+    ++config->ai_provider_count;
+    return SPOT_OK;
+}
+
+spot_status spot_config_remove_llm_provider(spot_config* config, spot_str id) {
+    size_t i;
+
+    if (config == NULL || spot_str_is_empty(id)) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    for (i = 0; i < config->ai_provider_count; ++i) {
+        if (spot_str_eq_ascii_ci(spot_str_from_cstr(config->ai_providers[i].id), id)) {
+            config->ai_providers[i] = config->ai_providers[config->ai_provider_count - 1];
+            --config->ai_provider_count;
+            if (config->ai_provider_count == 0) {
+                spot_config_clear_llm_providers(config);
+            }
+            return SPOT_OK;
+        }
+    }
+    return SPOT_ERR_NOT_FOUND;
 }
 
 int spot_config_has_index_dir(const spot_config* config, spot_str dir) {
@@ -273,10 +351,47 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
 
     node = yyjson_obj_get(root, "ai");
     if (node != NULL && yyjson_is_obj(node)) {
+        yyjson_val* semantic;
+        yyjson_val* providers;
+
         config->ai_enabled = json_bool_or(node, "enabled", config->ai_enabled);
         json_copy_str(node, "provider", config->ai_provider, sizeof(config->ai_provider));
         json_copy_str(node, "baseUrl", config->ai_base_url, sizeof(config->ai_base_url));
         json_copy_str(node, "model", config->ai_model, sizeof(config->ai_model));
+        json_copy_str(node, "activeProvider", config->ai_active_provider, sizeof(config->ai_active_provider));
+
+        semantic = yyjson_obj_get(node, "semanticSearch");
+        if (semantic != NULL && yyjson_is_obj(semantic)) {
+            config->ai_semantic_enabled = json_bool_or(semantic, "enabled", config->ai_semantic_enabled);
+            config->ai_upload_consent = json_bool_or(semantic, "uploadConsent", config->ai_upload_consent);
+            config->ai_context_candidates = json_int_or(semantic, "candidates", config->ai_context_candidates);
+            config->ai_context_apps = json_bool_or(semantic, "includeApps", config->ai_context_apps);
+        }
+
+        providers = yyjson_obj_get(node, "providers");
+        if (providers != NULL && yyjson_is_arr(providers)) {
+            yyjson_arr_iter iter = yyjson_arr_iter_with(providers);
+            while ((value = yyjson_arr_iter_next(&iter)) != NULL) {
+                spot_llm_provider provider;
+
+                if (!yyjson_is_obj(value)) {
+                    continue;
+                }
+                memset(&provider, 0, sizeof(provider));
+                json_copy_str(value, "id", provider.id, sizeof(provider.id));
+                if (provider.id[0] == '\0') {
+                    continue;
+                }
+                json_copy_str(value, "name", provider.name, sizeof(provider.name));
+                json_copy_str(value, "format", provider.format, sizeof(provider.format));
+                json_copy_str(value, "baseUrl", provider.base_url, sizeof(provider.base_url));
+                json_copy_str(value, "model", provider.model, sizeof(provider.model));
+                json_copy_str(value, "credentialTarget", provider.credential_target,
+                              sizeof(provider.credential_target));
+                provider.builtin = json_bool_or(value, "builtin", 0);
+                spot_config_add_llm_provider(config, &provider);
+            }
+        }
     }
 
     yyjson_doc_free(doc);
@@ -291,6 +406,15 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
         config->log_level = SPOT_LOG_LEVEL_CRITICAL;
     }
     config->ai_enabled = config->ai_enabled ? 1 : 0;
+    config->ai_semantic_enabled = config->ai_semantic_enabled ? 1 : 0;
+    config->ai_upload_consent = config->ai_upload_consent ? 1 : 0;
+    config->ai_context_apps = config->ai_context_apps ? 1 : 0;
+    if (config->ai_context_candidates < SPOT_CONFIG_CANDIDATES_MIN) {
+        config->ai_context_candidates = SPOT_CONFIG_CANDIDATES_MIN;
+    }
+    if (config->ai_context_candidates > SPOT_CONFIG_CANDIDATES_MAX) {
+        config->ai_context_candidates = SPOT_CONFIG_CANDIDATES_MAX;
+    }
     config->enable_windows_search = config->enable_windows_search ? 1 : 0;
     config->enable_file_index = config->enable_file_index ? 1 : 0;
 
@@ -355,6 +479,33 @@ spot_status spot_config_save_json(const spot_config* config, const char* utf8_pa
     yyjson_mut_obj_add_str(doc, ai, "provider", config->ai_provider);
     yyjson_mut_obj_add_str(doc, ai, "baseUrl", config->ai_base_url);
     yyjson_mut_obj_add_str(doc, ai, "model", config->ai_model);
+    yyjson_mut_obj_add_str(doc, ai, "activeProvider", config->ai_active_provider);
+
+    {
+        yyjson_mut_val* semantic = yyjson_mut_obj_add_obj(doc, ai, "semanticSearch");
+        yyjson_mut_val* providers = yyjson_mut_obj_add_arr(doc, ai, "providers");
+
+        yyjson_mut_obj_add_bool(doc, semantic, "enabled", config->ai_semantic_enabled != 0);
+        yyjson_mut_obj_add_bool(doc, semantic, "uploadConsent", config->ai_upload_consent != 0);
+        yyjson_mut_obj_add_int(doc, semantic, "candidates", config->ai_context_candidates);
+        yyjson_mut_obj_add_bool(doc, semantic, "includeApps", config->ai_context_apps != 0);
+
+        for (i = 0; i < config->ai_provider_count; ++i) {
+            const spot_llm_provider* provider = &config->ai_providers[i];
+            yyjson_mut_val* item = yyjson_mut_obj(doc);
+
+            if (item == NULL || !yyjson_mut_arr_append(providers, item)) {
+                continue;
+            }
+            yyjson_mut_obj_add_str(doc, item, "id", provider->id);
+            yyjson_mut_obj_add_str(doc, item, "name", provider->name);
+            yyjson_mut_obj_add_str(doc, item, "format", provider->format);
+            yyjson_mut_obj_add_str(doc, item, "baseUrl", provider->base_url);
+            yyjson_mut_obj_add_str(doc, item, "model", provider->model);
+            yyjson_mut_obj_add_str(doc, item, "credentialTarget", provider->credential_target);
+            yyjson_mut_obj_add_bool(doc, item, "builtin", provider->builtin != 0);
+        }
+    }
 
     memset(&write_error, 0, sizeof(write_error));
     json = yyjson_mut_write_opts(doc, YYJSON_WRITE_PRETTY, NULL, &json_length, &write_error);
