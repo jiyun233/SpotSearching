@@ -164,10 +164,12 @@ std::filesystem::path ServiceStateFile() {
 }
 
 PrivilegedIndexSnapshot BuildSnapshot(const std::vector<std::filesystem::path>& roots,
-                                      const std::vector<std::filesystem::path>& excluded) {
+                                      const std::vector<std::filesystem::path>& excluded,
+                                      const std::filesystem::path& state_file) {
     PrivilegedIndexSnapshot snapshot;
     interop::CancelSource cancel;
-    FileCatalog catalog(roots, true, excluded, ServiceStateFile());
+    const auto started = std::chrono::steady_clock::now();
+    FileCatalog catalog(roots, true, excluded, state_file);
     std::vector<FileCatalogEntry> entries;
     const spot_status status = catalog.Collect(cancel, entries);
     if (status == SPOT_OK) {
@@ -176,6 +178,12 @@ PrivilegedIndexSnapshot BuildSnapshot(const std::vector<std::filesystem::path>& 
             SPOT_LOG_WARN("index service could not persist USN state (%s)", spot_status_name(saved));
         }
     }
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+    SPOT_LOG_INFO(
+        "index service snapshot: roots=%zu excluded=%zu entries=%zu ntfs_volumes=%zu status=%s elapsed_ms=%lld",
+        roots.size(), excluded.size(), entries.size(), catalog.ntfs_volume_count(), spot_status_name(status),
+        static_cast<long long>(elapsed));
     snapshot.status = static_cast<std::uint32_t>(status);
     if (status == SPOT_OK) {
         std::uint64_t hash = 1469598103934665603ull;
@@ -447,7 +455,9 @@ spot_status FetchPrivilegedSnapshot(const std::vector<std::filesystem::path>& ro
     return SPOT_OK;
 }
 
-spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* pipe_name) {
+spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* pipe_name,
+                                 const std::filesystem::path& state_file) {
+    const std::filesystem::path checkpoint = state_file.empty() ? ServiceStateFile() : state_file;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)",
                                                               SDDL_REVISION_1, &descriptor, nullptr)) {
@@ -535,7 +545,7 @@ spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* p
                         } else if (!ClientCanListRoots(connection.handle(), roots)) {
                             snapshot.status = static_cast<std::uint32_t>(SPOT_ERR_UNSUPPORTED);
                         } else {
-                            snapshot = BuildSnapshot(roots, excluded);
+                            snapshot = BuildSnapshot(roots, excluded, checkpoint);
                         }
                         const std::vector<std::byte> payload = EncodePrivilegedSnapshot(snapshot);
                         if (payload.size() <= kMaxPayload) {
@@ -547,7 +557,8 @@ spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* p
             }
             DisconnectNamedPipe(pipe);
         }
-        CloseHandle(pipe);
+        /* PipeConnection owns and closes the handle; closing it again here could
+         * close an unrelated handle that reused the same value. */
     }
     return SPOT_OK;
 }

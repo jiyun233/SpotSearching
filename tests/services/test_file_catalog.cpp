@@ -171,6 +171,31 @@ TEST_F(FileCatalogTest, ExcludingAncestorSkipsConfiguredRoot) {
     EXPECT_FALSE(changed);
 }
 
+/* Enumeration may come from the privileged service, in which case Collect() is
+ * never called on this catalog. CheckChanges has to establish the watchers on
+ * its own, otherwise every poll looks changed and the index rebuilds forever. */
+TEST_F(FileCatalogTest, CheckChangesEstablishesWatchersWithoutCollect) {
+    spot::interop::CancelSource cancel;
+    FileCatalog catalog({root}, false);
+    bool changed = false;
+    ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+    EXPECT_TRUE(changed);
+    for (int i = 0; i < 30; ++i) {
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        ASSERT_FALSE(changed);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::ofstream(root / L"sub" / L"new.txt") << "new";
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!changed && std::chrono::steady_clock::now() < deadline) {
+        ASSERT_EQ(catalog.CheckChanges(cancel, changed), SPOT_OK);
+        if (!changed) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+    EXPECT_TRUE(changed);
+}
+
 TEST_F(FileCatalogTest, EnumeratesAllHardLinksThroughDirectoryWalk) {
     const auto first = root / L"first.txt";
     std::ofstream(first) << "linked";
@@ -191,6 +216,7 @@ TEST(FileCatalogState, EncodesAndDecodesScopedUsnState) {
     states[0].root = L"c:\\";
     states[0].journal_id = 42;
     states[0].next_usn = 900;
+    states[0].scopes = {5, 77};
     states[0].records.push_back({10, 5, 0x20, L"folder"});
     states[0].records.push_back({11, 10, 0, L"报告.txt"});
     std::vector<std::byte> bytes;
@@ -201,6 +227,7 @@ TEST(FileCatalogState, EncodesAndDecodesScopedUsnState) {
     EXPECT_EQ(decoded[0].root, L"c:\\");
     EXPECT_EQ(decoded[0].journal_id, 42u);
     EXPECT_EQ(decoded[0].next_usn, 900);
+    EXPECT_EQ(decoded[0].scopes, states[0].scopes);
     ASSERT_EQ(decoded[0].records.size(), 2u);
     EXPECT_EQ(decoded[0].records[1].name, L"报告.txt");
 
@@ -232,6 +259,25 @@ TEST_F(FileCatalogTest, NtfsVolumeResumeAcrossRestartWhenElevated) {
         std::vector<FileCatalogEntry> entries;
         ASSERT_EQ(resumed.Collect(cancel, entries), SPOT_OK);
         EXPECT_GT(resumed.ntfs_volume_count(), 0u);
+        EXPECT_TRUE(
+            std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return entry.name == "after.txt"; }));
+    }
+    /* A state exported for a different scope only holds that scope's subtrees.
+     * Resuming it would silently drop everything outside it, so the volume has
+     * to be enumerated again. */
+    std::filesystem::create_directories(root / L"other");
+    std::ofstream(root / L"other" / L"elsewhere.txt") << "three";
+    {
+        FileCatalog scoped({root / L"other"}, true, {}, state);
+        std::vector<FileCatalogEntry> entries;
+        ASSERT_EQ(scoped.Collect(cancel, entries), SPOT_OK);
+        ASSERT_GT(scoped.ntfs_volume_count(), 0u);
+        ASSERT_EQ(scoped.SaveState(cancel), SPOT_OK);
+    }
+    {
+        FileCatalog mismatched({root}, true, {}, state);
+        std::vector<FileCatalogEntry> entries;
+        ASSERT_EQ(mismatched.Collect(cancel, entries), SPOT_OK);
         EXPECT_TRUE(
             std::any_of(entries.begin(), entries.end(), [](const auto& entry) { return entry.name == "after.txt"; }));
     }

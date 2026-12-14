@@ -2,16 +2,38 @@
 
 #include <atomic>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
+#include "spot/common/log.h"
 #include "spot/common/status.h"
+#include "spot/platform/logging.h"
 #include "spot/platform/privileged_index.h"
 
 namespace {
 std::atomic<bool> g_stop{false};
 SERVICE_STATUS_HANDLE g_status_handle = nullptr;
 SERVICE_STATUS g_status{};
+
+/* The service runs outside the launcher, so it keeps its own log next to its
+ * USN state instead of the per-user application log. */
+std::filesystem::path ServiceLogFile() {
+    std::wstring buffer(MAX_PATH, L'\0');
+    const DWORD length = GetEnvironmentVariableW(L"ProgramData", buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0 || length >= buffer.size()) {
+        return {};
+    }
+    buffer.resize(length);
+    return std::filesystem::path{buffer} / L"SpotSearching" / L"index_service.log";
+}
+
+void StartLogging() {
+    const std::filesystem::path file = ServiceLogFile();
+    if (!file.empty()) {
+        spot::platform::InitLogging(file, SPOT_LOG_LEVEL_INFO);
+    }
+}
 
 void ReportState(DWORD state, DWORD exit_code = 0) {
     if (g_status_handle == nullptr) {
@@ -40,6 +62,7 @@ DWORD WINAPI ServiceControl(DWORD control, DWORD event_type, LPVOID event_data, 
 void WINAPI ServiceMain(DWORD argc, LPWSTR* argv) {
     (void)argc;
     (void)argv;
+    StartLogging();
     g_status_handle =
         RegisterServiceCtrlHandlerExW(spot::platform::kPrivilegedIndexServiceName, ServiceControl, nullptr);
     if (g_status_handle == nullptr) {
@@ -49,6 +72,7 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR* argv) {
     ReportState(SERVICE_RUNNING);
     const spot_status status = spot::platform::ServePrivilegedIndex(g_stop);
     ReportState(SERVICE_STOPPED, status == SPOT_OK ? 0 : 1);
+    spot::platform::ShutdownLogging();
 }
 
 BOOL WINAPI ConsoleControl(DWORD control) {
@@ -222,10 +246,12 @@ int ServiceStatus() {
 
 int ConsoleMode() {
     g_stop.store(false, std::memory_order_release);
+    StartLogging();
     SetConsoleCtrlHandler(ConsoleControl, TRUE);
     std::wprintf(L"Index service running in console mode. Press Ctrl+C to stop.\n");
     const spot_status status = spot::platform::ServePrivilegedIndex(g_stop);
     SetConsoleCtrlHandler(ConsoleControl, FALSE);
+    spot::platform::ShutdownLogging();
     if (status != SPOT_OK) {
         std::wprintf(L"Index service stopped with error: %hs\n", spot_status_name(status));
         return 1;

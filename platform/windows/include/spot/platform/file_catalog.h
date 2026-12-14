@@ -53,6 +53,11 @@ struct UsnStateVolume {
     std::wstring root;
     std::uint64_t journal_id = 0;
     std::int64_t next_usn = 0;
+    /* Scope root file references this record set was exported for. Records are
+     * only kept inside those subtrees, so a resume is valid only when the saved
+     * scopes match the requested ones exactly; otherwise the volume must be
+     * enumerated again instead of silently returning an incomplete tree. */
+    std::vector<std::uint64_t> scopes;
     std::vector<UsnStateRecord> records;
 };
 bool EncodeUsnState(const std::vector<UsnStateVolume>& volumes, std::vector<std::byte>& out);

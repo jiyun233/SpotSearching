@@ -46,7 +46,10 @@ spot_status FetchPrivilegedSnapshot(const std::vector<std::filesystem::path>& ro
                                     const interop::CancelSource& cancel, PrivilegedIndexSnapshot& out,
                                     const wchar_t* pipe_name = kPrivilegedIndexPipeName);
 
-/* Server side. Blocks until stop becomes true; handles one client at a time. */
-spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* pipe_name = kPrivilegedIndexPipeName);
+/* Server side. Blocks until stop becomes true; handles one client at a time.
+ * state_file overrides the shared USN checkpoint (empty keeps the service default);
+ * tests pass a private path so they never read or overwrite the real service state. */
+spot_status ServePrivilegedIndex(const std::atomic<bool>& stop, const wchar_t* pipe_name = kPrivilegedIndexPipeName,
+                                 const std::filesystem::path& state_file = {});
 
 } // namespace spot::platform

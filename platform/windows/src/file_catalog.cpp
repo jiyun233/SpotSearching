@@ -202,6 +202,15 @@ struct Watch {
     }
 };
 
+/* A saved record set only covers the subtrees of the scopes it was exported
+ * for, so it may only be resumed for exactly the same scope set. */
+bool SameScopes(const std::vector<std::uint64_t>& saved, const std::unordered_set<std::uint64_t>& current) {
+    if (saved.size() != current.size()) {
+        return false;
+    }
+    return std::all_of(saved.begin(), saved.end(), [&](std::uint64_t id) { return current.contains(id); });
+}
+
 struct Volume {
     std::filesystem::path root;
     Handle handle;
@@ -520,6 +529,8 @@ struct Volume {
         out.root = root.native();
         out.journal_id = journal_id;
         out.next_usn = next_usn;
+        out.scopes.assign(scopes.begin(), scopes.end());
+        std::sort(out.scopes.begin(), out.scopes.end());
         for (const auto& [key, record] : records) {
             (void)key;
             if (InScope(record.file) || InScope(record.parent)) {
@@ -693,7 +704,7 @@ bool IsUsnCheckpointValid(UsnCheckpoint checkpoint, std::uint64_t current_journa
 
 namespace {
 constexpr char kUsnStateMagic[8] = {'S', 'P', 'O', 'T', 'U', 'S', 'N', '1'};
-constexpr std::uint32_t kUsnStateVersion = 1;
+constexpr std::uint32_t kUsnStateVersion = 2;
 constexpr std::size_t kUsnStateMaxText = 32768;
 
 void AppendBytes(std::vector<std::byte>& out, const void* data, std::size_t size) {
@@ -754,6 +765,10 @@ bool EncodeUsnState(const std::vector<UsnStateVolume>& volumes, std::vector<std:
         AppendBytes(out, volume.root.data(), volume.root.size() * sizeof(wchar_t));
         AppendU64(out, volume.journal_id);
         AppendI64(out, volume.next_usn);
+        AppendU64(out, static_cast<std::uint64_t>(volume.scopes.size()));
+        for (const std::uint64_t scope : volume.scopes) {
+            AppendU64(out, scope);
+        }
         AppendU64(out, static_cast<std::uint64_t>(volume.records.size()));
         for (const auto& record : volume.records) {
             if (!ValidUsnName(record.name)) {
@@ -799,6 +814,18 @@ spot_status DecodeUsnState(std::span<const std::byte> bytes, std::vector<UsnStat
         if (!reader.Take(volume.root.data(), root_length * sizeof(wchar_t)) || !reader.U64(volume.journal_id) ||
             !reader.I64(volume.next_usn)) {
             return SPOT_ERR_PARSE;
+        }
+        std::uint64_t scope_count = 0;
+        if (!reader.U64(scope_count) || scope_count > bytes.size() / 8u) {
+            return SPOT_ERR_PARSE;
+        }
+        volume.scopes.reserve(static_cast<std::size_t>(scope_count));
+        for (std::uint64_t s = 0; s < scope_count; ++s) {
+            std::uint64_t scope = 0;
+            if (!reader.U64(scope)) {
+                return SPOT_ERR_PARSE;
+            }
+            volume.scopes.push_back(scope);
         }
         std::uint64_t record_count = 0;
         if (!reader.U64(record_count) || record_count > bytes.size() / 16u) {
@@ -926,10 +953,14 @@ struct FileCatalog::Impl {
                 continue;
             }
             bool resumed = false;
-            if (const auto found = loaded.find(key);
-                found != loaded.end() &&
-                IsUsnCheckpointValid({found->second.journal_id, found->second.next_usn}, journal.UsnJournalID,
-                                     journal.FirstUsn, journal.LowestValidUsn, journal.NextUsn)) {
+            const auto found = loaded.find(key);
+            if (found != loaded.end() && !SameScopes(found->second.scopes, volume->scopes)) {
+                /* Records are only kept inside the scopes they were exported for;
+                 * resuming with a different scope set would drop whole subtrees. */
+                SPOT_LOG_INFO("USN 状态作用域已变化，重新枚举卷 %s", ToUtf8(key).c_str());
+            } else if (found != loaded.end() &&
+                       IsUsnCheckpointValid({found->second.journal_id, found->second.next_usn}, journal.UsnJournalID,
+                                            journal.FirstUsn, journal.LowestValidUsn, journal.NextUsn)) {
                 const spot_status status = volume->Resume(cancel, found->second);
                 if (status == SPOT_ERR_CANCELLED) {
                     return status;
@@ -1123,6 +1154,13 @@ spot_status FileCatalog::CheckChanges(const interop::CancelSource& cancel, bool&
         return SPOT_ERR_CANCELLED;
     }
     if (!impl_->initialized) {
+        /* Enumeration may come from the privileged service, in which case Collect()
+         * is never called on this catalog. Initialize here so directory watchers
+         * exist, and report the first pass as changed to force the initial build. */
+        const spot_status status = impl_->Initialize(cancel);
+        if (status != SPOT_OK) {
+            return status;
+        }
         changed = true;
         return SPOT_OK;
     }

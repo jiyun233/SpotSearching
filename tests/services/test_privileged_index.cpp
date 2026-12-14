@@ -57,13 +57,18 @@ TEST(PrivilegedIndexIpc, ServesSnapshotOverRestrictedPipe) {
     std::filesystem::create_directories(root);
     std::ofstream(root / L"served.txt") << "hello";
     const std::wstring pipe_name = L"\\\\.\\pipe\\SpotSearching.Test." + std::to_wstring(GetCurrentProcessId());
+    /* Never touch the real service checkpoint: a private file keeps this test fast
+     * and stops it from overwriting the state the installed service relies on. */
+    const auto state_file = root / L"usn.state";
     std::atomic<bool> stop{false};
-    std::thread server([&] { (void)ServePrivilegedIndex(stop, pipe_name.c_str()); });
+    std::thread server([&] { (void)ServePrivilegedIndex(stop, pipe_name.c_str(), state_file); });
 
     spot::interop::CancelSource cancel;
     PrivilegedIndexSnapshot snapshot;
     spot_status status = SPOT_ERR_NOT_FOUND;
-    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    /* Enumerating an NTFS volume through MFT can take well over five seconds on a
+     * busy disk, so allow a realistic window before declaring the service dead. */
+    const auto deadline = std::chrono::steady_clock::now() + 60s;
     bool served = false;
     while (std::chrono::steady_clock::now() < deadline) {
         status = FetchPrivilegedSnapshot({root}, {}, cancel, snapshot, pipe_name.c_str());
