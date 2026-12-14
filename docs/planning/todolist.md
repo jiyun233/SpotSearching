@@ -71,7 +71,7 @@
 - [x] LRU 淘汰（容量上限）+ 按时间剪枝
 - [x] ASCII 大小写不敏感键，缓存自持字符串副本
 - [x] 命中批次标记为 `SPOT_SOURCE_CACHE`
-- [ ] 持久化到磁盘（F21）
+- [x] 持久化到磁盘（F21，SQLite 快照，启动加载、退出保存）
 
 细节：[06-l0-cache.md](../features/06-l0-cache.md)
 
@@ -92,7 +92,7 @@
 - [x] 索引目录增删与去重
 - [x] round-trip / 损坏文件 / 缺失文件测试
 - [x] 原子写（临时文件 + rename，F21）
-- [ ] 运行时热生效（F21）
+- [x] 运行时热生效（F21，保存后立即应用；`Reload()` 重新读盘）
 
 细节：[08-configuration.md](../features/08-configuration.md)
 
@@ -114,7 +114,7 @@
 - [x] ViewModel 侧按 id 合并、排序、选中钳制
 - [x] L2（SQLite）批次接入（F17，`SPOT_SOURCE_INDEX`，与 L1 按 id 去重）
 - [x] L3 源注入、结果上限、取消、最终批次；原生文件源接入
-- [ ] Windows Search 与插件的具体数据源（F19/F27）
+- [~] Windows Search 与插件的具体数据源（Windows Search 已接入 F19；插件源待 F27）
 - [ ] 跨层结果融合重评分（F25 一并设计）
 
 细节：[09-search-coordinator.md](../features/09-search-coordinator.md)
