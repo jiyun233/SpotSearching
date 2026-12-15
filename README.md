@@ -13,7 +13,7 @@
 
 [![Tests](https://img.shields.io/badge/tests-275%20passed-brightgreen?style=flat-square)](docs/planning/progress.md)
 [![Progress](https://img.shields.io/badge/progress-100%25%20%2829%2F29%29-blue?style=flat-square)](docs/planning/progress.md)
-[![CI](https://img.shields.io/badge/CI-format%20%2B%20MSVC%20build%20%2B%20ctest-success?style=flat-square)](.github/workflows/ci.yml)
+[![CI](https://img.shields.io/badge/CI-format%20%2B%20build%20%2B%20package-success?style=flat-square)](.github/workflows/ci.yml)
 [![Warnings](https://img.shields.io/badge/MSVC-warnings%20as%20errors-informational?style=flat-square)](docs/architecture/boundaries.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE)
 
@@ -68,6 +68,7 @@ Windows 桌面搜索启动器（类 macOS Spotlight）：全局快捷键唤起�
 | 可维护性 | C ABI 隔离核心与业务层；MSVC 警告即错误；clang-format 由 CI 强制；文档与清单随功能同步更新 |
 | 国际化 | 中英文资源文件同步维护；核心层只返回错误码，界面文案统一来自资源层；缺失 key 回退 |
 | 兼容性 | 普通权限自动降级到目录扫描；无 Windows Search / 无 NTFS 权限时静默跳过或降级，不阻塞本地搜索 |
+| 交付与更新 | 安装包按用户部署，无需管理员权限，自带 WinAppSDK 自包含文件与 VC++ 运行库；更新走 HTTPS 清单，安装前校验 SHA-256（可选强制 Authenticode），保留旧安装包可回滚 |
 
 ---
 
@@ -122,15 +123,19 @@ core/           C17：匹配、评分、L1 引擎、L0 缓存、SQLite/FTS5、�
 | 语义与向量 | 语义搜索只发送本地候选元数据清单，解析编号 JSON 并丢弃越界/重复结果；内容向量索引仅对显式授权目录提取文本，FNV-1a 内容哈希、1200 字节重叠分块（≤32 KiB/文件），版本化 `vectors.bin`（`SPOTVEC1`）原子写、增量同步与内存余弦检索，不保存原文 |
 | 网络搜索 | `WebSearchProvider` 抽象 + 默认 `BingRssWebSearchProvider`（GET、6s 超时、可取消）；解析 RSS 的 CDATA/实体、清洗 HTML、URL 去重、提取站点名；结果映射为 `SPOT_SOURCE_WEB`；可选 Chat 摘要，失败降级为标题、站点与链接 |
 | 插件宿主 | 纯 C ABI v1 入口 `spot_plugin_entry` 双向校验 `kPluginAbiVersion`；结构/导出表/元数据/能力位校验；每插件一个 `spot_plugin_worker.exe` 子进程，匿名管道私有帧协议（单帧 ≤16 MiB）；仅授予声明的 `SearchSource` 能力；崩溃或超时终止工作进程并禁用该插件；默认不启用，状态持久化到 `plugins.enabled` |
+| 交付与更新 | Inno Setup 按用户安装到 `%LOCALAPPDATA%\Programs\SpotSearching`；`package.ps1` 收集 WinAppSDK 自包含 DLL、vcpkg DLL、`resources.pri`、`xaml\` 与 app-local VC++ 运行库；`latest.json` 经 HTTPS 分发，下载校验 SHA-256（清单可要求 Authenticode），安装器自复制到 `update\cache` 供回滚；未处理异常与 `std::terminate` 写 minidump，「高级」页导出诊断包 |
 
 ### 数据与目录
 
 | 路径 | 内容 |
 | --- | --- |
-| `%LOCALAPPDATA%\SpotSearching\config\settings.json` | 用户配置（主题、语言、索引目录、结果上限、AI / 网络 / 向量 / 插件开关） |
+| `%LOCALAPPDATA%\SpotSearching\config\settings.json` | 用户配置（主题、语言、索引目录、结果上限、AI / 网络 / 向量 / 插件 / 更新开关） |
 | `%LOCALAPPDATA%\SpotSearching\data\` | `spotsearching.db`（L2 索引与 FTS5）、`history.db`、`files.usn`、`vectors.bin` 等 |
 | `%LOCALAPPDATA%\SpotSearching\plugins\` | 插件 DLL 目录，只加载其中的 `.dll` |
 | `%LOCALAPPDATA%\SpotSearching\logs\` / `cache\` / `models\` | 轮转日志、缓存、本地模型目录 |
+| `%LOCALAPPDATA%\SpotSearching\crashes\` | 崩溃 minidump 与文本摘要 |
+| `%LOCALAPPDATA%\SpotSearching\update\cache\` | 下载的安装包与回滚副本 |
+| `%LOCALAPPDATA%\SpotSearching\diagnostics\` | 导出的诊断包（zip，打包失败时保留文件夹） |
 
 ---
 
@@ -168,6 +173,12 @@ core/           C17：匹配、评分、L1 引擎、L0 缓存、SQLite/FTS5、�
 * 文件内容向量索引与语义搜索均在设置页独立开启；未开启或未授权目录时零出站请求
 * 网络搜索默认关闭，开启后明确标注“网络搜索”来源；摘要可单独关闭，失败自动降级
 * 插件默认禁用，在设置页启用 / 禁用 / 重新扫描；崩溃插件自动隔离且不影响其他插件与本地搜索
+
+### 安装、更新与诊断
+
+* 安装包按当前用户安装，无需管理员权限；自带 WinAppSDK 自包含文件与 VC++ 运行库，卸载保留用户数据
+* 启动后按配置的 HTTPS 清单检查更新，发现新版本发托盘通知；下载后校验 SHA-256，清单要求时再校验 Authenticode，确认后静默安装
+* 安装器把自身复制到更新缓存，设置页可回滚到更低版本；崩溃写 minidump，「高级」页可导出日志与诊断包
 
 ---
 
@@ -208,8 +219,10 @@ docs/                       架构边界、功能细节、规划与进度
 ./scripts/package.ps1 -Config Release  # 生成便携 zip、安装包、latest.json 与 SHA256SUMS.txt
 ```
 
-`package.ps1` 需要 Inno Setup 6（`ISCC.exe`）；只想要便携包时加 `-SkipInstaller`。安装包按当前用户安装到
+`package.ps1` 需要 Inno Setup 6（`ISCC.exe`）；只想要便携包时加 `-SkipInstaller`。生成物位于 `out/package\`：
+安装包、便携 zip、`latest.json`、`SHA256SUMS.txt`。安装包按当前用户安装到
 `%LOCALAPPDATA%\Programs\SpotSearching`，升级覆盖安装，用户数据保留在 `%LOCALAPPDATA%\SpotSearching`。
+发布自动更新时用 `-BaseUrl https://…` 生成清单里的安装包地址。
 
 CLion 用户可直接使用仓库内的 `Run SpotSearching` / `Build Native (Debug)` / `Test All` 运行配置。
 
@@ -218,9 +231,10 @@ CLion 用户可直接使用仓库内的 `Run SpotSearching` / `Build Native (Deb
 [![CTest](https://img.shields.io/badge/CTest-275%2F275%20Debug-brightgreen?style=flat-square)](docs/planning/progress.md)
 [![Werror](https://img.shields.io/badge/MSVC-warnings%20as%20errors-informational?style=flat-square)](.github/workflows/ci.yml)
 
-* GoogleTest + CTest 统一调度，共 **275** 项用例，Debug 配置 `SPOT_WARNINGS_AS_ERRORS=ON` 编译通过
+* GoogleTest + CTest 统一调度，共 **275** 项用例；Debug 配置 `SPOT_WARNINGS_AS_ERRORS=ON` 编译通过
 * 单测覆盖：Unicode 折叠/拼音、引擎倒排一致性、线程池超时、跨层融合、索引与快照、AI / 向量 / 网络 / 插件宿主、更新清单与下载校验、诊断包
 * 部分实机验证：应用发现、目录热更新、特权索引服务、主题与语言切换、文件预览、设置热生效、安装/卸载
+* Release 原生层与外壳已构建通过；安装包已静默安装、启动与卸载验证
 * 尚未端到端实测：真实 LLM / Embedding 服务商、真实 `llama-server`、真实 Bing RSS 请求、真实 HTTPS 更新源、干净 Windows 10 1809 安装
 
 ## 文档
@@ -244,8 +258,11 @@ CLion 用户可直接使用仓库内的 `Run SpotSearching` / `Build Native (Deb
 | MSBuild | WinUI 外壳构建 |
 | vcpkg | 第三方依赖（yyjson、spdlog、sqlite3[fts5]、gtest） |
 | SQLite + FTS5 | L2 全文索引、历史与 L0 快照持久化 |
-| WinHTTP | AI Provider 与网络搜索请求 |
+| WinHTTP | AI Provider、网络搜索与更新清单请求 |
 | OLE DB | Windows Search 接入 |
+| BCrypt / WinTrust | 更新包 SHA-256 与 Authenticode 校验 |
+| DbgHelp | `MiniDumpWriteDump` 崩溃转储 |
+| Inno Setup | 按用户安装包生成（`installer/SpotSearching.iss`） |
 | GoogleTest + CTest | 单元测试与调度 |
 | clang-format / clang-tidy | 格式与静态检查（CI 强制） |
 
