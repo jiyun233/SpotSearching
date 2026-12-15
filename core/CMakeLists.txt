@@ -5,6 +5,7 @@ add_library(spot_core STATIC
     src/common/status.c
     src/common/str.c
     src/common/utf8.c
+    src/common/pinyin.c
     src/common/log.c
     src/search/matcher.c
     src/search/result.c
@@ -23,6 +24,7 @@ target_sources(spot_core PRIVATE
     include/spot/common/status.h
     include/spot/common/str.h
     include/spot/common/utf8.h
+    include/spot/common/pinyin.h
     include/spot/common/log.h
     include/spot/search/matcher.h
     src/search/matcher_internal.h

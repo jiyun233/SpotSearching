@@ -7,6 +7,7 @@
 
 #include "spot/common/log.h"
 #include "spot/platform/utf.h"
+#include "spot/services/llm_provider_catalog.h"
 
 namespace spot::services {
 namespace {
@@ -49,6 +50,16 @@ bool FlushConfigFile(const std::filesystem::path& path) {
 
 ConfigurationManager::ConfigurationManager(std::filesystem::path config_file) : path_(std::move(config_file)) {}
 
+bool ConfigurationManager::SeedBuiltinProvidersIfNeeded() {
+    if (config().ai_builtin_seeded != 0) {
+        return false;
+    }
+    const std::size_t added = AddMissingBuiltinProviders(config());
+    config().ai_builtin_seeded = 1;
+    SPOT_LOG_INFO("内置 AI 服务商预设已写入配置：新增 %zu 个", added);
+    return true;
+}
+
 spot_status ConfigurationManager::Load() {
     const std::string utf8_path = ToUtf8Path(path_);
     const spot_status status = config_.load(utf8_path);
@@ -56,12 +67,20 @@ spot_status ConfigurationManager::Load() {
     switch (status) {
     case SPOT_OK:
         SPOT_LOG_INFO("configuration loaded from %s", utf8_path.c_str());
+        if (SeedBuiltinProvidersIfNeeded()) {
+            const spot_status saved = Save();
+            if (!spot_status_ok(saved)) {
+                SPOT_LOG_WARN("内置 AI 服务商预设写入配置失败（%s）", spot_status_name(saved));
+            }
+        }
         return SPOT_OK;
     case SPOT_ERR_NOT_FOUND:
         SPOT_LOG_INFO("configuration missing, writing defaults to %s", utf8_path.c_str());
+        SeedBuiltinProvidersIfNeeded();
         return Save();
     default:
         SPOT_LOG_WARN("configuration parse failed (%s), keeping defaults", spot_status_name(status));
+        SeedBuiltinProvidersIfNeeded();
         return status;
     }
 }
@@ -75,6 +94,12 @@ spot_status ConfigurationManager::Reload() {
     }
     config_.swap(fresh);
     SPOT_LOG_INFO("configuration reloaded from %s", ToUtf8Path(path_).c_str());
+    if (SeedBuiltinProvidersIfNeeded()) {
+        const spot_status saved = Save();
+        if (!spot_status_ok(saved)) {
+            SPOT_LOG_WARN("内置 AI 服务商预设写入配置失败（%s）", spot_status_name(saved));
+        }
+    }
     return SPOT_OK;
 }
 

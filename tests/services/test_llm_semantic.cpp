@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -153,19 +154,34 @@ std::vector<DiscoveredApp> SampleApps() {
 
 TEST(LlmCatalogTest, ExposesBuiltinPresetsAndCredentialTargets) {
     const auto& presets = spot::services::BuiltinLlmPresets();
-    EXPECT_GE(presets.size(), 8u);
+    EXPECT_GE(presets.size(), 18u);
 
-    for (const char* id : {"openai", "anthropic", "gemini", "deepseek", "qwen", "zhipu", "moonshot", "ollama"}) {
+    for (const char* id :
+         {"openai", "anthropic", "gemini", "deepseek", "qwen", "zhipu", "moonshot", "volcengine", "siliconflow",
+          "qianfan", "minimax", "spark", "xai", "groq", "mistral", "openrouter", "ollama", "lmstudio"}) {
         const auto* preset = spot::services::FindLlmPreset(id);
         ASSERT_NE(preset, nullptr) << id;
+        EXPECT_FALSE(preset->display_name.empty()) << id;
         EXPECT_FALSE(preset->base_url.empty()) << id;
         EXPECT_FALSE(preset->default_model.empty()) << id;
         EXPECT_NE(preset->format, LlmFormat::Unknown) << id;
     }
 
+    /* id 必须唯一，避免配置与服务商列表互相覆盖。 */
+    std::vector<std::string> ids;
+    for (const auto& preset : presets) {
+        EXPECT_EQ(std::find(ids.begin(), ids.end(), preset.id), ids.end()) << preset.id;
+        ids.push_back(preset.id);
+    }
+
     const auto* ollama = spot::services::FindLlmPreset("ollama");
     ASSERT_NE(ollama, nullptr);
     EXPECT_FALSE(ollama->requires_credential);
+
+    const auto* lmstudio = spot::services::FindLlmPreset("lmstudio");
+    ASSERT_NE(lmstudio, nullptr);
+    EXPECT_FALSE(lmstudio->requires_credential);
+    EXPECT_EQ(lmstudio->format, LlmFormat::OpenAi);
 
     const auto* openai = spot::services::FindLlmPreset("openai");
     ASSERT_NE(openai, nullptr);
@@ -174,6 +190,51 @@ TEST(LlmCatalogTest, ExposesBuiltinPresetsAndCredentialTargets) {
 
     EXPECT_EQ(spot::services::FindLlmPreset("missing"), nullptr);
     EXPECT_EQ(spot::services::LlmCredentialTarget("openai"), "SpotSearching/ai/openai");
+}
+
+TEST(LlmCatalogTest, WritesMissingBuiltinProvidersIntoConfig) {
+    spot_config* config = spot_config_create_default();
+    ASSERT_NE(config, nullptr);
+
+    const auto& presets = spot::services::BuiltinLlmPresets();
+    EXPECT_EQ(spot::services::AddMissingBuiltinProviders(*config), presets.size());
+    ASSERT_EQ(config->ai_provider_count, presets.size());
+
+    for (const auto& preset : presets) {
+        const spot_llm_provider* entry =
+            spot_config_find_llm_provider_const(config, spot_str_from_cstr(preset.id.c_str()));
+        ASSERT_NE(entry, nullptr) << preset.id;
+        EXPECT_STREQ(entry->name, preset.display_name.c_str());
+        EXPECT_STREQ(entry->format, std::string{spot::services::LlmFormatName(preset.format)}.c_str());
+        EXPECT_STREQ(entry->base_url, preset.base_url.c_str());
+        EXPECT_STREQ(entry->model, preset.default_model.c_str());
+        EXPECT_STREQ(entry->credential_target, spot::services::LlmCredentialTarget(preset.id).c_str());
+        EXPECT_EQ(entry->builtin, 1);
+    }
+
+    /* 再次调用不重复添加。 */
+    EXPECT_EQ(spot::services::AddMissingBuiltinProviders(*config), 0u);
+    EXPECT_EQ(config->ai_provider_count, presets.size());
+
+    /* 已存在同 id 条目时保留用户修改，只补缺失项。 */
+    spot_config_clear_llm_providers(config);
+    spot_llm_provider custom{};
+    std::snprintf(custom.id, sizeof(custom.id), "%s", "openai");
+    std::snprintf(custom.name, sizeof(custom.name), "%s", "My OpenAI");
+    std::snprintf(custom.format, sizeof(custom.format), "%s", "openai");
+    std::snprintf(custom.base_url, sizeof(custom.base_url), "%s", "https://proxy.test/v1");
+    std::snprintf(custom.model, sizeof(custom.model), "%s", "gpt-custom");
+    custom.builtin = 1;
+    ASSERT_EQ(spot_config_add_llm_provider(config, &custom), SPOT_OK);
+
+    EXPECT_EQ(spot::services::AddMissingBuiltinProviders(*config), presets.size() - 1);
+    const spot_llm_provider* kept = spot_config_find_llm_provider_const(config, spot_str_from_cstr("openai"));
+    ASSERT_NE(kept, nullptr);
+    EXPECT_STREQ(kept->name, "My OpenAI");
+    EXPECT_STREQ(kept->base_url, "https://proxy.test/v1");
+    EXPECT_STREQ(kept->model, "gpt-custom");
+
+    spot_config_destroy(config);
 }
 
 /* ------------------------------------------------------------------ 格式 */
@@ -409,6 +470,24 @@ TEST(LlmProviderTest, MakesOptionsFromConfigEntries) {
     LlmProviderOptions local;
     ASSERT_TRUE(spot::services::MakeLlmProviderOptions(ollama, local));
     EXPECT_TRUE(local.credential_target.empty());
+
+    /* OpenAI 兼容格式的本地预设同样不带鉴权，其他 OpenAI 兼容服务仍需凭据。 */
+    spot_llm_provider lmstudio{};
+    std::snprintf(lmstudio.id, sizeof(lmstudio.id), "%s", "lmstudio");
+    std::snprintf(lmstudio.format, sizeof(lmstudio.format), "%s", "openai");
+    std::snprintf(lmstudio.base_url, sizeof(lmstudio.base_url), "%s", "http://127.0.0.1:1234/v1");
+    std::snprintf(lmstudio.credential_target, sizeof(lmstudio.credential_target), "%s", "SpotSearching/ai/lmstudio");
+    LlmProviderOptions local_openai;
+    ASSERT_TRUE(spot::services::MakeLlmProviderOptions(lmstudio, local_openai));
+    EXPECT_TRUE(local_openai.credential_target.empty());
+
+    spot_llm_provider siliconflow{};
+    std::snprintf(siliconflow.id, sizeof(siliconflow.id), "%s", "siliconflow");
+    std::snprintf(siliconflow.format, sizeof(siliconflow.format), "%s", "openai");
+    std::snprintf(siliconflow.base_url, sizeof(siliconflow.base_url), "%s", "https://api.siliconflow.cn/v1");
+    LlmProviderOptions remote_openai;
+    ASSERT_TRUE(spot::services::MakeLlmProviderOptions(siliconflow, remote_openai));
+    EXPECT_EQ(remote_openai.credential_target, "SpotSearching/ai/siliconflow");
 
     spot_llm_provider unknown{};
     std::snprintf(unknown.id, sizeof(unknown.id), "%s", "x");

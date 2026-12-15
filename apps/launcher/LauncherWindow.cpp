@@ -563,6 +563,8 @@ LauncherWindow::ResultTile LauncherWindow::CreateResultTile() {
     tile.button = result_tile_template_.LoadContent().as<Button>();
     tile.icon = FindNamed<Image>(tile.button, L"TileIcon");
     tile.title = FindNamed<TextBlock>(tile.button, L"TileTitle");
+    tile.subtitle = FindNamed<TextBlock>(tile.button, L"TileSubtitle");
+    tile.badge = FindNamed<TextBlock>(tile.button, L"TileBadge");
     tile.highlight = FindNamed<Border>(tile.button, L"TileHighlight");
     tile.button.Click({this, &LauncherWindow::OnResultClicked});
     tile.button.DoubleTapped({this, &LauncherWindow::OnResultDoubleTapped});
@@ -670,6 +672,12 @@ void LauncherWindow::RenderItems(std::vector<spot::ui::LauncherItem> const& item
             tile.button.Tag(box_value(static_cast<std::uint32_t>(index)));
             const hstring title{item.title};
             tile.title.Text(title);
+            const hstring subtitle{item.subtitle};
+            tile.subtitle.Text(subtitle);
+            tile.subtitle.Visibility(subtitle.empty() ? Visibility::Collapsed : Visibility::Visible);
+            const hstring badge{item.badge};
+            tile.badge.Text(badge);
+            tile.badge.Visibility(badge.empty() ? Visibility::Collapsed : Visibility::Visible);
             Automation::AutomationProperties::SetName(tile.button, title);
             ToolTipService::SetToolTip(tile.button, box_value(item.target.empty() ? title : hstring{item.target}));
             Grid::SetColumn(tile.button, static_cast<int>(position % kResultColumns));
@@ -1021,7 +1029,9 @@ void LauncherWindow::InvokeSelection(std::optional<std::size_t> index) {
         return;
     }
 
-    if (!spot::platform::OpenWithShell(std::filesystem::path{item.target})) {
+    const bool opened = item.kind == SPOT_ITEM_WEB ? spot::platform::OpenUrl(spot::platform::ToUtf8(item.target))
+                                                   : spot::platform::OpenWithShell(std::filesystem::path{item.target});
+    if (!opened) {
         const std::string target_utf8 = spot::platform::ToUtf8(item.target);
         SPOT_LOG_WARN("无法打开目标：%s", target_utf8.c_str());
         return;

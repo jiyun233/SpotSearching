@@ -130,9 +130,16 @@ bool MakeLlmProviderOptions(const spot_llm_provider& entry, LlmProviderOptions& 
         entry.credential_target[0] != '\0' ? entry.credential_target : LlmCredentialTarget(entry.id);
 
     const LlmProviderPreset* preset = FindLlmPreset(entry.id);
-    options.capabilities = preset != nullptr ? preset->capabilities : ToMask(AiCapability::Chat);
+    if (preset != nullptr) {
+        options.capabilities = preset->capabilities;
+    } else if (format == LlmFormat::OpenAi) {
+        /* 自定义 OpenAI 兼容端点可同时提供 /chat/completions 与 /embeddings。 */
+        options.capabilities = ToMask(AiCapability::Chat) | ToMask(AiCapability::Embedding);
+    } else {
+        options.capabilities = ToMask(AiCapability::Chat);
+    }
     /* 本地端点不需要凭据，避免强制读取凭据管理器。 */
-    if (format == LlmFormat::Ollama) {
+    if (format == LlmFormat::Ollama || (preset != nullptr && !preset->requires_credential)) {
         options.credential_target.clear();
     }
 

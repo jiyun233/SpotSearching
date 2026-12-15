@@ -48,16 +48,11 @@ static inline int spot_str_is_empty(spot_str s) {
 /* 大小写敏感的逐字节比较。 */
 int spot_str_eq(spot_str a, spot_str b);
 
-/* ASCII 大小写不敏感比较。非 ASCII 字节按原值比较（Unicode 折叠由索引侧负责）。 */
+/* ASCII 大小写不敏感比较（仅折叠 A-Z）；Unicode 折叠由 core 匹配器负责。 */
 int spot_str_eq_ascii_ci(spot_str a, spot_str b);
-
-int spot_str_starts_with_ascii_ci(spot_str s, spot_str prefix);
 
 /* djb2 变体，键做 ASCII 折叠，用于缓存/索引哈希表。 */
 size_t spot_str_hash_ascii_ci(spot_str s);
-
-/* 返回命中位置指针，未命中返回 NULL。 */
-const char* spot_str_find_ascii_ci(spot_str haystack, spot_str needle);
 
 /* malloc 一份以 '\0' 结尾的副本；失败返回 NULL。调用方负责 free。 */
 char* spot_str_dup(spot_str s);

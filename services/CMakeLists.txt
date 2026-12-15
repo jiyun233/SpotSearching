@@ -15,6 +15,12 @@ add_library(spot_services STATIC
     src/llm_provider_catalog.cpp
     src/llm_provider.cpp
     src/semantic_search.cpp
+    src/vector_index.cpp
+    src/content_extractor.cpp
+    src/embedding_search.cpp
+    src/search_fusion.cpp
+    src/web_search.cpp
+    src/plugin_host.cpp
 )
 
 # 头文件不编译，仅登记进 target 供 IDE 归属（含尚未被引用的接口）
@@ -32,13 +38,20 @@ target_sources(spot_services PRIVATE
     include/spot/services/llm_provider_catalog.h
     include/spot/services/llm_provider.h
     include/spot/services/semantic_search.h
+    include/spot/services/vector_index.h
+    include/spot/services/content_extractor.h
+    include/spot/services/embedding_search.h
+    include/spot/services/search_fusion.h
+    include/spot/services/web_search.h
+    include/spot/services/plugin_host.h
+    include/spot/services/plugin_worker_protocol.h
     include/spot/services/index_coordinator.h
     include/spot/services/file_index_service.h
-    include/spot/services/plugin_host.h
     include/spot/services/windows_search_source.h
 )
 
 target_include_directories(spot_services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(spot_services PRIVATE ${CMAKE_SOURCE_DIR}/plugins/sdk/include)
 
 target_link_libraries(spot_services
     PUBLIC spot_core_cpp

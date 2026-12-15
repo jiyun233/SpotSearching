@@ -31,6 +31,13 @@ typedef struct spot_item {
 
 typedef struct spot_fast_engine spot_fast_engine;
 
+/*
+ * 条目数达到该阈值后，引擎维护「折叠码点 + 拼音字母」倒排索引：
+ * 查询先取最小倒排表并用 Bloom 位图过滤候选，再由完整匹配器确认规则与质量，
+ * 保证结果与线性扫描完全一致。
+ */
+#define SPOT_FAST_ENGINE_INDEX_THRESHOLD 256u
+
 spot_fast_engine* spot_fast_engine_create(void);
 void spot_fast_engine_destroy(spot_fast_engine* engine);
 
@@ -45,6 +52,9 @@ size_t spot_fast_engine_size(const spot_fast_engine* engine);
  */
 spot_status spot_fast_engine_search(const spot_fast_engine* engine, spot_str query, uint64_t now_unix, size_t limit,
                                     const spot_cancel_source* cancel, spot_result_list* out);
+
+/* 当前是否已建立倒排索引（达到阈值后；用于测试与诊断）。 */
+int spot_fast_engine_index_active(const spot_fast_engine* engine);
 
 #ifdef __cplusplus
 }

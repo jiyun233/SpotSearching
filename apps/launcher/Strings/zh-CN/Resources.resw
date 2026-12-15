@@ -96,6 +96,9 @@
   <data name="Source.Plugin" xml:space="preserve">
     <value>插件</value>
   </data>
+  <data name="Source.Web" xml:space="preserve">
+    <value>网络搜索</value>
+  </data>
   <data name="Source.Unknown" xml:space="preserve">
     <value>结果</value>
   </data>
@@ -157,13 +160,13 @@
     <value>网络搜索</value>
   </data>
   <data name="Manager.websearch.Description" xml:space="preserve">
-    <value>选择搜索时在默认浏览器中将关键词发送给 Bing。</value>
+    <value>默认关闭。开启后启动器会请求 Bing 并在结果中标注「网络搜索」；也可在此手动在浏览器搜索。</value>
   </data>
   <data name="Manager.plugins.Title" xml:space="preserve">
     <value>插件</value>
   </data>
   <data name="Manager.plugins.Description" xml:space="preserve">
-    <value>查看插件文件和目录。插件加载将在插件宿主模块中交付。</value>
+    <value>查看并启用/禁用插件。插件仅通过 C ABI 受限加载，声明能力后按需授权，崩溃会被隔离。</value>
   </data>
   <data name="Manager.appearance.Title" xml:space="preserve">
     <value>外观</value>
@@ -303,11 +306,47 @@
   <data name="Settings.AI.OpenModels" xml:space="preserve">
     <value>打开模型目录</value>
   </data>
+  <data name="Settings.Plugins.Title" xml:space="preserve">
+    <value>插件宿主</value>
+  </data>
+  <data name="Settings.Plugins.Hint" xml:space="preserve">
+    <value>插件由独立的 spot_plugin_worker.exe 工作进程加载（一插件一进程），通过纯 C ABI 与宿主通信；插件默认不启用，只有声明并获授 SearchSource 能力的插件才能在启用后向搜索结果补充条目。插件崩溃只会终止对应工作进程，该插件会被自动禁用且不影响搜索与界面。</value>
+  </data>
+  <data name="Settings.Plugins.Empty" xml:space="preserve">
+    <value>插件目录为空或没有通过 ABI/能力校验的插件。</value>
+  </data>
+  <data name="Settings.Plugins.Enable" xml:space="preserve">
+    <value>启用所选插件</value>
+  </data>
+  <data name="Settings.Plugins.Disable" xml:space="preserve">
+    <value>禁用所选插件</value>
+  </data>
+  <data name="Settings.Plugins.Rescan" xml:space="preserve">
+    <value>重新扫描插件目录</value>
+  </data>
+  <data name="Settings.Plugins.Rescanned" xml:space="preserve">
+    <value>插件目录已重新扫描。</value>
+  </data>
   <data name="Settings.Plugins.OpenFolder" xml:space="preserve">
     <value>打开插件目录</value>
   </data>
+  <data name="Settings.Web.Title" xml:space="preserve">
+    <value>网络搜索</value>
+  </data>
+  <data name="Settings.Web.Hint" xml:space="preserve">
+    <value>默认关闭。开启后，启动器每次搜索都会向 Bing 请求网络结果（关键词会发送到网络），结果在界面中明确标注「网络搜索」并保留站点名与来源链接。关闭时不会发出任何网络搜索请求。</value>
+  </data>
+  <data name="Settings.Web.Enable" xml:space="preserve">
+    <value>启用网络搜索（在启动器结果中加入网络结果）</value>
+  </data>
+  <data name="Settings.Web.Summary" xml:space="preserve">
+    <value>用当前 AI 服务商为网络结果生成摘要（发送查询与结果片段；不可用时只显示标题、站点与链接）</value>
+  </data>
+  <data name="Settings.Web.Save" xml:space="preserve">
+    <value>保存网络搜索设置</value>
+  </data>
   <data name="Settings.Web.Query" xml:space="preserve">
-    <value>搜索关键词</value>
+    <value>搜索关键词（手动在浏览器中打开）</value>
   </data>
   <data name="Settings.Web.Open" xml:space="preserve">
     <value>在浏览器中搜索 Bing</value>
@@ -408,6 +447,27 @@
   <data name="Settings.AI.Semantic.Save" xml:space="preserve">
     <value>保存语义搜索设置</value>
   </data>
+  <data name="Settings.AI.Content.Title" xml:space="preserve">
+    <value>文件内容向量索引</value>
+  </data>
+  <data name="Settings.AI.Content.Hint" xml:space="preserve">
+    <value>默认关闭。启用后只读取下方显式授权目录内的纯文本文件（txt / md / json / 源码等，单个文件最多 32 KiB），提取文本并发送给所选服务商的向量接口；文件夹内其余内容不会被读取或上传。向量只保存数值与文件元数据，不保存文本内容。</value>
+  </data>
+  <data name="Settings.AI.Content.Enable" xml:space="preserve">
+    <value>启用内容向量索引与向量语义搜索</value>
+  </data>
+  <data name="Settings.AI.Content.Model" xml:space="preserve">
+    <value>向量模型（如 text-embedding-3-small）</value>
+  </data>
+  <data name="Settings.AI.Content.AddDir" xml:space="preserve">
+    <value>添加授权目录</value>
+  </data>
+  <data name="Settings.AI.Content.RemoveDir" xml:space="preserve">
+    <value>移除所选授权目录</value>
+  </data>
+  <data name="Settings.AI.Content.Save" xml:space="preserve">
+    <value>保存向量索引设置</value>
+  </data>
   <data name="Settings.AI.Provider.Title" xml:space="preserve">
     <value>服务商</value>
   </data>
@@ -415,16 +475,16 @@
     <value>显示名称（可选）</value>
   </data>
   <data name="Settings.AI.Provider.BaseUrl" xml:space="preserve">
-    <value>请求地址（留空用预设）</value>
+    <value>请求地址（留空保持当前）</value>
   </data>
   <data name="Settings.AI.Provider.Model" xml:space="preserve">
-    <value>模型（留空用预设）</value>
+    <value>模型（留空保持当前）</value>
   </data>
   <data name="Settings.AI.Provider.ApiKey" xml:space="preserve">
     <value>API Key（仅保存在 Windows 凭据管理器）</value>
   </data>
   <data name="Settings.AI.Provider.Add" xml:space="preserve">
-    <value>按所选预设添加或更新服务商</value>
+    <value>保存所选服务商设置</value>
   </data>
   <data name="Settings.AI.Provider.Activate" xml:space="preserve">
     <value>设为当前服务商</value>

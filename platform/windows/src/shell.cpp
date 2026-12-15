@@ -11,6 +11,8 @@
 #include <memory>
 #include <utility>
 
+#include "spot/platform/utf.h"
+
 namespace spot::platform {
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -158,6 +160,43 @@ bool OpenWithShell(const std::filesystem::path& target) {
         return opened;
     }
     const HINSTANCE result = ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<std::intptr_t>(result) > 32;
+}
+
+bool OpenUrl(std::string_view utf8_url) {
+    if (utf8_url.empty()) {
+        return false;
+    }
+    const auto starts_with_ci = [&](std::string_view prefix) {
+        if (utf8_url.size() < prefix.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < prefix.size(); ++i) {
+            wchar_t left = utf8_url[i];
+            wchar_t right = prefix[i];
+            if (left >= L'A' && left <= L'Z') {
+                left = static_cast<wchar_t>(left - L'A' + L'a');
+            }
+            if (left != right) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!starts_with_ci("http://") && !starts_with_ci("https://")) {
+        return false;
+    }
+    for (const char ch : utf8_url) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if (byte <= 0x20 || byte == 0x7f) {
+            return false;
+        }
+    }
+    const std::wstring wide = FromUtf8(utf8_url);
+    if (wide.empty()) {
+        return false;
+    }
+    const HINSTANCE result = ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     return reinterpret_cast<std::intptr_t>(result) > 32;
 }
 

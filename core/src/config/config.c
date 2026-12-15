@@ -107,10 +107,19 @@ spot_config* spot_config_create_default(void) {
     config->ai_upload_consent = 0;
     config->ai_context_candidates = SPOT_CONFIG_CANDIDATES_DEFAULT;
     config->ai_context_apps = 1;
+    config->ai_builtin_seeded = 0;
+    copy_text(config->ai_embedding_model, sizeof(config->ai_embedding_model), "text-embedding-3-small");
+    config->ai_embeddings_enabled = 0;
+    config->ai_web_search_enabled = 0;
+    config->ai_web_search_summary = 1;
     config->index_dirs = NULL;
     config->index_dir_count = 0;
     config->ai_providers = NULL;
     config->ai_provider_count = 0;
+    config->ai_content_dirs = NULL;
+    config->ai_content_dir_count = 0;
+    config->plugin_enabled_ids = NULL;
+    config->plugin_enabled_count = 0;
     return config;
 }
 
@@ -123,6 +132,91 @@ void spot_config_clear_llm_providers(spot_config* config) {
     config->ai_provider_count = 0;
 }
 
+void spot_config_clear_ai_content_dirs(spot_config* config) {
+    size_t i;
+
+    if (config == NULL) {
+        return;
+    }
+    for (i = 0; i < config->ai_content_dir_count; ++i) {
+        free(config->ai_content_dirs[i]);
+    }
+    free(config->ai_content_dirs);
+    config->ai_content_dirs = NULL;
+    config->ai_content_dir_count = 0;
+}
+
+int spot_config_has_enabled_plugin(const spot_config* config, spot_str id) {
+    size_t i;
+
+    if (config == NULL) {
+        return 0;
+    }
+    for (i = 0; i < config->plugin_enabled_count; ++i) {
+        if (spot_str_eq_ascii_ci(spot_str_from_cstr(config->plugin_enabled_ids[i]), id)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+spot_status spot_config_add_enabled_plugin(spot_config* config, spot_str id) {
+    char** grown;
+    char* copy;
+
+    if (config == NULL || spot_str_is_empty(id)) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    if (spot_config_has_enabled_plugin(config, id)) {
+        return SPOT_ERR_ALREADY_EXISTS;
+    }
+    grown = (char**)realloc(config->plugin_enabled_ids, (config->plugin_enabled_count + 1) * sizeof(char*));
+    if (grown == NULL) {
+        return SPOT_ERR_OUT_OF_MEMORY;
+    }
+    config->plugin_enabled_ids = grown;
+    copy = spot_str_dup(id);
+    if (copy == NULL) {
+        return SPOT_ERR_OUT_OF_MEMORY;
+    }
+    config->plugin_enabled_ids[config->plugin_enabled_count] = copy;
+    ++config->plugin_enabled_count;
+    return SPOT_OK;
+}
+
+spot_status spot_config_remove_enabled_plugin(spot_config* config, spot_str id) {
+    size_t i;
+
+    if (config == NULL || spot_str_is_empty(id)) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    for (i = 0; i < config->plugin_enabled_count; ++i) {
+        if (spot_str_eq_ascii_ci(spot_str_from_cstr(config->plugin_enabled_ids[i]), id)) {
+            size_t last = config->plugin_enabled_count - 1;
+            free(config->plugin_enabled_ids[i]);
+            config->plugin_enabled_ids[i] = config->plugin_enabled_ids[last];
+            config->plugin_enabled_ids[last] = NULL;
+            --config->plugin_enabled_count;
+            return SPOT_OK;
+        }
+    }
+    return SPOT_ERR_NOT_FOUND;
+}
+
+void spot_config_clear_enabled_plugins(spot_config* config) {
+    size_t i;
+
+    if (config == NULL) {
+        return;
+    }
+    for (i = 0; i < config->plugin_enabled_count; ++i) {
+        free(config->plugin_enabled_ids[i]);
+    }
+    free(config->plugin_enabled_ids);
+    config->plugin_enabled_ids = NULL;
+    config->plugin_enabled_count = 0;
+}
+
 void spot_config_destroy(spot_config* config) {
     size_t i;
 
@@ -133,6 +227,8 @@ void spot_config_destroy(spot_config* config) {
         free(config->index_dirs[i]);
     }
     free(config->index_dirs);
+    spot_config_clear_ai_content_dirs(config);
+    spot_config_clear_enabled_plugins(config);
     spot_config_clear_llm_providers(config);
     free(config);
 }
@@ -258,6 +354,65 @@ spot_status spot_config_remove_index_dir(spot_config* config, spot_str dir) {
     return SPOT_ERR_NOT_FOUND;
 }
 
+int spot_config_has_ai_content_dir(const spot_config* config, spot_str dir) {
+    size_t i;
+
+    if (config == NULL) {
+        return 0;
+    }
+    for (i = 0; i < config->ai_content_dir_count; ++i) {
+        if (spot_str_eq_ascii_ci(spot_str_from_cstr(config->ai_content_dirs[i]), dir)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+spot_status spot_config_add_ai_content_dir(spot_config* config, spot_str dir) {
+    char** grown;
+    char* copy;
+
+    if (config == NULL || spot_str_is_empty(dir)) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    if (spot_config_has_ai_content_dir(config, dir)) {
+        return SPOT_ERR_ALREADY_EXISTS;
+    }
+
+    grown = (char**)realloc(config->ai_content_dirs, (config->ai_content_dir_count + 1) * sizeof(char*));
+    if (grown == NULL) {
+        return SPOT_ERR_OUT_OF_MEMORY;
+    }
+    config->ai_content_dirs = grown;
+
+    copy = spot_str_dup(dir);
+    if (copy == NULL) {
+        return SPOT_ERR_OUT_OF_MEMORY;
+    }
+    config->ai_content_dirs[config->ai_content_dir_count] = copy;
+    ++config->ai_content_dir_count;
+    return SPOT_OK;
+}
+
+spot_status spot_config_remove_ai_content_dir(spot_config* config, spot_str dir) {
+    size_t i;
+
+    if (config == NULL || spot_str_is_empty(dir)) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    for (i = 0; i < config->ai_content_dir_count; ++i) {
+        if (spot_str_eq_ascii_ci(spot_str_from_cstr(config->ai_content_dirs[i]), dir)) {
+            size_t last = config->ai_content_dir_count - 1;
+            free(config->ai_content_dirs[i]);
+            config->ai_content_dirs[i] = config->ai_content_dirs[last];
+            config->ai_content_dirs[last] = NULL;
+            --config->ai_content_dir_count;
+            return SPOT_OK;
+        }
+    }
+    return SPOT_ERR_NOT_FOUND;
+}
+
 static int json_int_or(yyjson_val* object, const char* key, int fallback) {
     yyjson_val* value = yyjson_obj_get(object, key);
 
@@ -353,12 +508,14 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
     if (node != NULL && yyjson_is_obj(node)) {
         yyjson_val* semantic;
         yyjson_val* providers;
+        yyjson_val* content;
 
         config->ai_enabled = json_bool_or(node, "enabled", config->ai_enabled);
         json_copy_str(node, "provider", config->ai_provider, sizeof(config->ai_provider));
         json_copy_str(node, "baseUrl", config->ai_base_url, sizeof(config->ai_base_url));
         json_copy_str(node, "model", config->ai_model, sizeof(config->ai_model));
         json_copy_str(node, "activeProvider", config->ai_active_provider, sizeof(config->ai_active_provider));
+        config->ai_builtin_seeded = json_bool_or(node, "builtinSeeded", config->ai_builtin_seeded);
 
         semantic = yyjson_obj_get(node, "semanticSearch");
         if (semantic != NULL && yyjson_is_obj(semantic)) {
@@ -366,6 +523,30 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
             config->ai_upload_consent = json_bool_or(semantic, "uploadConsent", config->ai_upload_consent);
             config->ai_context_candidates = json_int_or(semantic, "candidates", config->ai_context_candidates);
             config->ai_context_apps = json_bool_or(semantic, "includeApps", config->ai_context_apps);
+        }
+
+        content = yyjson_obj_get(node, "contentIndex");
+        if (content != NULL && yyjson_is_obj(content)) {
+            yyjson_val* dirs_val = yyjson_obj_get(content, "directories");
+
+            config->ai_embeddings_enabled = json_bool_or(content, "enabled", config->ai_embeddings_enabled);
+            json_copy_str(content, "model", config->ai_embedding_model, sizeof(config->ai_embedding_model));
+            if (dirs_val != NULL && yyjson_is_arr(dirs_val)) {
+                yyjson_arr_iter dir_iter = yyjson_arr_iter_with(dirs_val);
+                while ((value = yyjson_arr_iter_next(&dir_iter)) != NULL) {
+                    if (yyjson_is_str(value)) {
+                        spot_config_add_ai_content_dir(config, spot_str_from_cstr(yyjson_get_str(value)));
+                    }
+                }
+            }
+        }
+
+        {
+            yyjson_val* web_search = yyjson_obj_get(node, "webSearch");
+            if (web_search != NULL && yyjson_is_obj(web_search)) {
+                config->ai_web_search_enabled = json_bool_or(web_search, "enabled", config->ai_web_search_enabled);
+                config->ai_web_search_summary = json_bool_or(web_search, "summary", config->ai_web_search_summary);
+            }
         }
 
         providers = yyjson_obj_get(node, "providers");
@@ -394,6 +575,19 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
         }
     }
 
+    node = yyjson_obj_get(root, "plugins");
+    if (node != NULL && yyjson_is_obj(node)) {
+        yyjson_val* enabled = yyjson_obj_get(node, "enabled");
+        if (enabled != NULL && yyjson_is_arr(enabled)) {
+            yyjson_arr_iter plugin_iter = yyjson_arr_iter_with(enabled);
+            while ((value = yyjson_arr_iter_next(&plugin_iter)) != NULL) {
+                if (yyjson_is_str(value)) {
+                    spot_config_add_enabled_plugin(config, spot_str_from_cstr(yyjson_get_str(value)));
+                }
+            }
+        }
+    }
+
     yyjson_doc_free(doc);
 
     /* 字段越界一律钳制，避免损坏的配置文件让 UI 出现异常状态。 */
@@ -408,6 +602,10 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
     config->ai_enabled = config->ai_enabled ? 1 : 0;
     config->ai_semantic_enabled = config->ai_semantic_enabled ? 1 : 0;
     config->ai_upload_consent = config->ai_upload_consent ? 1 : 0;
+    config->ai_builtin_seeded = config->ai_builtin_seeded ? 1 : 0;
+    config->ai_embeddings_enabled = config->ai_embeddings_enabled ? 1 : 0;
+    config->ai_web_search_enabled = config->ai_web_search_enabled ? 1 : 0;
+    config->ai_web_search_summary = config->ai_web_search_summary ? 1 : 0;
     config->ai_context_apps = config->ai_context_apps ? 1 : 0;
     if (config->ai_context_candidates < SPOT_CONFIG_CANDIDATES_MIN) {
         config->ai_context_candidates = SPOT_CONFIG_CANDIDATES_MIN;
@@ -480,15 +678,30 @@ spot_status spot_config_save_json(const spot_config* config, const char* utf8_pa
     yyjson_mut_obj_add_str(doc, ai, "baseUrl", config->ai_base_url);
     yyjson_mut_obj_add_str(doc, ai, "model", config->ai_model);
     yyjson_mut_obj_add_str(doc, ai, "activeProvider", config->ai_active_provider);
+    yyjson_mut_obj_add_bool(doc, ai, "builtinSeeded", config->ai_builtin_seeded != 0);
 
     {
         yyjson_mut_val* semantic = yyjson_mut_obj_add_obj(doc, ai, "semanticSearch");
+        yyjson_mut_val* content = yyjson_mut_obj_add_obj(doc, ai, "contentIndex");
+        yyjson_mut_val* content_dirs = yyjson_mut_obj_add_arr(doc, content, "directories");
         yyjson_mut_val* providers = yyjson_mut_obj_add_arr(doc, ai, "providers");
 
         yyjson_mut_obj_add_bool(doc, semantic, "enabled", config->ai_semantic_enabled != 0);
         yyjson_mut_obj_add_bool(doc, semantic, "uploadConsent", config->ai_upload_consent != 0);
         yyjson_mut_obj_add_int(doc, semantic, "candidates", config->ai_context_candidates);
         yyjson_mut_obj_add_bool(doc, semantic, "includeApps", config->ai_context_apps != 0);
+
+        yyjson_mut_obj_add_bool(doc, content, "enabled", config->ai_embeddings_enabled != 0);
+        yyjson_mut_obj_add_str(doc, content, "model", config->ai_embedding_model);
+        for (i = 0; i < config->ai_content_dir_count; ++i) {
+            yyjson_mut_arr_add_str(doc, content_dirs, config->ai_content_dirs[i]);
+        }
+        {
+            yyjson_mut_val* web_search = yyjson_mut_obj_add_obj(doc, ai, "webSearch");
+
+            yyjson_mut_obj_add_bool(doc, web_search, "enabled", config->ai_web_search_enabled != 0);
+            yyjson_mut_obj_add_bool(doc, web_search, "summary", config->ai_web_search_summary != 0);
+        }
 
         for (i = 0; i < config->ai_provider_count; ++i) {
             const spot_llm_provider* provider = &config->ai_providers[i];
@@ -504,6 +717,14 @@ spot_status spot_config_save_json(const spot_config* config, const char* utf8_pa
             yyjson_mut_obj_add_str(doc, item, "model", provider->model);
             yyjson_mut_obj_add_str(doc, item, "credentialTarget", provider->credential_target);
             yyjson_mut_obj_add_bool(doc, item, "builtin", provider->builtin != 0);
+        }
+    }
+
+    {
+        yyjson_mut_val* plugins = yyjson_mut_obj_add_obj(doc, root, "plugins");
+        yyjson_mut_val* enabled = yyjson_mut_obj_add_arr(doc, plugins, "enabled");
+        for (i = 0; i < config->plugin_enabled_count; ++i) {
+            yyjson_mut_arr_add_str(doc, enabled, config->plugin_enabled_ids[i]);
         }
     }
 

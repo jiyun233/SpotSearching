@@ -92,3 +92,92 @@ TEST(Matcher, QualityStaysInDeclaredBands) {
         }
     }
 }
+
+TEST(Matcher, UnicodeCaseFoldingCoversNonAsciiScripts) {
+    const spot_match accented = Match("\xC3\xA9"
+                                      "clair",
+                                      "\xC3\x89"
+                                      "clair");
+    EXPECT_EQ(accented.kind, SPOT_MATCH_EXACT);
+    EXPECT_EQ(accented.quality, 1000);
+    EXPECT_EQ(accented.length, 7u);
+
+    const spot_match cyrillic =
+        Match("\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82", "\xD0\x9F\xD0\xA0\xD0\x98\xD0\x92\xD0\x95\xD0\xA2");
+    EXPECT_EQ(cyrillic.kind, SPOT_MATCH_EXACT);
+
+    const spot_match greek = Match("\xCE\xBF\xCE\xB4\xCE\xBF\xCF\x82", "\xCE\x9F\xCE\x94\xCE\x9F\xCE\xA3");
+    EXPECT_EQ(greek.kind, SPOT_MATCH_EXACT);
+
+    /* Kelvin 符号 U+212A（3 字节）折叠为 k：命中长度必须是候选字节数。 */
+    const spot_match kelvin = Match("kelvin", "\xE2\x84\xAA"
+                                              "elvin");
+    EXPECT_EQ(kelvin.kind, SPOT_MATCH_EXACT);
+    EXPECT_EQ(kelvin.start, 0u);
+    EXPECT_EQ(kelvin.length, 8u);
+
+    const spot_match substring = Match("elv", "\xE2\x84\xAA"
+                                              "elvin");
+    EXPECT_EQ(substring.kind, SPOT_MATCH_SUBSTRING);
+    EXPECT_EQ(substring.start, 3u);
+    EXPECT_EQ(substring.length, 3u);
+
+    const spot_match prefix = Match("\xC3\xA9"
+                                    "cl",
+                                    "\xC3\x89"
+                                    "clair");
+    EXPECT_EQ(prefix.kind, SPOT_MATCH_PREFIX);
+    EXPECT_EQ(prefix.length, 4u);
+}
+
+TEST(Matcher, PinyinMatchesFullSpellingAndInitials) {
+    const spot_match full = Match("weixin", "\xE5\xBE\xAE\xE4\xBF\xA1");
+    EXPECT_EQ(full.kind, SPOT_MATCH_PINYIN);
+    EXPECT_GE(full.quality, 420);
+    EXPECT_LE(full.quality, 440);
+    EXPECT_EQ(full.start, 0u);
+    EXPECT_EQ(full.length, 6u);
+
+    const spot_match initials = Match("wx", "\xE5\xBE\xAE\xE4\xBF\xA1");
+    EXPECT_EQ(initials.kind, SPOT_MATCH_PINYIN);
+    EXPECT_GE(initials.quality, 420);
+    EXPECT_LE(initials.quality, 440);
+
+    const spot_match partial = Match("xin", "\xE5\xBE\xAE\xE4\xBF\xA1");
+    EXPECT_EQ(partial.kind, SPOT_MATCH_PINYIN);
+    EXPECT_EQ(partial.start, 3u);
+    EXPECT_EQ(partial.length, 3u);
+
+    const spot_match mixed = Match("weixin", "WeChat \xE5\xBE\xAE\xE4\xBF\xA1");
+    EXPECT_EQ(mixed.kind, SPOT_MATCH_PINYIN);
+    EXPECT_EQ(mixed.start, 7u);
+    EXPECT_EQ(mixed.length, 6u);
+
+    EXPECT_EQ(Match("weixin", "WeChat").kind, SPOT_MATCH_NONE);
+    /* 直接命中优先级高于拼音。 */
+    EXPECT_EQ(Match("\xE5\xBE\xAE", "\xE5\xBE\xAE\xE4\xBF\xA1").kind, SPOT_MATCH_PREFIX);
+}
+
+TEST(Matcher, PinyinSupportsPolyphonicReadings) {
+    EXPECT_EQ(Match("chongqing", "\xE9\x87\x8D\xE5\xBA\x86").kind, SPOT_MATCH_PINYIN);
+    EXPECT_EQ(Match("zhongqing", "\xE9\x87\x8D\xE5\xBA\x86").kind, SPOT_MATCH_PINYIN);
+    EXPECT_EQ(Match("yinhang", "\xE9\x93\xB6\xE8\xA1\x8C").kind, SPOT_MATCH_PINYIN);
+    EXPECT_EQ(Match("xing", "\xE8\xA1\x8C").kind, SPOT_MATCH_PINYIN);
+    EXPECT_EQ(Match("ditu", "\xE5\x9C\xB0\xE5\x9B\xBE").kind, SPOT_MATCH_PINYIN);
+    EXPECT_EQ(Match("lvse", "\xE7\xBB\xBF\xE8\x89\xB2").kind, SPOT_MATCH_PINYIN);
+}
+
+TEST(Matcher, PinyinQualityStaysInDeclaredBand) {
+    const char* queries[] = {"w", "we", "weixin", "wx", "xin", "wix", "chongqing"};
+    const char* candidates[] = {"\xE5\xBE\xAE\xE4\xBF\xA1", "\xE9\x87\x8D\xE5\xBA\x86"};
+
+    for (const char* query : queries) {
+        for (const char* candidate : candidates) {
+            const spot_match match = Match(query, candidate);
+            if (match.kind == SPOT_MATCH_PINYIN) {
+                EXPECT_GE(match.quality, 420u);
+                EXPECT_LE(match.quality, 440u);
+            }
+        }
+    }
+}

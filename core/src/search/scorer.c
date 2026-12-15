@@ -59,6 +59,8 @@ static uint32_t source_component(spot_source source) {
         return 15u;
     case SPOT_SOURCE_PLUGIN:
         return 12u;
+    case SPOT_SOURCE_WEB:
+        return 10u;
     case SPOT_SOURCE_DEEP:
         return 8u;
     default:

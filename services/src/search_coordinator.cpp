@@ -67,6 +67,9 @@ interop::SqliteIndex* SearchCoordinator::index_source() const noexcept {
 void SearchCoordinator::AddDeepSource(std::shared_ptr<DeepSearchSource> source) {
     if (source) {
         std::lock_guard lock(mutex_);
+        /* 数据源按名称唯一：重复注册视为替换，避免同一查询被重复调度或产生重复批次。 */
+        const std::string_view name = source->Name();
+        std::erase_if(deep_sources_, [name](const auto& existing) { return existing && existing->Name() == name; });
         deep_sources_.push_back(std::move(source));
     }
 }

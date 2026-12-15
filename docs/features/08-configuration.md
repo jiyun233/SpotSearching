@@ -17,7 +17,23 @@
   "search": { "maxResults": 20 },
   "index": { "enableWindowsSearch": true, "enableFileIndex": true, "directories": ["D:\\Work"] },
   "logging": { "level": 2 },
-  "ai": { "enabled": false, "provider": "", "baseUrl": "", "model": "" }
+  "ai": {
+    "enabled": false,
+    "provider": "",
+    "baseUrl": "",
+    "model": "",
+    "activeProvider": "",
+    "builtinSeeded": true,
+    "providers": [],
+    "semanticSearch": { "enabled": false, "uploadConsent": false, "candidates": 200, "includeApps": true },
+    "contentIndex": {
+      "enabled": false,
+      "model": "text-embedding-3-small",
+      "directories": ["D:\\Docs"]
+    },
+    "webSearch": { "enabled": false, "summary": true }
+  },
+  "plugins": { "enabled": ["hello-source"] }
 }
 ```
 
@@ -29,7 +45,10 @@
 | `search.maxResults` | int | 钳制 1..200 |
 | `index.directories` | string[] | 去重（ASCII 大小写不敏感），core 不校验存在性 |
 | `logging.level` | int | 钳制 0..5，对应 `spot_log_level` |
-| `ai.*` | 标量 | **不存密钥**，密钥走 DPAPI/Credential Manager（F23） |
+| `ai.*` | 标量/对象 | **不存密钥**，密钥走 DPAPI/Credential Manager（F23）；`ai.providers` 首次启动由 `ConfigurationManager` 写入内置预设，`ai.builtinSeeded` 防止删除后再次补齐 |
+| `ai.contentIndex` | 对象 | F25 内容向量索引：`enabled` 默认 `false`；`model` 为向量模型；`directories` 为显式授权的目录列表（同时作为内容读取/上传范围），重复项忽略 |
+| `ai.webSearch` | 对象 | F26 网络搜索：`enabled` 默认 `false`（关闭时零出站请求）；`summary` 默认 `true`（有可用 Chat Provider 时为结果生成 AI 摘要） |
+| `plugins.enabled` | string[] | F27 已启用插件 id 列表（ASCII 大小写不敏感去重）；默认空，所有插件默认不启用 |
 
 ## 载入规则
 
@@ -51,5 +70,5 @@
 ## 测试
 
 `tests/core/test_config.cpp`：默认值、round-trip、缺失文件、非法 JSON、非对象根、
-越界钳制、目录去重/删除、非法参数。
+越界钳制、目录去重/删除、非法参数、内容索引配置 round-trip 与旧配置默认关闭、插件启用列表 round-trip。
 `tests/services/test_configuration_manager.cpp`：首次 Load 自动落盘、保存后重载、损坏文件保留默认值。

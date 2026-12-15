@@ -41,6 +41,9 @@ class ConfigurationManager {
     }
 
   private:
+    /* 首次加载（或旧版配置迁移）时把内置 AI 服务商预设写入配置，返回是否发生了写入。 */
+    bool SeedBuiltinProvidersIfNeeded();
+
     interop::Config config_;
     std::filesystem::path path_;
 };

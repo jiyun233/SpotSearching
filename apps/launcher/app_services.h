@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -23,9 +24,12 @@
 #include "spot/platform/shell_events.h"
 #include "spot/services/ai_service.h"
 #include "spot/services/configuration_manager.h"
+#include "spot/services/embedding_search.h"
 #include "spot/services/file_index_service.h"
+#include "spot/services/plugin_host.h"
 #include "spot/services/search_coordinator.h"
 #include "spot/services/semantic_search.h"
+#include "spot/services/web_search.h"
 #include "spot/services/windows_search_source.h"
 #include "spot/ui/launcher_view_model.h"
 #include "spot/ui/strings.h"
@@ -58,6 +62,15 @@ struct AiSettings {
     std::optional<spot_llm_provider> upsert_provider;
     std::optional<std::string> remove_provider;
     std::optional<std::pair<std::string, std::string>> credential; /* 凭据目标名, 密钥 */
+    /* F25 内容向量索引设置；content_dirs 为整表替换。 */
+    std::optional<bool> content_enabled;
+    std::optional<std::string> embedding_model;
+    std::optional<std::vector<std::string>> content_dirs;
+    /* F26 网络搜索开关与 AI 摘要开关。 */
+    std::optional<bool> web_search_enabled;
+    std::optional<bool> web_search_summary;
+    /* F27 插件启停切换：id + 是否启用。 */
+    std::optional<std::pair<std::string, bool>> plugin_toggle;
 };
 
 class AppServices {
@@ -108,11 +121,16 @@ class AppServices {
 
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveInterfaceSettings(InterfaceSettings changes);
 
-    /* 保存 AI 设置并重建 Provider 与语义搜索来源。 */
+    /* 保存 AI/网络/插件设置并重建 Provider、语义搜索与插件搜索源。 */
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveAiSettings(AiSettings changes);
     spot::services::SemanticSearchService* semantic() noexcept {
         return semantic_.get();
     }
+
+    /* F27 插件列表与扫描（空目录时不创建宿主、不加载任何 DLL）。 */
+    std::vector<spot::services::PluginDescriptor> DiscoveredPlugins() const;
+    spot_status RescanPlugins();
+    bool IsPluginEnabled(std::string_view id) const;
     LanguageChoice language() const noexcept;
     const spot::platform::AppPaths& paths() const noexcept {
         return *paths_;
@@ -146,6 +164,11 @@ class AppServices {
     void ApplyAiConfiguration();
     void ApplyConfiguration();
     void PersistQueryCache();
+    void RequestContentSync();
+    void ContentSyncLoop(std::stop_token stop);
+    void InitializePlugins();
+    void ApplyPluginConfiguration();
+    void UpdatePluginSourceRegistration();
 
     winrt::Windows::Foundation::IAsyncOperation<int32_t> SaveConfiguration(
         std::optional<int> max_results, std::optional<std::vector<std::string>> directories, InterfaceSettings changes);
@@ -163,6 +186,16 @@ class AppServices {
     std::shared_ptr<spot::services::FileIndexService> files_;
     std::unique_ptr<spot::services::AiService> ai_;
     std::shared_ptr<spot::services::SemanticSearchService> semantic_;
+    std::shared_ptr<spot::services::EmbeddingSearchService> embedding_;
+    std::shared_ptr<spot::services::WebSearchService> web_search_;
+    std::unique_ptr<spot::services::PluginHost> plugin_host_;
+    std::shared_ptr<spot::services::PluginSearchSource> plugin_source_;
+    std::jthread content_sync_worker_;
+    std::mutex content_sync_mutex_;
+    std::condition_variable content_sync_cv_;
+    bool content_sync_requested_ = false;
+    bool content_sync_busy_ = false;
+    std::shared_ptr<spot::interop::CancelSource> content_sync_cancel_;
     std::shared_ptr<spot::platform::HttpClient> http_;
     std::shared_ptr<spot::platform::CredentialStore> credentials_;
     std::mutex app_catalog_mutex_;

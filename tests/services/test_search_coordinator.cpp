@@ -12,6 +12,8 @@
 #include <vector>
 
 #include "spot/services/search_coordinator.h"
+#include "spot/services/search_fusion.h"
+#include "spot/ui/launcher_view_model.h"
 
 using spot::interop::Engine;
 using spot::interop::QueryCache;
@@ -335,4 +337,33 @@ TEST_F(SearchCoordinatorTest, IndexSourceEmitsSecondFinalBatch) {
     std::filesystem::remove(database, error);
     std::filesystem::remove(database.string() + "-wal", error);
     std::filesystem::remove(database.string() + "-shm", error);
+}
+
+TEST_F(SearchCoordinatorTest, CrossLayerDuplicateIsFusedAndRescoredForViewModel) {
+    class DeepDuplicate final : public spot::services::DeepSearchSource {
+      public:
+        std::string_view Name() const noexcept override {
+            return "deep_duplicate";
+        }
+        spot_status Search(std::string_view, std::size_t, const spot::interop::CancelSource&,
+                           std::vector<spot::services::SearchItem>& out) override {
+            spot::services::SearchItem item;
+            item.id = 7;
+            item.kind = SPOT_ITEM_FILE;
+            item.source = SPOT_SOURCE_DEEP;
+            item.score = 4000;
+            item.title = "Visual Studio Code";
+            item.target = "c:/tools/code.exe";
+            out.push_back(std::move(item));
+            return SPOT_OK;
+        }
+    };
+    SearchCoordinator coordinator(*engine, *cache, nullptr);
+    coordinator.AddDeepSource(std::make_shared<DeepDuplicate>());
+    const auto model = spot::ui::LauncherViewModel::Create(coordinator, {});
+    model->OnQueryChanged(L"code");
+    const auto snapshot = model->Snapshot();
+    ASSERT_EQ(snapshot.size(), 1u);
+    EXPECT_EQ(snapshot[0].source, SPOT_SOURCE_DEEP);
+    EXPECT_EQ(snapshot[0].score, 4000u + spot::services::kFusionAgreementBonus);
 }

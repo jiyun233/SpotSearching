@@ -23,7 +23,8 @@ typedef enum spot_match_kind {
     SPOT_MATCH_WORD_PREFIX = 3, /* 700 - 760 */
     SPOT_MATCH_ACRONYM = 4,     /* 600 - 640 */
     SPOT_MATCH_SUBSTRING = 5,   /* 450 - 520 */
-    SPOT_MATCH_FUZZY = 6        /* 200 - 400 */
+    SPOT_MATCH_PINYIN = 6,      /* 420 - 440：汉字全拼/首字母（ASCII 查询） */
+    SPOT_MATCH_FUZZY = 7        /* 300 - 400 */
 } spot_match_kind;
 
 typedef struct spot_match {

@@ -559,6 +559,58 @@ winrt::fire_and_forget ManagerWindow::PickDirectory() {
     SaveSettings(services.configuration().config().max_results, std::move(directories));
 }
 
+winrt::fire_and_forget ManagerWindow::PickContentDirectory() {
+    if (saving_ || picking_) {
+        co_return;
+    }
+    auto lifetime = get_strong();
+    picking_ = true;
+    UpdateSettingsControls();
+    std::wstring picked;
+    try {
+        Windows::Storage::Pickers::FolderPicker picker;
+        winrt::check_hresult(picker.as<IInitializeWithWindow>()->Initialize(WindowHandleOf(window_)));
+        picker.FileTypeFilter().Append(L"*");
+        if (const auto folder = co_await picker.PickSingleFolderAsync()) {
+            picked = TextOf(folder.Path());
+        }
+    } catch (const hresult_error&) {
+        if (!closed_ && feature_feedback_) {
+            feature_feedback_.Text(hstring{AppServices::Instance().strings().Get(L"Settings.Index.PickerFailed")});
+        }
+    }
+    if (closed_) {
+        co_return;
+    }
+    picking_ = false;
+    UpdateSettingsControls();
+    if (picked.empty()) {
+        co_return;
+    }
+    auto& services = AppServices::Instance();
+    const auto& config = services.configuration().config();
+    std::vector<std::string> directories;
+    for (std::size_t i = 0; i < config.ai_content_dir_count; ++i) {
+        directories.emplace_back(config.ai_content_dirs[i]);
+    }
+    const auto normalized = spot::platform::NormalizeFilePath(picked);
+    if (normalized.empty()) {
+        co_return;
+    }
+    for (const std::string& existing : directories) {
+        if (spot::platform::NormalizeFilePath(spot::platform::FromUtf8(existing)).native() == normalized.native()) {
+            if (feature_feedback_) {
+                feature_feedback_.Text(hstring{services.strings().Get(L"Settings.Index.AlreadyCovered")});
+            }
+            co_return;
+        }
+    }
+    directories.push_back(spot::platform::ToUtf8(picked));
+    AiSettings changes;
+    changes.content_dirs = std::move(directories);
+    SaveAi(std::move(changes));
+}
+
 void ManagerWindow::RemoveDirectory() {
     const int index = custom_locations_.SelectedIndex();
     if (index < 0 || static_cast<std::size_t>(index) >= custom_directories_.size()) {
@@ -634,12 +686,12 @@ winrt::fire_and_forget ManagerWindow::SaveAi(AiSettings changes) {
     if (closed_) {
         co_return;
     }
+    if (status == SPOT_OK && (active_page_ == L"ai" || active_page_ == L"plugins")) {
+        RenderFeaturePage();
+    }
     if (feature_feedback_) {
         feature_feedback_.Text(hstring{AppServices::Instance().strings().Get(
             status == SPOT_OK ? L"Settings.Saved" : spot::ui::StatusResourceKey(status))});
-    }
-    if (status == SPOT_OK && active_page_ == L"ai") {
-        RenderFeaturePage();
     }
 }
 
@@ -727,7 +779,6 @@ void ManagerWindow::RenderFeaturePage() {
         }
     } else if (active_page_ == L"ai") {
         const auto& config = services.configuration().config();
-        const auto presets = spot::services::BuiltinLlmPresets();
 
         text(strings.Get(L"Settings.AI.Semantic.Title")).FontWeight(Windows::UI::Text::FontWeights::SemiBold());
         text(strings.Get(L"Settings.AI.Semantic.Hint"));
@@ -760,9 +811,11 @@ void ManagerWindow::RenderFeaturePage() {
         text(strings.Get(L"Settings.AI.Provider.Title")).FontWeight(Windows::UI::Text::FontWeights::SemiBold());
         ComboBox configured;
         std::vector<std::string> ids;
+        std::vector<spot_llm_provider> entries;
         for (std::size_t i = 0; i < config.ai_provider_count; ++i) {
             const auto& provider = config.ai_providers[i];
             ids.emplace_back(provider.id);
+            entries.push_back(provider);
             configured.Items().Append(
                 box_value(hstring{spot::platform::FromUtf8(provider.name[0] != '\0' ? provider.name : provider.id)}));
         }
@@ -771,13 +824,6 @@ void ManagerWindow::RenderFeaturePage() {
             configured.SelectedIndex(active == ids.end() ? 0 : static_cast<int>(std::distance(ids.begin(), active)));
         }
         children.Append(configured);
-
-        ComboBox preset_choice;
-        for (const auto& preset : presets) {
-            preset_choice.Items().Append(box_value(hstring{spot::platform::FromUtf8(preset.display_name)}));
-        }
-        preset_choice.SelectedIndex(0);
-        children.Append(preset_choice);
 
         TextBox name_box;
         name_box.Header(box_value(strings.Get(L"Settings.AI.Provider.Name")));
@@ -792,47 +838,61 @@ void ManagerWindow::RenderFeaturePage() {
         key_box.Header(box_value(strings.Get(L"Settings.AI.Provider.ApiKey")));
         children.Append(key_box);
 
-        button(L"Settings.AI.Provider.Add",
-               [weak_ai, preset_choice, name_box, url_box, model_box, key_box, presets](auto&&, auto&&) {
-                   const auto self = weak_ai.get();
-                   if (!self || self->saving_) {
-                       return;
-                   }
-                   const int index = preset_choice.SelectedIndex();
-                   if (index < 0 || static_cast<std::size_t>(index) >= presets.size()) {
-                       return;
-                   }
-                   const auto& preset = presets[static_cast<std::size_t>(index)];
-                   const auto utf8 = [](const winrt::hstring& value) {
-                       return spot::platform::ToUtf8(std::wstring_view{value});
-                   };
-                   const std::string name = utf8(name_box.Text());
-                   const std::string url = utf8(url_box.Text());
-                   const std::string model = utf8(model_box.Text());
-                   const std::string key = utf8(key_box.Password());
+        button(L"Settings.AI.Provider.Add", [weak_ai, configured, entries, name_box, url_box, model_box,
+                                             key_box](auto&&, auto&&) {
+            const auto self = weak_ai.get();
+            if (!self || self->saving_) {
+                return;
+            }
+            const int index = configured.SelectedIndex();
+            if (index < 0 || static_cast<std::size_t>(index) >= entries.size()) {
+                return;
+            }
+            const auto& current = entries[static_cast<std::size_t>(index)];
+            const auto* preset = spot::services::FindLlmPreset(current.id);
+            const auto utf8 = [](const winrt::hstring& value) {
+                return spot::platform::ToUtf8(std::wstring_view{value});
+            };
+            const std::string name = utf8(name_box.Text());
+            const std::string url = utf8(url_box.Text());
+            const std::string model = utf8(model_box.Text());
+            const std::string key = utf8(key_box.Password());
 
-                   spot_llm_provider entry{};
-                   std::snprintf(entry.id, sizeof(entry.id), "%s", preset.id.c_str());
-                   std::snprintf(entry.name, sizeof(entry.name), "%s",
-                                 name.empty() ? preset.display_name.c_str() : name.c_str());
-                   std::snprintf(entry.format, sizeof(entry.format), "%s",
-                                 std::string(spot::services::LlmFormatName(preset.format)).c_str());
-                   std::snprintf(entry.base_url, sizeof(entry.base_url), "%s",
-                                 url.empty() ? preset.base_url.c_str() : url.c_str());
-                   std::snprintf(entry.model, sizeof(entry.model), "%s",
-                                 model.empty() ? preset.default_model.c_str() : model.c_str());
-                   std::snprintf(entry.credential_target, sizeof(entry.credential_target), "%s",
-                                 spot::services::LlmCredentialTarget(preset.id).c_str());
-                   entry.builtin = 1;
+            spot_llm_provider entry = current;
+            const std::string fallback_name =
+                current.name[0] != '\0' ? std::string{current.name}
+                                        : (preset != nullptr ? preset->display_name : std::string{current.id});
+            std::snprintf(entry.name, sizeof(entry.name), "%s", name.empty() ? fallback_name.c_str() : name.c_str());
+            const std::string format = preset != nullptr ? std::string{spot::services::LlmFormatName(preset->format)}
+                                                         : std::string{current.format};
+            std::snprintf(entry.format, sizeof(entry.format), "%s", format.c_str());
+            const std::string base_url =
+                !url.empty() ? url
+                             : (current.base_url[0] != '\0' ? std::string{current.base_url}
+                                                            : (preset != nullptr ? preset->base_url : std::string{}));
+            std::snprintf(entry.base_url, sizeof(entry.base_url), "%s", base_url.c_str());
+            const std::string model_value =
+                !model.empty()
+                    ? model
+                    : (current.model[0] != '\0' ? std::string{current.model}
+                                                : (preset != nullptr ? preset->default_model : std::string{}));
+            std::snprintf(entry.model, sizeof(entry.model), "%s", model_value.c_str());
+            if (entry.credential_target[0] == '\0') {
+                std::snprintf(entry.credential_target, sizeof(entry.credential_target), "%s",
+                              spot::services::LlmCredentialTarget(entry.id).c_str());
+            }
+            if (preset != nullptr) {
+                entry.builtin = 1;
+            }
 
-                   AiSettings changes;
-                   changes.upsert_provider = entry;
-                   changes.active_provider = preset.id;
-                   if (!key.empty()) {
-                       changes.credential = std::make_pair(std::string(entry.credential_target), key);
-                   }
-                   self->SaveAi(changes);
-               });
+            AiSettings changes;
+            changes.upsert_provider = entry;
+            changes.active_provider = entry.id;
+            if (!key.empty()) {
+                changes.credential = std::make_pair(std::string(entry.credential_target), key);
+            }
+            self->SaveAi(changes);
+        });
 
         button(L"Settings.AI.Provider.Activate", [weak_ai, configured, ids](auto&&, auto&&) {
             const auto self = weak_ai.get();
@@ -856,6 +916,54 @@ void ManagerWindow::RenderFeaturePage() {
             self->SaveAi(changes);
         });
 
+        text(strings.Get(L"Settings.AI.Content.Title")).FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        text(strings.Get(L"Settings.AI.Content.Hint"));
+        CheckBox content_enabled;
+        content_enabled.Content(box_value(strings.Get(L"Settings.AI.Content.Enable")));
+        content_enabled.IsChecked(config.ai_embeddings_enabled != 0);
+        children.Append(content_enabled);
+        ComboBox content_dirs;
+        std::vector<std::string> content_dir_values;
+        for (std::size_t i = 0; i < config.ai_content_dir_count; ++i) {
+            content_dir_values.emplace_back(config.ai_content_dirs[i]);
+            content_dirs.Items().Append(box_value(hstring{spot::platform::FromUtf8(config.ai_content_dirs[i])}));
+        }
+        if (!content_dir_values.empty()) {
+            content_dirs.SelectedIndex(0);
+        }
+        children.Append(content_dirs);
+        TextBox embedding_model;
+        embedding_model.Header(box_value(strings.Get(L"Settings.AI.Content.Model")));
+        embedding_model.Text(hstring{spot::platform::FromUtf8(config.ai_embedding_model)});
+        children.Append(embedding_model);
+        button(L"Settings.AI.Content.AddDir", [weak_ai](auto&&, auto&&) {
+            if (auto self = weak_ai.get()) {
+                self->PickContentDirectory();
+            }
+        });
+        button(L"Settings.AI.Content.RemoveDir", [weak_ai, content_dirs, content_dir_values](auto&&, auto&&) {
+            const auto self = weak_ai.get();
+            const int index = content_dirs.SelectedIndex();
+            if (!self || self->saving_ || index < 0 || static_cast<std::size_t>(index) >= content_dir_values.size()) {
+                return;
+            }
+            auto dirs = content_dir_values;
+            dirs.erase(dirs.begin() + index);
+            AiSettings changes;
+            changes.content_dirs = std::move(dirs);
+            self->SaveAi(changes);
+        });
+        button(L"Settings.AI.Content.Save", [weak_ai, content_enabled, embedding_model](auto&&, auto&&) {
+            const auto self = weak_ai.get();
+            if (!self || self->saving_) {
+                return;
+            }
+            AiSettings changes;
+            changes.content_enabled = unbox_value_or<bool>(content_enabled.IsChecked(), false);
+            changes.embedding_model = spot::platform::ToUtf8(std::wstring_view{embedding_model.Text()});
+            self->SaveAi(changes);
+        });
+
         const auto path = services.paths().model_dir;
         auto location = text(path.native());
         location.IsTextSelectionEnabled(true);
@@ -869,6 +977,64 @@ void ManagerWindow::RenderFeaturePage() {
         });
         RefreshFolderContents(path, true, output);
     } else if (active_page_ == L"plugins") {
+        const auto plugins = services.DiscoveredPlugins();
+        text(strings.Get(L"Settings.Plugins.Title")).FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        text(strings.Get(L"Settings.Plugins.Hint"));
+        if (plugins.empty()) {
+            text(strings.Get(L"Settings.Plugins.Empty"));
+        } else {
+            ComboBox plugin_choice;
+            std::vector<std::string> plugin_ids;
+            int selected = -1;
+            for (std::size_t i = 0; i < plugins.size(); ++i) {
+                const auto& descriptor = plugins[i];
+                plugin_ids.emplace_back(descriptor.id);
+                const std::string label =
+                    descriptor.display_name + " v" + descriptor.version + " (" + descriptor.id + ")";
+                plugin_choice.Items().Append(box_value(hstring{spot::platform::FromUtf8(label)}));
+                if (selected < 0 && services.IsPluginEnabled(descriptor.id)) {
+                    selected = static_cast<int>(i);
+                }
+            }
+            plugin_choice.SelectedIndex(selected >= 0 ? selected : 0);
+            children.Append(plugin_choice);
+            button(L"Settings.Plugins.Enable", [weak, plugin_choice, plugin_ids](auto&&, auto&&) {
+                const auto self = weak.get();
+                const int index = plugin_choice.SelectedIndex();
+                if (!self || self->saving_ || index < 0 || static_cast<std::size_t>(index) >= plugin_ids.size()) {
+                    return;
+                }
+                AiSettings changes;
+                changes.plugin_toggle = std::make_pair(plugin_ids[static_cast<std::size_t>(index)], true);
+                self->SaveAi(changes);
+            });
+            button(L"Settings.Plugins.Disable", [weak, plugin_choice, plugin_ids](auto&&, auto&&) {
+                const auto self = weak.get();
+                const int index = plugin_choice.SelectedIndex();
+                if (!self || self->saving_ || index < 0 || static_cast<std::size_t>(index) >= plugin_ids.size()) {
+                    return;
+                }
+                AiSettings changes;
+                changes.plugin_toggle = std::make_pair(plugin_ids[static_cast<std::size_t>(index)], false);
+                self->SaveAi(changes);
+            });
+        }
+        button(L"Settings.Plugins.Rescan", [weak](auto&&, auto&&) {
+            const auto self = weak.get();
+            if (!self || self->saving_ || self->picking_) {
+                return;
+            }
+            auto& app = AppServices::Instance();
+            const spot_status status = app.RescanPlugins();
+            if (self->closed_) {
+                return;
+            }
+            self->RenderFeaturePage();
+            if (self->feature_feedback_) {
+                self->feature_feedback_.Text(hstring{app.strings().Get(
+                    status == SPOT_OK ? L"Settings.Plugins.Rescanned" : spot::ui::StatusResourceKey(status))});
+            }
+        });
         const auto path = services.paths().plugin_dir;
         auto location = text(path.native());
         location.IsTextSelectionEnabled(true);
@@ -882,6 +1048,27 @@ void ManagerWindow::RenderFeaturePage() {
         });
         RefreshFolderContents(path, false, output);
     } else if (active_page_ == L"websearch") {
+        const auto& config = services.configuration().config();
+        text(strings.Get(L"Settings.Web.Title")).FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        text(strings.Get(L"Settings.Web.Hint"));
+        CheckBox web_enabled;
+        web_enabled.Content(box_value(strings.Get(L"Settings.Web.Enable")));
+        web_enabled.IsChecked(config.ai_web_search_enabled != 0);
+        children.Append(web_enabled);
+        CheckBox web_summary;
+        web_summary.Content(box_value(strings.Get(L"Settings.Web.Summary")));
+        web_summary.IsChecked(config.ai_web_search_summary != 0);
+        children.Append(web_summary);
+        button(L"Settings.Web.Save", [weak, web_enabled, web_summary](auto&&, auto&&) {
+            const auto self = weak.get();
+            if (!self || self->saving_) {
+                return;
+            }
+            AiSettings changes;
+            changes.web_search_enabled = unbox_value_or<bool>(web_enabled.IsChecked(), false);
+            changes.web_search_summary = unbox_value_or<bool>(web_summary.IsChecked(), false);
+            self->SaveAi(changes);
+        });
         TextBox query;
         query.Header(box_value(strings.Get(L"Settings.Web.Query")));
         query.MaxLength(250);

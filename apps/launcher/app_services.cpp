@@ -165,7 +165,9 @@ AppServices::AppServices()
     http_ = spot::platform::MakeWinHttpClient();
     credentials_ = spot::platform::MakeWindowsCredentialStore();
     ai_ = std::make_unique<spot::services::AiService>();
+    content_sync_worker_ = std::jthread([this](std::stop_token stop) { ContentSyncLoop(stop); });
     ApplyAiConfiguration();
+    InitializePlugins();
 
     SPOT_LOG_INFO("核心服务就绪，L1 索引条目数=%zu", engine_->size());
     StartAppIndexing();
@@ -176,11 +178,32 @@ AppServices::~AppServices() {
     if (index_alive_) {
         index_alive_->store(false, std::memory_order_release);
     }
-    /* 语义搜索持有 AiService 引用：必须在 AiService 与索引服务之前释放。 */
+    if (content_sync_worker_.joinable()) {
+        content_sync_worker_.request_stop();
+    }
+    {
+        std::lock_guard lock(content_sync_mutex_);
+        content_sync_requested_ = false;
+        if (content_sync_cancel_) {
+            content_sync_cancel_->cancel();
+        }
+    }
+    content_sync_cv_.notify_all();
+    if (content_sync_worker_.joinable()) {
+        content_sync_worker_.join();
+    }
+    /* 语义/向量搜索持有 AiService 引用：必须在 AiService 与索引服务之前释放。 */
     if (coordinator_) {
         coordinator_->RemoveDeepSource("llm_semantic");
+        coordinator_->RemoveDeepSource("embedding_search");
+        coordinator_->RemoveDeepSource("web_search");
+        coordinator_->RemoveDeepSource("plugins");
     }
     semantic_.reset();
+    embedding_.reset();
+    web_search_.reset();
+    plugin_source_.reset();
+    content_sync_cancel_.reset();
     ai_.reset();
     if (app_index_worker_.joinable()) {
         app_index_worker_.request_stop();
@@ -194,6 +217,7 @@ AppServices::~AppServices() {
     }
     launcher_.reset();
     coordinator_.reset();
+    plugin_host_.reset();
     files_.reset();
     http_.reset();
     credentials_.reset();
@@ -239,8 +263,21 @@ void AppServices::ApplyAiConfiguration() {
     if (!coordinator_ || !configuration_ || !ai_) {
         return;
     }
+    /* 先停掉在途内容索引同步并等待其退出，避免旧 Provider 被释放后仍被引用。 */
+    {
+        std::unique_lock lock(content_sync_mutex_);
+        content_sync_requested_ = false;
+        if (content_sync_cancel_) {
+            content_sync_cancel_->cancel();
+        }
+        content_sync_cv_.wait(lock, [this] { return !content_sync_busy_; });
+    }
     coordinator_->RemoveDeepSource("llm_semantic");
+    coordinator_->RemoveDeepSource("embedding_search");
+    coordinator_->RemoveDeepSource("web_search");
     semantic_.reset();
+    embedding_.reset();
+    web_search_.reset();
 
     const auto& config = configuration_->config();
     /* 每次都重建注册表：配置变更后旧 Provider 必须失效。 */
@@ -249,9 +286,13 @@ void AppServices::ApplyAiConfiguration() {
     const spot_llm_provider* active =
         spot_config_find_llm_provider_const(&config, spot_str_from_cstr(config.ai_active_provider));
     bool ready = false;
+    bool provider_can_embed = false;
     if (active != nullptr && http_ != nullptr) {
         spot::services::LlmProviderOptions options;
         if (spot::services::MakeLlmProviderOptions(*active, options)) {
+            provider_can_embed =
+                options.format == spot::services::LlmFormat::OpenAi &&
+                (options.capabilities & spot::services::ToMask(spot::services::AiCapability::Embedding)) != 0;
             ai_->Register(
                 std::make_unique<spot::services::ConfigurableLlmProvider>(std::move(options), http_, credentials_));
             ready = true;
@@ -295,6 +336,119 @@ void AppServices::ApplyAiConfiguration() {
         coordinator_->AddDeepSource(semantic_);
         SPOT_LOG_INFO("大模型语义搜索已启用：%s", config.ai_active_provider);
     }
+
+    const bool vector_enabled =
+        ready && provider_can_embed && config.ai_embeddings_enabled != 0 && config.ai_content_dir_count != 0;
+    if (vector_enabled) {
+        spot::services::EmbeddingSearchOptions embedding_options;
+        embedding_options.model =
+            config.ai_embedding_model[0] != '\0' ? config.ai_embedding_model : "text-embedding-3-small";
+        embedding_options.max_results = static_cast<std::size_t>(config.max_results);
+        for (std::size_t i = 0; i < config.ai_content_dir_count; ++i) {
+            embedding_options.authorized_directories.emplace_back(config.ai_content_dirs[i]);
+        }
+        embedding_ = std::make_shared<spot::services::EmbeddingSearchService>(*ai_, paths_->VectorIndexFile(),
+                                                                              std::move(embedding_options));
+        const spot_status load_status = embedding_->Load();
+        if (load_status != SPOT_OK) {
+            SPOT_LOG_WARN("向量索引加载失败（%s），使用空索引", spot_status_name(load_status));
+        }
+        embedding_->SetEnabled(true);
+        coordinator_->AddDeepSource(embedding_);
+        SPOT_LOG_INFO("文件内容向量搜索已启用：模型=%s，授权目录=%zu", config.ai_embedding_model,
+                      config.ai_content_dir_count);
+        RequestContentSync();
+    }
+
+    if (config.ai_web_search_enabled != 0 && http_ != nullptr) {
+        auto provider = std::make_shared<spot::services::BingRssWebSearchProvider>(http_);
+        spot::services::WebSearchOptions web_options;
+        web_options.max_results = 5;
+        web_options.timeout = std::chrono::milliseconds{6000};
+        web_search_ = std::make_shared<spot::services::WebSearchService>(std::move(provider), ai_.get(), web_options);
+        web_search_->SetSummaryEnabled(config.ai_web_search_summary != 0);
+        web_search_->SetEnabled(true);
+        coordinator_->AddDeepSource(web_search_);
+        SPOT_LOG_INFO("网络搜索已启用：Bing RSS（摘要=%d）", config.ai_web_search_summary != 0);
+    }
+}
+
+void AppServices::RequestContentSync() {
+    {
+        std::lock_guard lock(content_sync_mutex_);
+        content_sync_requested_ = true;
+    }
+    content_sync_cv_.notify_one();
+}
+
+void AppServices::ContentSyncLoop(std::stop_token stop) {
+    for (;;) {
+        std::shared_ptr<spot::services::EmbeddingSearchService> embedding;
+        std::shared_ptr<spot::services::FileIndexService> files;
+        std::shared_ptr<spot::interop::CancelSource> cancel;
+        {
+            std::unique_lock lock(content_sync_mutex_);
+            content_sync_cv_.wait(lock, [&] { return stop.stop_requested() || content_sync_requested_; });
+            if (stop.stop_requested()) {
+                return;
+            }
+            content_sync_requested_ = false;
+            if (content_sync_cancel_) {
+                content_sync_cancel_->cancel();
+            }
+            cancel = std::make_shared<spot::interop::CancelSource>();
+            content_sync_cancel_ = cancel;
+            embedding = embedding_;
+            files = files_;
+            content_sync_busy_ = true;
+        }
+
+        spot_status status = SPOT_OK;
+        if (embedding && files && embedding->enabled()) {
+            const auto snapshot = files->Snapshot();
+            if (snapshot && !snapshot->shards().empty()) {
+                std::vector<spot::services::ContentFile> candidates;
+                for (const auto& shard : snapshot->shards()) {
+                    if (!shard.index || cancel->cancelled()) {
+                        continue;
+                    }
+                    for (std::size_t i = 0; i < shard.index->size(); ++i) {
+                        if (cancel->cancelled()) {
+                            break;
+                        }
+                        const auto ordinal = static_cast<std::uint32_t>(i);
+                        spot_file_entry entry{};
+                        if (shard.index->entry(ordinal, entry) != SPOT_OK || entry.kind != SPOT_ITEM_FILE) {
+                            continue;
+                        }
+                        std::size_t required = 0;
+                        if (shard.index->path(ordinal, {}, required) != SPOT_OK || required == 0) {
+                            continue;
+                        }
+                        std::string path(required, '\0');
+                        if (shard.index->path(ordinal, path, required) != SPOT_OK) {
+                            continue;
+                        }
+                        if (!path.empty() && path.back() == '\0') {
+                            path.pop_back();
+                        }
+                        candidates.push_back(spot::services::ContentFile{.id = entry.id, .path = std::move(path)});
+                    }
+                }
+                if (!cancel->cancelled()) {
+                    status = embedding->Sync(candidates, *cancel);
+                }
+            }
+        }
+        if (status != SPOT_OK && status != SPOT_ERR_CANCELLED && status != SPOT_ERR_UNSUPPORTED) {
+            SPOT_LOG_WARN("向量索引同步失败（%s）", spot_status_name(status));
+        }
+        {
+            std::lock_guard lock(content_sync_mutex_);
+            content_sync_busy_ = false;
+        }
+        content_sync_cv_.notify_all();
+    }
 }
 
 void AppServices::StartFileIndexing() {
@@ -317,23 +471,25 @@ void AppServices::StartFileIndexing() {
     coordinator_->SetFileSource(files_);
     const auto dispatcher = winrt::Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
     const auto pending = std::make_shared<std::atomic<bool>>(false);
-    files_->SetChangedHandler([dispatcher, pending, alive = index_alive_, coordinator = coordinator_.get()] {
-        if (pending->exchange(true)) {
-            return;
-        }
-        try {
-            if (!dispatcher.TryEnqueue([pending, alive, coordinator] {
+    files_->SetChangedHandler(
+        [dispatcher, pending, alive = index_alive_, coordinator = coordinator_.get(), self = this] {
+            if (pending->exchange(true)) {
+                return;
+            }
+            try {
+                if (!dispatcher.TryEnqueue([pending, alive, coordinator, self] {
+                        pending->store(false);
+                        if (alive->load(std::memory_order_acquire)) {
+                            self->RequestContentSync();
+                            coordinator->Refresh();
+                        }
+                    })) {
                     pending->store(false);
-                    if (alive->load(std::memory_order_acquire)) {
-                        coordinator->Refresh();
-                    }
-                })) {
+                }
+            } catch (...) {
                 pending->store(false);
             }
-        } catch (...) {
-            pending->store(false);
-        }
-    });
+        });
     files_->Start();
 }
 
@@ -473,10 +629,28 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
     /* 提供商数组归原配置所有：这里只置空指针，随后逐条深拷贝，避免两个配置共享同一块内存。 */
     updated.ai_providers = nullptr;
     updated.ai_provider_count = 0;
+    updated.ai_content_dirs = nullptr;
+    updated.ai_content_dir_count = 0;
+    updated.plugin_enabled_ids = nullptr;
+    updated.plugin_enabled_count = 0;
     for (std::size_t i = 0; i < original.ai_provider_count; ++i) {
         const spot_status provider_status = spot_config_add_llm_provider(&updated, &original.ai_providers[i]);
         if (provider_status != SPOT_OK) {
             co_return provider_status;
+        }
+    }
+    for (std::size_t i = 0; i < original.ai_content_dir_count; ++i) {
+        const spot_status content_status =
+            spot_config_add_ai_content_dir(&updated, spot_str_from_cstr(original.ai_content_dirs[i]));
+        if (content_status != SPOT_OK) {
+            co_return content_status;
+        }
+    }
+    for (std::size_t i = 0; i < original.plugin_enabled_count; ++i) {
+        const spot_status plugin_status =
+            spot_config_add_enabled_plugin(&updated, spot_str_from_cstr(original.plugin_enabled_ids[i]));
+        if (plugin_status != SPOT_OK && plugin_status != SPOT_ERR_ALREADY_EXISTS) {
+            co_return plugin_status;
         }
     }
     updated.max_results = max_results.value_or(original.max_results);
@@ -570,6 +744,10 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveAiSettings
     updated.index_dir_count = 0;
     updated.ai_providers = nullptr;
     updated.ai_provider_count = 0;
+    updated.ai_content_dirs = nullptr;
+    updated.ai_content_dir_count = 0;
+    updated.plugin_enabled_ids = nullptr;
+    updated.plugin_enabled_count = 0;
     for (std::size_t i = 0; i < original.index_dir_count; ++i) {
         const spot_status status = spot_config_add_index_dir(&updated, spot_str_from_cstr(original.index_dirs[i]));
         if (status != SPOT_OK) {
@@ -579,6 +757,20 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveAiSettings
     for (std::size_t i = 0; i < original.ai_provider_count; ++i) {
         const spot_status status = spot_config_add_llm_provider(&updated, &original.ai_providers[i]);
         if (status != SPOT_OK) {
+            co_return status;
+        }
+    }
+    for (std::size_t i = 0; i < original.ai_content_dir_count; ++i) {
+        const spot_status status =
+            spot_config_add_ai_content_dir(&updated, spot_str_from_cstr(original.ai_content_dirs[i]));
+        if (status != SPOT_OK) {
+            co_return status;
+        }
+    }
+    for (std::size_t i = 0; i < original.plugin_enabled_count; ++i) {
+        const spot_status status =
+            spot_config_add_enabled_plugin(&updated, spot_str_from_cstr(original.plugin_enabled_ids[i]));
+        if (status != SPOT_OK && status != SPOT_ERR_ALREADY_EXISTS) {
             co_return status;
         }
     }
@@ -611,6 +803,37 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveAiSettings
     if (changes.candidates) {
         updated.ai_context_candidates = *changes.candidates;
     }
+    if (changes.content_enabled) {
+        updated.ai_embeddings_enabled = *changes.content_enabled ? 1 : 0;
+    }
+    if (changes.embedding_model) {
+        std::snprintf(updated.ai_embedding_model, sizeof(updated.ai_embedding_model), "%s",
+                      changes.embedding_model->c_str());
+    }
+    if (changes.content_dirs) {
+        spot_config_clear_ai_content_dirs(&updated);
+        for (const auto& directory : *changes.content_dirs) {
+            const spot_status status = spot_config_add_ai_content_dir(&updated, spot_str_from_cstr(directory.c_str()));
+            if (status != SPOT_OK) {
+                co_return status;
+            }
+        }
+    }
+    if (changes.web_search_enabled) {
+        updated.ai_web_search_enabled = *changes.web_search_enabled ? 1 : 0;
+    }
+    if (changes.web_search_summary) {
+        updated.ai_web_search_summary = *changes.web_search_summary ? 1 : 0;
+    }
+    if (changes.plugin_toggle) {
+        const spot_status toggle =
+            changes.plugin_toggle->second
+                ? spot_config_add_enabled_plugin(&updated, spot_str_from_cstr(changes.plugin_toggle->first.c_str()))
+                : spot_config_remove_enabled_plugin(&updated, spot_str_from_cstr(changes.plugin_toggle->first.c_str()));
+        if (toggle != SPOT_OK && toggle != SPOT_ERR_ALREADY_EXISTS && toggle != SPOT_ERR_NOT_FOUND) {
+            co_return toggle;
+        }
+    }
     /* 开启语义搜索必然意味着同意上传：没有授权时强制关闭，避免静默外发。 */
     if (updated.ai_upload_consent == 0) {
         updated.ai_semantic_enabled = 0;
@@ -641,8 +864,110 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveAiSettings
     if (status == SPOT_OK) {
         configuration_ = std::move(candidate);
         ApplyAiConfiguration();
+        ApplyPluginConfiguration();
     }
     co_return status;
+}
+
+std::vector<spot::services::PluginDescriptor> AppServices::DiscoveredPlugins() const {
+    if (!plugin_host_) {
+        return {};
+    }
+    return plugin_host_->Discovered();
+}
+
+bool AppServices::IsPluginEnabled(std::string_view id) const {
+    return plugin_host_ && plugin_host_->IsEnabled(id);
+}
+
+spot_status AppServices::RescanPlugins() {
+    if (!paths_) {
+        return SPOT_ERR_INVALID_ARGUMENT;
+    }
+    if (!plugin_host_) {
+        plugin_host_ = spot::services::CreatePluginHost();
+    }
+    const spot_status status = plugin_host_->Scan(spot::platform::ToUtf8(paths_->plugin_dir.native()));
+    if (status != SPOT_OK) {
+        SPOT_LOG_WARN("插件扫描失败（%s）", spot_status_name(status));
+        return status;
+    }
+    ApplyPluginConfiguration();
+    return SPOT_OK;
+}
+
+void AppServices::InitializePlugins() {
+    if (!paths_ || !configuration_ || !coordinator_) {
+        return;
+    }
+    const auto& directory = paths_->plugin_dir;
+    std::error_code error;
+    if (!std::filesystem::is_directory(directory, error)) {
+        return;
+    }
+    /* 空目录零开销：不创建宿主、不加载 DLL、不注册 L3 搜索源。 */
+    bool has_plugin_file = false;
+    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+        if (error) {
+            break;
+        }
+        if (!entry.is_regular_file(error)) {
+            continue;
+        }
+        std::wstring extension = entry.path().extension().native();
+        for (wchar_t& ch : extension) {
+            if (ch >= L'A' && ch <= L'Z') {
+                ch = static_cast<wchar_t>(ch - L'A' + L'a');
+            }
+        }
+        if (extension == L".dll") {
+            has_plugin_file = true;
+            break;
+        }
+    }
+    if (!has_plugin_file) {
+        return;
+    }
+    plugin_host_ = spot::services::CreatePluginHost();
+    const spot_status status = plugin_host_->Scan(spot::platform::ToUtf8(directory.native()));
+    if (status != SPOT_OK) {
+        SPOT_LOG_WARN("插件扫描失败（%s）", spot_status_name(status));
+    }
+    ApplyPluginConfiguration();
+}
+
+void AppServices::ApplyPluginConfiguration() {
+    if (!plugin_host_ || !configuration_ || !coordinator_) {
+        return;
+    }
+    const auto& config = configuration_->config();
+    for (const auto& descriptor : plugin_host_->Discovered()) {
+        const bool desired = spot_config_has_enabled_plugin(&config, spot_str_from_cstr(descriptor.id.c_str())) != 0;
+        const bool current = plugin_host_->IsEnabled(descriptor.id);
+        if (desired && !current) {
+            const spot_status status = plugin_host_->Enable(descriptor.id);
+            if (status != SPOT_OK) {
+                SPOT_LOG_WARN("启用插件失败：%s（%s）", descriptor.id.c_str(), spot_status_name(status));
+            }
+        } else if (!desired && current) {
+            plugin_host_->Disable(descriptor.id);
+        }
+    }
+    UpdatePluginSourceRegistration();
+}
+
+void AppServices::UpdatePluginSourceRegistration() {
+    if (!coordinator_) {
+        return;
+    }
+    const bool any = plugin_host_ && plugin_host_->HasEnabledPlugins();
+    if (any && !plugin_source_) {
+        plugin_source_ = std::make_shared<spot::services::PluginSearchSource>(*plugin_host_);
+        coordinator_->AddDeepSource(plugin_source_);
+    } else if (!any && plugin_source_) {
+        coordinator_->RemoveDeepSource("plugins");
+        plugin_source_.reset();
+    }
 }
 
 void AppServices::ApplyConfiguration() {
@@ -661,6 +986,7 @@ void AppServices::ApplyConfiguration() {
     coordinator_->SetMaxResults(limit);
     coordinator_->SetPreferences(preferences);
     ApplyAiConfiguration();
+    ApplyPluginConfiguration();
     coordinator_->Refresh();
 }
 

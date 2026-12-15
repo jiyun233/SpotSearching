@@ -280,6 +280,14 @@ if (-not $SkipUi) {
     if ($LASTEXITCODE -ne 0) {
         throw 'WinUI 3 外壳构建失败。查看上方 MSBuild 输出；只想构建原生层请加 -SkipUi。'
     }
+
+    $worker = Join-Path $root "out\build\$preset\bin\spot_plugin_worker.exe"
+    if (Test-Path -LiteralPath $worker) {
+        $appDir = Join-Path $root "apps\launcher\x64\$Config"
+        Copy-Item -LiteralPath $worker -Destination (Join-Path $appDir 'spot_plugin_worker.exe') -Force
+    } else {
+        Write-Host "警告：未找到 $worker，插件宿主运行时将无法启动工作进程。" -ForegroundColor Yellow
+    }
 }
 
 Write-Host "构建完成：$Config" -ForegroundColor Green

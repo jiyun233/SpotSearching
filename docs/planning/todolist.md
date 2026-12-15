@@ -37,13 +37,13 @@
 ## P1 · 搜索核心
 
 ### F03 匹配算法 `[x]`
-- [x] exact / prefix / word-prefix / acronym / substring / fuzzy 六种规则
-- [x] 质量分带单调（1000 / 800-880 / 700-750 / 600-640 / 450-520 / 300-400）
+- [x] exact / prefix / word-prefix / acronym / substring / pinyin / fuzzy 七种规则
+- [x] 质量分带单调（1000 / 800-880 / 700-750 / 600-640 / 450-520 / 420-440 / 300-400）
 - [x] UTF-8 码点边界安全，不切进多字节字符
 - [x] 模糊匹配密度阈值（≥ 0.5）
 - [x] 单元测试覆盖各规则与边界
-- [~] 非 ASCII 大小写折叠：原生文件名已做 invariant 预归一；应用 L1 待接入
-- [ ] 拼音/首字母（不在 v1 范围，插件或 AI 层扩展）
+- [x] 非 ASCII 大小写折叠：core 内置 Unicode 简单大小写折叠表（CaseFolding C/S），文件与 L1 应用同一匹配路径生效
+- [x] 拼音/首字母：Unicode Unihan 拼音表（CJK + 扩展 A，多音字次读音）；支持全拼、首字母、混合英文与多音字组合
 
 细节：[03-matching.md](../features/03-matching.md)
 
@@ -62,7 +62,7 @@
 - [x] 四字段探测：标题 100% / 别名 95% / 副标题 90% / 路径 85%
 - [x] 查询未命中即丢弃，结果排序 + 去重 + 截断
 - [x] 搜索过程检查取消源
-- [ ] 倒排/前缀索引（条目数超过实测阈值后再引入）
+- [x] 倒排/前缀索引（达到 256 条阈值后维护折叠码点 + 拼音字母倒排表，最小倒排表 + Bloom 位图过滤候选）
 
 细节：[05-l1-engine.md](../features/05-l1-engine.md)
 
@@ -81,7 +81,7 @@
 - [x] 出队与执行前双重取消检查
 - [x] 队列满返回 `BUFFER_TOO_SMALL`，上层内联降级
 - [x] 单元测试（全部执行、取消跳过、非法配置）
-- [ ] 任务超时控制（F17 索引任务需要时补）
+- [x] 任务超时控制（`spot_thread_pool_submit_with_timeout`，单定时线程按截止时间取消任务取消源，排队超时任务直接跳过）
 
 细节：[07-scheduler.md](../features/07-scheduler.md)
 
@@ -114,8 +114,8 @@
 - [x] ViewModel 侧按 id 合并、排序、选中钳制
 - [x] L2（SQLite）批次接入（F17，`SPOT_SOURCE_INDEX`，与 L1 按 id 去重）
 - [x] L3 源注入、结果上限、取消、最终批次；原生文件源接入
-- [~] Windows Search 与插件的具体数据源（Windows Search 已接入 F19；插件源待 F27）
-- [ ] 跨层结果融合重评分（F25 一并设计）
+- [x] Windows Search 与插件的具体数据源（Windows Search 已接入 F19；插件源 F27 经独立工作进程与 `PluginSearchSource` 接入）
+- [x] 跨层结果融合重评分（Search Fusion：规范化 key 去重 + 多来源共识加成 25/来源上限 75 + 原始候选重算，ViewModel 与测试覆盖）
 
 细节：[09-search-coordinator.md](../features/09-search-coordinator.md)
 
@@ -303,7 +303,7 @@ AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪�
 - [x] 模型目录、校验与加载状态上报
 
 ### F29 外部 LLM 接入与大模型语义搜索 `[x]`
-- [x] 内置提供商预设（OpenAI / Anthropic / Gemini / DeepSeek / 通义千问 / 智谱 GLM / Moonshot / Ollama）
+- [x] 内置 18 家常用提供商预设（OpenAI / Anthropic / Gemini / DeepSeek / 通义千问 / 智谱 GLM / Moonshot / 火山方舟 / 硅基流动 / 百度千帆 / MiniMax / 讯飞星火 / xAI / Groq / Mistral / OpenRouter / Ollama / LM Studio），首次启动自动写入配置
 - [x] 自定义请求地址与四种请求格式适配（OpenAI 兼容 / Anthropic Messages / Gemini / Ollama）
 - [x] 多提供商配置、活动提供商切换、密钥存凭据管理器
 - [x] 上下文构造：本地预筛候选 + 已安装应用，只发元数据
@@ -311,11 +311,11 @@ AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪�
 - [x] 默认关闭 + 显式上传授权 + 查询前缀触发
 - [x] 设置页：服务商管理与语义搜索开关
 
-### F25 语义搜索与 Embedding `[ ]`
-- [ ] 向量存储格式与索引
-- [ ] 内容索引范围与提取器（默认关闭）
-- [ ] 本地 + 网络结果融合排序（Search Fusion）
-- [ ] 上传云端前的显式授权流程
+### F25 语义搜索与 Embedding `[x]`
+- [x] 向量存储格式与索引（`vectors.bin` 版本化二进制、元数据 + f32 向量、余弦检索、原子写）
+- [x] 内容索引范围与提取器（默认关闭；纯文本提取、UTF-8 分块、内容哈希、仅授权目录、增量同步）
+- [x] 本地 + 网络结果融合排序（Search Fusion：规范化 key 去重、相关性排序、保留来源标签）
+- [x] 上传云端前的显式授权流程（逐目录显式授权列表、设置页目录选择、未授权零请求）
 
 细节：[15-ai.md](../features/15-ai.md)
 
@@ -323,10 +323,10 @@ AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪�
 
 ## P12 · 网络搜索
 
-### F26 Web Search 接入 `[ ]`
-- [ ] 搜索源抽象与结果保留来源链接
-- [ ] 摘要生成（依赖 F23）
-- [ ] 默认关闭 + 明确网络提示
+### F26 Web Search 接入 `[x]`
+- [x] 搜索源抽象与结果保留来源链接（`WebSearchProvider` 抽象、Bing RSS 默认实现、站点名与 URL 保留）
+- [x] 摘要生成（依赖 F23 `Chat`；不可用/失败时降级为标题、站点与链接）
+- [x] 默认关闭 + 明确网络提示（设置页开关与提示、`SPOT_SOURCE_WEB`「网络搜索」来源徽标）
 
 细节：[15-ai.md](../features/15-ai.md#f26-web-search)
 
@@ -334,11 +334,11 @@ AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪�
 
 ## P13 · 插件
 
-### F27 插件宿主 `[ ]`
-- [ ] `plugins/sdk` C ABI 头文件与 `kPluginAbiVersion` 校验
-- [ ] 插件元数据、能力声明、启用/禁用
-- [ ] 崩溃隔离方案（进程内受限加载 vs 独立进程）
-- [ ] 示例插件
+### F27 插件宿主 `[x]`
+- [x] `plugins/sdk` C ABI 头文件与 `kPluginAbiVersion` 校验（双向校验、结构/字段/重复/未知能力校验）
+- [x] 插件元数据、能力声明、启用/禁用（设置页管理、`plugins.enabled` 持久化、仅授予声明且支持的 SearchSource）
+- [x] 崩溃隔离方案（独立工作进程 `spot_plugin_worker.exe`，一插件一进程 + 管道帧协议；崩溃插件自动禁用不影响搜索/UI）
+- [x] 示例插件（`plugins/examples/hello-source`，`spot_plugin_hello`）
 
 细节：[16-plugins.md](../features/16-plugins.md)
 

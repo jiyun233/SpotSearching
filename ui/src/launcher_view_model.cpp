@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "spot/platform/utf.h"
+#include "spot/services/search_fusion.h"
 
 namespace spot::ui {
 namespace {
@@ -28,6 +29,8 @@ std::wstring_view SourceKey(spot_source source) {
         return L"Source.Deep";
     case SPOT_SOURCE_PLUGIN:
         return L"Source.Plugin";
+    case SPOT_SOURCE_WEB:
+        return L"Source.Web";
     default:
         return L"Source.Unknown";
     }
@@ -54,6 +57,7 @@ void LauncherViewModel::OnQueryChanged(std::wstring_view query) {
     {
         std::lock_guard lock(mutex_);
         generation = ++generation_;
+        raw_items_.clear();
         items_.clear();
         selected_index_ = 0;
     }
@@ -77,6 +81,8 @@ void LauncherViewModel::Reset() {
 
     std::lock_guard<std::mutex> lock(mutex_);
     ++generation_;
+    ++fusion_generation_;
+    raw_items_.clear();
     items_.clear();
     selected_index_ = 0;
     applied_query_id_ = 0;
@@ -86,10 +92,37 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch, std::uint
     UpdateHandler handler;
     std::vector<LauncherItem> snapshot;
     const std::size_t limit = coordinator_.max_results();
+    std::vector<services::SearchItem> fused;
+    std::uint64_t fusion_id = 0;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (generation != generation_) {
+            return;
+        }
+        if (batch.query_id != applied_query_id_) {
+            /* 旧查询批次直接丢弃；新查询到来时先清空上一轮结果。 */
+            if (batch.query_id < applied_query_id_) {
+                return;
+            }
+            applied_query_id_ = batch.query_id;
+            raw_items_.clear();
+            items_.clear();
+            selected_index_ = 0;
+        }
+        raw_items_.insert(raw_items_.end(), batch.items.begin(), batch.items.end());
+        /* 保留未融合的原始候选：后续批次到达时重新按规范化 key 去重并计算跨层共识分，
+         * 避免在已加过共识分的结果上重复重评分。 */
+        std::vector<services::SearchItem> candidates = raw_items_;
+        services::FuseSearchResults(candidates, limit);
+        fused = std::move(candidates);
+        sort_by_name_ = batch.sort_by_name;
+        fusion_id = ++fusion_generation_;
+    }
+
     /* UTF 转换和资源查找在锁外完成，输入/重置不等待 worker 的文案加载。 */
     std::vector<LauncherItem> converted;
-    converted.reserve(batch.items.size());
-    for (const services::SearchItem& incoming : batch.items) {
+    converted.reserve(fused.size());
+    for (const services::SearchItem& incoming : fused) {
         LauncherItem item;
         item.id = incoming.id;
         item.kind = incoming.kind;
@@ -104,50 +137,14 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch, std::uint
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
-
-        if (generation != generation_) {
+        if (generation != generation_ || fusion_id != fusion_generation_) {
             return;
         }
-
-        if (batch.query_id != applied_query_id_) {
-            /* 旧查询批次直接丢弃；新查询到来时先清空上一轮结果。 */
-            if (batch.query_id < applied_query_id_) {
-                return;
-            }
-            applied_query_id_ = batch.query_id;
-            items_.clear();
-            selected_index_ = 0;
-        }
-
-        for (LauncherItem& item : converted) {
-            const auto existing = std::find_if(items_.begin(), items_.end(), [&item](const LauncherItem& candidate) {
-                return candidate.id == item.id;
-            });
-            if (existing == items_.end()) {
-                items_.push_back(std::move(item));
-            } else if (item.score >= existing->score) {
-                /* 同一 id 由高分辨率来源覆盖低分辨率来源。 */
-                *existing = std::move(item);
-            }
-        }
-
-        std::stable_sort(items_.begin(), items_.end(), [](const LauncherItem& left, const LauncherItem& right) {
-            if (left.score != right.score) {
-                return left.score > right.score;
-            }
-            return left.id < right.id;
-        });
-
-        if (items_.size() > limit) {
-            items_.resize(limit);
-        }
-
+        items_ = std::move(converted);
         if (!items_.empty() && selected_index_ >= static_cast<int>(items_.size())) {
             selected_index_ = static_cast<int>(items_.size()) - 1;
         }
-
         snapshot = items_;
-        sort_by_name_ = batch.sort_by_name;
         handler = handler_;
     }
 

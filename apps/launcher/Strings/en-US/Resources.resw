@@ -96,6 +96,9 @@
   <data name="Source.Plugin" xml:space="preserve">
     <value>Plugin</value>
   </data>
+  <data name="Source.Web" xml:space="preserve">
+    <value>Web search</value>
+  </data>
   <data name="Source.Unknown" xml:space="preserve">
     <value>Result</value>
   </data>
@@ -157,13 +160,13 @@
     <value>Web Search</value>
   </data>
   <data name="Manager.websearch.Description" xml:space="preserve">
-    <value>Send a query to Bing in your default browser when you choose Search.</value>
+    <value>Off by default. When enabled, the launcher queries Bing and labels results as Web search; you can also open a Bing search manually here.</value>
   </data>
   <data name="Manager.plugins.Title" xml:space="preserve">
     <value>Plugins</value>
   </data>
   <data name="Manager.plugins.Description" xml:space="preserve">
-    <value>View plugin files and folders. Plugin loading will be added with the plugin host.</value>
+    <value>View and enable/disable plugins. Plugins are restricted in-process loads over a C ABI with capability grants and crash isolation.</value>
   </data>
   <data name="Manager.appearance.Title" xml:space="preserve">
     <value>Appearance</value>
@@ -303,11 +306,47 @@
   <data name="Settings.AI.OpenModels" xml:space="preserve">
     <value>Open model folder</value>
   </data>
+  <data name="Settings.Plugins.Title" xml:space="preserve">
+    <value>Plugin host</value>
+  </data>
+  <data name="Settings.Plugins.Hint" xml:space="preserve">
+    <value>Each plugin is loaded in its own spot_plugin_worker.exe process and talks to the host over a pure C ABI. Plugins are disabled by default; only plugins that declare and are granted the SearchSource capability can add results after being enabled. A plugin crash only terminates its worker process and disables that plugin without affecting search or the UI.</value>
+  </data>
+  <data name="Settings.Plugins.Empty" xml:space="preserve">
+    <value>The plugin folder is empty or contains no plugins that passed ABI and capability validation.</value>
+  </data>
+  <data name="Settings.Plugins.Enable" xml:space="preserve">
+    <value>Enable selected plugin</value>
+  </data>
+  <data name="Settings.Plugins.Disable" xml:space="preserve">
+    <value>Disable selected plugin</value>
+  </data>
+  <data name="Settings.Plugins.Rescan" xml:space="preserve">
+    <value>Rescan plugin folder</value>
+  </data>
+  <data name="Settings.Plugins.Rescanned" xml:space="preserve">
+    <value>Plugin folder rescanned.</value>
+  </data>
   <data name="Settings.Plugins.OpenFolder" xml:space="preserve">
     <value>Open plugin folder</value>
   </data>
+  <data name="Settings.Web.Title" xml:space="preserve">
+    <value>Web search</value>
+  </data>
+  <data name="Settings.Web.Hint" xml:space="preserve">
+    <value>Off by default. When enabled, each launcher search queries Bing (the query is sent over the network); web results are explicitly labeled "Web search" in the UI and keep the site name and source link. When disabled, no web search request is made.</value>
+  </data>
+  <data name="Settings.Web.Enable" xml:space="preserve">
+    <value>Enable web search (include web results in launcher results)</value>
+  </data>
+  <data name="Settings.Web.Summary" xml:space="preserve">
+    <value>Summarize web results with the active AI provider (sends query and result snippets; otherwise only titles, sites and links are shown)</value>
+  </data>
+  <data name="Settings.Web.Save" xml:space="preserve">
+    <value>Save web search settings</value>
+  </data>
   <data name="Settings.Web.Query" xml:space="preserve">
-    <value>Search query</value>
+    <value>Search query (open manually in the browser)</value>
   </data>
   <data name="Settings.Web.Open" xml:space="preserve">
     <value>Search Bing in browser</value>
@@ -408,6 +447,27 @@
   <data name="Settings.AI.Semantic.Save" xml:space="preserve">
     <value>Save semantic search settings</value>
   </data>
+  <data name="Settings.AI.Content.Title" xml:space="preserve">
+    <value>File content vector index</value>
+  </data>
+  <data name="Settings.AI.Content.Hint" xml:space="preserve">
+    <value>Off by default. When enabled, only plain-text files inside the directories you explicitly authorize below (txt / md / json / source code, up to 32 KiB each) are read and sent to the selected provider's embedding endpoint. Other files in those folders are never read or uploaded. Stored vectors contain numbers and file metadata only, never the text itself.</value>
+  </data>
+  <data name="Settings.AI.Content.Enable" xml:space="preserve">
+    <value>Enable content vector index and vector semantic search</value>
+  </data>
+  <data name="Settings.AI.Content.Model" xml:space="preserve">
+    <value>Embedding model (e.g. text-embedding-3-small)</value>
+  </data>
+  <data name="Settings.AI.Content.AddDir" xml:space="preserve">
+    <value>Add authorized directory</value>
+  </data>
+  <data name="Settings.AI.Content.RemoveDir" xml:space="preserve">
+    <value>Remove selected directory</value>
+  </data>
+  <data name="Settings.AI.Content.Save" xml:space="preserve">
+    <value>Save vector index settings</value>
+  </data>
   <data name="Settings.AI.Provider.Title" xml:space="preserve">
     <value>Providers</value>
   </data>
@@ -415,16 +475,16 @@
     <value>Display name (optional)</value>
   </data>
   <data name="Settings.AI.Provider.BaseUrl" xml:space="preserve">
-    <value>Request URL (leave empty for the preset)</value>
+    <value>Request URL (leave empty to keep current)</value>
   </data>
   <data name="Settings.AI.Provider.Model" xml:space="preserve">
-    <value>Model (leave empty for the preset)</value>
+    <value>Model (leave empty to keep current)</value>
   </data>
   <data name="Settings.AI.Provider.ApiKey" xml:space="preserve">
     <value>API key (stored only in Windows Credential Manager)</value>
   </data>
   <data name="Settings.AI.Provider.Add" xml:space="preserve">
-    <value>Add or update the provider from the selected preset</value>
+    <value>Save the selected provider</value>
   </data>
   <data name="Settings.AI.Provider.Activate" xml:space="preserve">
     <value>Use the selected provider</value>

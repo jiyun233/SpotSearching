@@ -28,7 +28,8 @@ typedef enum spot_source {
     SPOT_SOURCE_FAST = 1,
     SPOT_SOURCE_INDEX = 2,
     SPOT_SOURCE_DEEP = 3,
-    SPOT_SOURCE_PLUGIN = 4
+    SPOT_SOURCE_PLUGIN = 4,
+    SPOT_SOURCE_WEB = 5
 } spot_source;
 
 /*

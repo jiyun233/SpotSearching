@@ -493,6 +493,12 @@ class ThreadPool {
         return spot_thread_pool_submit(handle_, fn, user, cancel != nullptr ? cancel->raw() : nullptr);
     }
 
+    spot_status submit_with_timeout(spot_task_fn fn, void* user, CancelSource* cancel,
+                                    std::uint32_t timeout_ms) noexcept {
+        return spot_thread_pool_submit_with_timeout(handle_, fn, user, cancel != nullptr ? cancel->raw() : nullptr,
+                                                    timeout_ms);
+    }
+
     std::size_t pending() const noexcept {
         return spot_thread_pool_pending(handle_);
     }

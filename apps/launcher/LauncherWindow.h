@@ -68,6 +68,8 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
         winrt::Microsoft::UI::Xaml::Controls::Button button{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::Image icon{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::TextBlock title{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock subtitle{nullptr};
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock badge{nullptr};
         winrt::Microsoft::UI::Xaml::Controls::Border highlight{nullptr};
         winrt::Microsoft::UI::Xaml::Media::Animation::Storyboard motion{nullptr};
         std::size_t section = 0;

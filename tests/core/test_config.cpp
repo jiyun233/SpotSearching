@@ -45,7 +45,103 @@ TEST_F(ConfigTest, DefaultsMatchDocumentedValues) {
     EXPECT_EQ(config->enable_windows_search, 1);
     EXPECT_EQ(config->enable_file_index, 1);
     EXPECT_EQ(config->ai_enabled, 0);
+    EXPECT_EQ(config->ai_builtin_seeded, 0);
+    EXPECT_EQ(config->ai_embeddings_enabled, 0);
+    EXPECT_STREQ(config->ai_embedding_model, "text-embedding-3-small");
+    EXPECT_EQ(config->ai_content_dir_count, 0u);
+    EXPECT_EQ(config->ai_web_search_enabled, 0);
+    EXPECT_EQ(config->ai_web_search_summary, 1);
+    EXPECT_EQ(config->plugin_enabled_count, 0u);
     EXPECT_EQ(config->index_dir_count, 0u);
+}
+
+TEST_F(ConfigTest, PluginEnabledListRoundTripAndRules) {
+    EXPECT_EQ(spot_config_add_enabled_plugin(config, spot_str_from_cstr("hello-source")), SPOT_OK);
+    EXPECT_EQ(spot_config_add_enabled_plugin(config, spot_str_from_cstr("HELLO-SOURCE")), SPOT_ERR_ALREADY_EXISTS);
+    EXPECT_EQ(spot_config_add_enabled_plugin(config, spot_str_empty()), SPOT_ERR_INVALID_ARGUMENT);
+    EXPECT_TRUE(spot_config_has_enabled_plugin(config, spot_str_from_cstr("Hello-Source")));
+    ASSERT_EQ(spot_config_add_index_dir(config, spot_str_from_cstr("D:/Work")), SPOT_OK);
+    ASSERT_EQ(spot_config_save_json(config, kTestFile), SPOT_OK);
+
+    spot_config* loaded = spot_config_create_default();
+    ASSERT_NE(loaded, nullptr);
+    ASSERT_EQ(spot_config_load_json(loaded, kTestFile), SPOT_OK);
+    ASSERT_EQ(loaded->plugin_enabled_count, 1u);
+    EXPECT_STREQ(loaded->plugin_enabled_ids[0], "hello-source");
+    EXPECT_EQ(spot_config_remove_enabled_plugin(loaded, spot_str_from_cstr("hello-source")), SPOT_OK);
+    EXPECT_EQ(loaded->plugin_enabled_count, 0u);
+    EXPECT_EQ(spot_config_remove_enabled_plugin(loaded, spot_str_from_cstr("hello-source")), SPOT_ERR_NOT_FOUND);
+    spot_config_destroy(loaded);
+}
+
+TEST_F(ConfigTest, WebSearchSettingsRoundTrip) {
+    config->ai_web_search_enabled = 1;
+    config->ai_web_search_summary = 0;
+    ASSERT_EQ(spot_config_save_json(config, kTestFile), SPOT_OK);
+
+    spot_config* loaded = spot_config_create_default();
+    ASSERT_NE(loaded, nullptr);
+    ASSERT_EQ(spot_config_load_json(loaded, kTestFile), SPOT_OK);
+    EXPECT_EQ(loaded->ai_web_search_enabled, 1);
+    EXPECT_EQ(loaded->ai_web_search_summary, 0);
+    spot_config_destroy(loaded);
+}
+
+TEST_F(ConfigTest, ContentIndexSettingsRoundTripAndDirectoryRules) {
+    config->ai_embeddings_enabled = 1;
+    std::snprintf(config->ai_embedding_model, sizeof(config->ai_embedding_model), "%s", "custom-embed");
+    ASSERT_EQ(spot_config_add_ai_content_dir(config, spot_str_from_cstr("D:/Docs")), SPOT_OK);
+    ASSERT_EQ(spot_config_add_ai_content_dir(config, spot_str_from_cstr("D:/Notes")), SPOT_OK);
+    EXPECT_EQ(spot_config_add_ai_content_dir(config, spot_str_from_cstr("d:/docs")), SPOT_ERR_ALREADY_EXISTS);
+    EXPECT_EQ(spot_config_add_ai_content_dir(config, spot_str_empty()), SPOT_ERR_INVALID_ARGUMENT);
+    EXPECT_TRUE(spot_config_has_ai_content_dir(config, spot_str_from_cstr("d:/DOCS")));
+    ASSERT_EQ(spot_config_save_json(config, kTestFile), SPOT_OK);
+
+    spot_config* loaded = spot_config_create_default();
+    ASSERT_NE(loaded, nullptr);
+    ASSERT_EQ(spot_config_load_json(loaded, kTestFile), SPOT_OK);
+    EXPECT_EQ(loaded->ai_embeddings_enabled, 1);
+    EXPECT_STREQ(loaded->ai_embedding_model, "custom-embed");
+    ASSERT_EQ(loaded->ai_content_dir_count, 2u);
+    EXPECT_STREQ(loaded->ai_content_dirs[0], "D:/Docs");
+    EXPECT_STREQ(loaded->ai_content_dirs[1], "D:/Notes");
+    EXPECT_EQ(spot_config_remove_ai_content_dir(loaded, spot_str_from_cstr("D:/Docs")), SPOT_OK);
+    EXPECT_EQ(loaded->ai_content_dir_count, 1u);
+    EXPECT_FALSE(spot_config_has_ai_content_dir(loaded, spot_str_from_cstr("D:/Docs")));
+    EXPECT_EQ(spot_config_remove_ai_content_dir(loaded, spot_str_from_cstr("D:/Docs")), SPOT_ERR_NOT_FOUND);
+    spot_config_clear_ai_content_dirs(loaded);
+    EXPECT_EQ(loaded->ai_content_dir_count, 0u);
+    spot_config_destroy(loaded);
+}
+
+TEST_F(ConfigTest, LegacyConfigWithoutContentIndexDefaultsOff) {
+    WriteRaw(kTestFile, R"({ "ai": { "providers": [] } })");
+    ASSERT_EQ(spot_config_load_json(config, kTestFile), SPOT_OK);
+    EXPECT_EQ(config->ai_embeddings_enabled, 0);
+    EXPECT_STREQ(config->ai_embedding_model, "text-embedding-3-small");
+    EXPECT_EQ(config->ai_content_dir_count, 0u);
+    EXPECT_EQ(config->ai_web_search_enabled, 0);
+    EXPECT_EQ(config->ai_web_search_summary, 1);
+    EXPECT_EQ(config->plugin_enabled_count, 0u);
+}
+
+TEST_F(ConfigTest, BuiltinSeededFlagRoundTripsAndDefaultsFalseWhenAbsent) {
+    config->ai_builtin_seeded = 1;
+    ASSERT_EQ(spot_config_save_json(config, kTestFile), SPOT_OK);
+
+    spot_config* loaded = spot_config_create_default();
+    ASSERT_NE(loaded, nullptr);
+    ASSERT_EQ(spot_config_load_json(loaded, kTestFile), SPOT_OK);
+    EXPECT_EQ(loaded->ai_builtin_seeded, 1);
+    spot_config_destroy(loaded);
+
+    /* 旧版配置没有该字段时保持默认 false，以便上层触发一次内置预设补齐。 */
+    WriteRaw(kTestFile, R"({ "ai": { "activeProvider": "openai" } })");
+    spot_config* legacy = spot_config_create_default();
+    ASSERT_NE(legacy, nullptr);
+    ASSERT_EQ(spot_config_load_json(legacy, kTestFile), SPOT_OK);
+    EXPECT_EQ(legacy->ai_builtin_seeded, 0);
+    spot_config_destroy(legacy);
 }
 
 TEST_F(ConfigTest, SaveThenLoadRoundTrips) {

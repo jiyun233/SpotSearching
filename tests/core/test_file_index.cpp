@@ -221,4 +221,33 @@ TEST(FileIndex, SnapshotRoundTripAndCorruptionPreserveLoadedIndex) {
     std::error_code error;
     std::filesystem::remove(path, error);
 }
+
+TEST(FileIndex, PinyinAndUnicodeFoldSearch) {
+    Index index;
+    ASSERT_EQ(Add(index, 1, SPOT_FILE_NO_PARENT, "C://Test", SPOT_ITEM_FOLDER), SPOT_OK);
+    ASSERT_EQ(Add(index, 2, 0, "\xE5\xBE\xAE\xE4\xBF\xA1.txt"), SPOT_OK);
+    ASSERT_EQ(Add(index, 3, 0, "\xE9\x87\x8D\xE5\xBA\x86\xE7\x81\xAB\xE9\x94\x85.txt"), SPOT_OK);
+    ASSERT_EQ(Add(index, 4, 0,
+                  "\xC3\x89"
+                  "clair.txt"),
+              SPOT_OK);
+    ASSERT_EQ(index.build(), SPOT_OK);
+
+    const auto full = Search(index, "weixin");
+    ASSERT_EQ(full.size(), 1u);
+    EXPECT_EQ(full[0].ordinal, 1u);
+    EXPECT_EQ(full[0].match, SPOT_MATCH_PINYIN);
+    const auto initials = Search(index, "wx");
+    ASSERT_EQ(initials.size(), 1u);
+    EXPECT_EQ(initials[0].ordinal, 1u);
+    const auto polyphone = Search(index, "chongqing");
+    ASSERT_EQ(polyphone.size(), 1u);
+    EXPECT_EQ(polyphone[0].ordinal, 2u);
+    const auto accented = Search(index, "\xC3\x89"
+                                        "CLAIR");
+    ASSERT_EQ(accented.size(), 1u);
+    EXPECT_EQ(accented[0].ordinal, 3u);
+    EXPECT_EQ(accented[0].match, SPOT_MATCH_PREFIX);
+}
+
 } // namespace

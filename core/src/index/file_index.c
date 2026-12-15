@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "spot/common/pinyin.h"
 #include "spot/common/utf8.h"
 #include "spot/search/scorer.h"
 #include "../search/matcher_internal.h"
@@ -350,12 +351,27 @@ spot_status spot_file_index_build(spot_file_index* index, const spot_cancel_sour
         const spot_str text = row_name(index, (uint32_t)i, 1);
         for (size_t offset = 0; offset < text.len;) {
             const spot_rune rune = spot_utf8_decode(text.data + offset, text.len - offset);
-            const uint32_t cp = spot_utf8_fold_ascii(rune.cp);
+            const uint32_t cp = spot_utf8_fold_case(rune.cp);
+            const char* readings[2] = {NULL, NULL};
+            const size_t reading_count = spot_pinyin_readings(rune.cp, readings);
+            spot_status status;
             index->rows[i].mask |= character_mask(cp);
-            const spot_status status = add_posting(index, cp, (uint32_t)i);
+            status = add_posting(index, cp, (uint32_t)i);
             if (status != SPOT_OK) {
                 clear_postings(index);
                 return status;
+            }
+            for (size_t r = 0; r < reading_count; ++r) {
+                const char* syllable = readings[r];
+                for (const char* letter = syllable; *letter != '\0'; ++letter) {
+                    const uint32_t key = (uint32_t)(unsigned char)*letter;
+                    index->rows[i].mask |= character_mask(key);
+                    status = add_posting(index, key, (uint32_t)i);
+                    if (status != SPOT_OK) {
+                        clear_postings(index);
+                        return status;
+                    }
+                }
             }
             offset += rune.size;
         }
@@ -514,6 +530,17 @@ static spot_match match_text(spot_str term, size_t term_cp, spot_str text, uint3
  * matches may admit false positives, which the actual matcher rejects. */
 static int subsequence_folded(spot_str term, spot_str text) {
     size_t position = 0;
+    size_t i;
+    for (i = 0; i < term.len; ++i) {
+        if ((unsigned char)term.data[i] >= 0x80u) {
+            return 1; /* Unicode 折叠/拼音候选交给完整匹配器判断 */
+        }
+    }
+    for (i = 0; i < text.len; ++i) {
+        if ((unsigned char)text.data[i] >= 0x80u) {
+            return 1;
+        }
+    }
     for (size_t q = 0; q < term.len; ++q) {
         unsigned char ch = (unsigned char)term.data[q];
         if (ch >= 'A' && ch <= 'Z') {
@@ -644,7 +671,7 @@ static spot_status search_folded(const spot_file_index* index, spot_str query, s
             continue;
         }
         const spot_rune rune = spot_utf8_decode(query.data + offset, query.len - offset);
-        const uint32_t cp = spot_utf8_fold_ascii(rune.cp);
+        const uint32_t cp = spot_utf8_fold_case(rune.cp);
         const posting* list = find_posting(index, cp);
         if (list == NULL || !list->occupied) {
             return SPOT_OK;
@@ -739,7 +766,7 @@ static spot_status search_folded(const spot_file_index* index, spot_str query, s
         const posting* rarest = NULL;
         for (size_t q = 0; q < term.len;) {
             const spot_rune rune = spot_utf8_decode(term.data + q, term.len - q);
-            const posting* list = find_posting(index, spot_utf8_fold_ascii(rune.cp));
+            const posting* list = find_posting(index, spot_utf8_fold_case(rune.cp));
             if (list == NULL || !list->occupied) {
                 rarest = NULL;
                 break;

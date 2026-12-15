@@ -6,6 +6,7 @@
 #include <fstream>
 
 #include "spot/services/configuration_manager.h"
+#include "spot/services/llm_provider_catalog.h"
 
 class ConfigurationManagerTest : public ::testing::Test {
   protected:
@@ -31,6 +32,34 @@ TEST_F(ConfigurationManagerTest, LoadWritesDefaultsWhenFileMissing) {
     EXPECT_EQ(manager.Load(), SPOT_OK);
     EXPECT_TRUE(std::filesystem::exists(file_));
     EXPECT_EQ(manager.config().max_results, 20);
+    /* 首次启动即写入内置服务商，并持久化标记避免删除后再次补齐。 */
+    EXPECT_EQ(manager.config().ai_builtin_seeded, 1);
+    EXPECT_EQ(manager.config().ai_provider_count, spot::services::BuiltinLlmPresets().size());
+    ASSERT_TRUE(std::filesystem::exists(file_));
+}
+
+TEST_F(ConfigurationManagerTest, SeedsBuiltinProvidersForLegacyConfigOnce) {
+    {
+        std::ofstream legacy(file_, std::ios::binary | std::ios::trunc);
+        legacy << R"({ "search": { "maxResults": 15 }, "ai": { "providers": [] } })";
+    }
+
+    {
+        spot::services::ConfigurationManager manager{file_};
+        ASSERT_EQ(manager.Load(), SPOT_OK);
+        EXPECT_EQ(manager.config().max_results, 15);
+        EXPECT_EQ(manager.config().ai_builtin_seeded, 1);
+        EXPECT_EQ(manager.config().ai_provider_count, spot::services::BuiltinLlmPresets().size());
+
+        /* 用户删除全部服务商后保存，不应在下次启动被重新补回。 */
+        spot_config_clear_llm_providers(&manager.config());
+        ASSERT_EQ(manager.Save(), SPOT_OK);
+    }
+
+    spot::services::ConfigurationManager reloaded{file_};
+    ASSERT_EQ(reloaded.Load(), SPOT_OK);
+    EXPECT_EQ(reloaded.config().ai_provider_count, 0u);
+    EXPECT_EQ(reloaded.config().ai_builtin_seeded, 1);
 }
 
 TEST_F(ConfigurationManagerTest, SaveThenReloadKeepsValues) {

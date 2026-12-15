@@ -6,6 +6,7 @@
 #include <thread>
 
 #include "spot/services/search_coordinator.h"
+#include "spot/services/search_fusion.h"
 #include "spot/ui/launcher_view_model.h"
 
 namespace {
@@ -88,6 +89,87 @@ TEST(DeepSearch, SupersededQueryCancelsSourceAndCannotPublishOldBatch) {
     ASSERT_EQ(result.wait_for(std::chrono::seconds(3)), std::future_status::ready);
     EXPECT_EQ(result.get(), "new");
     EXPECT_FALSE(stale_final.load());
+}
+
+TEST(DeepSearch, DuplicateSourceNamesReplacePreviousRegistration) {
+    spot::interop::Engine engine;
+    spot::interop::QueryCache cache(16);
+    spot::services::SearchCoordinator coordinator(engine, cache, nullptr);
+    class NamedSource final : public spot::services::DeepSearchSource {
+      public:
+        NamedSource(std::string source_name, std::string item_title)
+            : name(std::move(source_name)), title(std::move(item_title)) {}
+        std::string_view Name() const noexcept override {
+            return name;
+        }
+        spot_status Search(std::string_view, std::size_t, const spot::interop::CancelSource&,
+                           std::vector<spot::services::SearchItem>& out) override {
+            ++calls;
+            spot::services::SearchItem item;
+            item.id = 5;
+            item.kind = SPOT_ITEM_FILE;
+            item.source = SPOT_SOURCE_DEEP;
+            item.score = 600;
+            item.title = title;
+            item.target = "C:////Docs////dup.txt";
+            out.push_back(std::move(item));
+            return SPOT_OK;
+        }
+        std::string name;
+        std::string title;
+        int calls = 0;
+    };
+    auto first = std::make_shared<NamedSource>("duplicate", "first");
+    auto second = std::make_shared<NamedSource>("duplicate", "second");
+    coordinator.AddDeepSource(first);
+    coordinator.AddDeepSource(second);
+    std::vector<spot::services::SearchBatch> batches;
+    coordinator.Submit("report", [&batches](const auto& batch) { batches.push_back(batch); });
+    ASSERT_EQ(batches.size(), 2u);
+    EXPECT_EQ(first->calls, 0);
+    EXPECT_EQ(second->calls, 1);
+    EXPECT_TRUE(batches.back().is_final);
+    ASSERT_EQ(batches.back().items.size(), 1u);
+    EXPECT_EQ(batches.back().items.front().title, "second");
+}
+
+TEST(DeepSearch, ViewModelRescoresAccumulatedCrossLayerDuplicates) {
+    spot::interop::Engine engine;
+    spot::interop::QueryCache cache(16);
+    spot::services::SearchCoordinator coordinator(engine, cache, nullptr);
+    class Source final : public spot::services::DeepSearchSource {
+      public:
+        Source(std::string source_name, spot_source item_source, std::uint32_t score)
+            : name(std::move(source_name)), source(item_source), score(score) {}
+        std::string_view Name() const noexcept override {
+            return name;
+        }
+        spot_status Search(std::string_view, std::size_t, const spot::interop::CancelSource&,
+                           std::vector<spot::services::SearchItem>& out) override {
+            spot::services::SearchItem item;
+            item.id = 1;
+            item.kind = SPOT_ITEM_FILE;
+            item.source = source;
+            item.score = score;
+            item.title = "shared report";
+            item.target = "C:////Docs////report.txt";
+            out.push_back(std::move(item));
+            return SPOT_OK;
+        }
+        std::string name;
+        spot_source source;
+        std::uint32_t score;
+    };
+    coordinator.AddDeepSource(std::make_shared<Source>("a", SPOT_SOURCE_FAST, 800));
+    coordinator.AddDeepSource(std::make_shared<Source>("b", SPOT_SOURCE_INDEX, 900));
+    coordinator.AddDeepSource(std::make_shared<Source>("c", SPOT_SOURCE_INDEX, 950));
+    const auto model = spot::ui::LauncherViewModel::Create(coordinator, {});
+    model->OnQueryChanged(L"report");
+    const auto snapshot = model->Snapshot();
+    ASSERT_EQ(snapshot.size(), 1u);
+    /* 原始候选保留后重新融合：FAST(800)+INDEX(900,950) 两个不同来源 → 950+25。 */
+    EXPECT_EQ(snapshot[0].source, SPOT_SOURCE_INDEX);
+    EXPECT_EQ(snapshot[0].score, 950u + spot::services::kFusionAgreementBonus);
 }
 
 TEST(DeepSearch, ViewModelMergesApplicationAndFileWithSamePathId) {

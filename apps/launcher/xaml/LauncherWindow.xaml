@@ -31,7 +31,7 @@
             </StackPanel>
         </DataTemplate>
         <DataTemplate x:Key="ResultTileTemplate">
-            <Button MinWidth="0" MinHeight="0" Height="105" Padding="0" BorderThickness="0"
+            <Button MinWidth="0" MinHeight="0" Height="118" Padding="0" BorderThickness="0"
                 CornerRadius="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                 VerticalContentAlignment="Stretch" Background="Transparent" AllowFocusOnInteraction="False"
                 IsTabStop="False">
@@ -41,7 +41,7 @@
                 </Button.Resources>
                 <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="64" />
+                        <RowDefinition Height="62" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Border Width="60" Height="60" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -54,8 +54,15 @@
                                 VerticalAlignment="Center" Stretch="Uniform" />
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="TileTitle" Grid.Row="1" Margin="4,2,4,0" FontSize="12" MaxLines="2"
-                        TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
+                    <TextBlock x:Name="TileBadge" Grid.RowSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,2,4,0" FontSize="9" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <StackPanel Grid.Row="1" Margin="4,1,4,0" Spacing="1" HorizontalAlignment="Stretch">
+                        <TextBlock x:Name="TileTitle" FontSize="12" MaxLines="2"
+                            TextAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" />
+                        <TextBlock x:Name="TileSubtitle" FontSize="10" MaxLines="1"
+                            TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+                    </StackPanel>
                 </Grid>
             </Button>
         </DataTemplate>

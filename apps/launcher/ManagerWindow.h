@@ -55,6 +55,7 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     void RefreshIndexStatus();
     void UpdateSettingsControls();
     winrt::fire_and_forget PickDirectory();
+    winrt::fire_and_forget PickContentDirectory();
     winrt::fire_and_forget SaveSettings(int max_results, std::optional<std::vector<std::string>> directories);
     void SaveResultLimit();
     void RemoveDirectory();

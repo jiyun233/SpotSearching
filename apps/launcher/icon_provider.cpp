@@ -184,7 +184,7 @@ void IconProvider::StartWorkers() {
 }
 
 void IconProvider::RunWorker(void* user, const spot_cancel_source*) {
-    std::unique_ptr<Worker> worker(static_cast<Worker*>(user));
+    const std::unique_ptr<Worker> worker(static_cast<Worker*>(user));
     {
         std::lock_guard lock(worker->state->mutex);
         if (worker->state->stopping) {
@@ -210,7 +210,7 @@ void IconProvider::RunWorker(void* user, const spot_cancel_source*) {
         enqueued =
             worker->dispatcher.TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low,
                                           [owner = worker->owner, key = worker->key, pixels = std::move(pixels)] {
-                                              if (auto self = owner.get()) {
+                                              if (const auto self = owner.get()) {
                                                   self->Apply(key, pixels);
                                               }
                                           });
@@ -236,7 +236,7 @@ void IconProvider::Apply(std::wstring const& key, Pixels const& pixels) {
     ImageSource image{nullptr};
     try {
         if (!pixels.bytes.empty()) {
-            WriteableBitmap bitmap(pixels.width, pixels.height);
+            const WriteableBitmap bitmap(pixels.width, pixels.height);
             std::memcpy(bitmap.PixelBuffer().data(), pixels.bytes.data(), pixels.bytes.size());
             bitmap.Invalidate();
             image = bitmap;

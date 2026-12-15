@@ -1,5 +1,12 @@
 #include "spot/common/utf8.h"
 
+typedef struct spot_casefold_entry {
+    uint32_t from;
+    uint32_t to;
+} spot_casefold_entry;
+
+#include "utf8_casefold_table.inc"
+
 spot_rune spot_utf8_decode(const char* data, size_t len) {
     spot_rune rune;
     unsigned char c0;
@@ -72,9 +79,30 @@ size_t spot_utf8_codepoint_count(const char* data, size_t len) {
     return count;
 }
 
-uint32_t spot_utf8_fold_ascii(uint32_t cp) {
+static uint32_t fold_ascii_cp(uint32_t cp) {
     if (cp >= (uint32_t)'A' && cp <= (uint32_t)'Z') {
         return cp + 32u;
+    }
+    return cp;
+}
+
+uint32_t spot_utf8_fold_case(uint32_t cp) {
+    size_t low = 0;
+    size_t high = sizeof(kCaseFoldTable) / sizeof(kCaseFoldTable[0]);
+
+    if (cp < 0x80u) {
+        return fold_ascii_cp(cp);
+    }
+    while (low < high) {
+        const size_t middle = low + (high - low) / 2;
+        if (kCaseFoldTable[middle].from < cp) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low < sizeof(kCaseFoldTable) / sizeof(kCaseFoldTable[0]) && kCaseFoldTable[low].from == cp) {
+        return kCaseFoldTable[low].to;
     }
     return cp;
 }

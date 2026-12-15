@@ -32,6 +32,22 @@ include(GoogleTest)
 gtest_discover_tests(spot_tests_core)
 
 if(WIN32)
+    function(spot_add_test_plugin target source)
+        add_library(${target} MODULE ${source})
+        target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/plugins/sdk/include)
+        target_compile_definitions(${target} PRIVATE SPOT_PLUGIN_BUILD_DLL UNICODE _UNICODE)
+        set_target_properties(${target} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins"
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins"
+            PREFIX ""
+        )
+        spot_enable_warnings(${target})
+    endfunction()
+
+    spot_add_test_plugin(test_plugin_bad_abi plugins/test_plugin_bad_abi.c)
+    spot_add_test_plugin(test_plugin_crash plugins/test_plugin_crash.c)
+    spot_add_test_plugin(test_plugin_no_capability plugins/test_plugin_no_capability.c)
+
     add_executable(spot_tests_services
         services/test_search_coordinator.cpp
         services/test_configuration_manager.cpp
@@ -45,11 +61,19 @@ if(WIN32)
         services/test_deep_search.cpp
         services/test_ai_provider.cpp
         services/test_llm_semantic.cpp
+        services/test_f25_embedding.cpp
+        services/test_f26_web_search.cpp
+        services/test_plugin_host.cpp
         ui/test_launcher_view_model.cpp
     )
 
+    add_dependencies(spot_tests_services spot_plugin_hello spot_plugin_worker test_plugin_bad_abi test_plugin_crash
+                     test_plugin_no_capability)
     target_link_libraries(spot_tests_services PRIVATE spot_ui spot_services spot_platform GTest::gtest_main)
-    target_compile_definitions(spot_tests_services PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+    target_compile_definitions(spot_tests_services PRIVATE
+        WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
+        SPOT_TEST_PLUGIN_DIR="${CMAKE_BINARY_DIR}/plugins"
+    )
     spot_enable_warnings(spot_tests_services)
     set_property(TARGET spot_tests_services PROPERTY JOB_POOL_LINK spot_test_link)
     spot_copy_runtime_dlls(spot_tests_services)

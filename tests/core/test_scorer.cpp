@@ -57,9 +57,12 @@ TEST(Scorer, SourceRankingPrefersFasterLayers) {
     cache.source = SPOT_SOURCE_CACHE;
     fast.source = SPOT_SOURCE_FAST;
     deep.source = SPOT_SOURCE_DEEP;
+    spot_score_input web = MakeInput(500, 0, 0);
+    web.source = SPOT_SOURCE_WEB;
 
     EXPECT_GT(spot_scorer_score(&cache, kNow), spot_scorer_score(&fast, kNow));
-    EXPECT_GT(spot_scorer_score(&fast, kNow), spot_scorer_score(&deep, kNow));
+    EXPECT_GT(spot_scorer_score(&fast, kNow), spot_scorer_score(&web, kNow));
+    EXPECT_GT(spot_scorer_score(&web, kNow), spot_scorer_score(&deep, kNow));
 }
 
 TEST(Scorer, PinnedAlwaysOutranksUnpinnedMaximum) {

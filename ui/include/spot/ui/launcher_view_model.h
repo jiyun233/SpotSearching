@@ -69,9 +69,11 @@ class LauncherViewModel : public std::enable_shared_from_this<LauncherViewModel>
 
     mutable std::mutex mutex_;
     UpdateHandler handler_;
+    std::vector<services::SearchItem> raw_items_; /* 未融合的跨层原始候选 */
     std::vector<LauncherItem> items_;
     std::uint64_t applied_query_id_ = 0;
     std::uint64_t generation_ = 0;
+    std::uint64_t fusion_generation_ = 0;
     bool sort_by_name_ = false;
     int selected_index_ = 0;
 };

@@ -57,6 +57,10 @@ std::filesystem::path AppPaths::FileIndexStateFile() const {
     return data_dir / L"files.usn";
 }
 
+std::filesystem::path AppPaths::VectorIndexFile() const {
+    return data_dir / L"vectors.bin";
+}
+
 std::vector<std::filesystem::path> AppPaths::DefaultIndexDirectories() {
     std::vector<std::filesystem::path> directories;
     for (const auto* id :

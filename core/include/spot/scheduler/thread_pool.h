@@ -2,6 +2,7 @@
 #define SPOT_SCHEDULER_THREAD_POOL_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "spot/common/status.h"
 
@@ -39,6 +40,16 @@ void spot_thread_pool_destroy(spot_thread_pool* pool);
  * 队列满或池已关闭时返回对应错误码，调用方须自行决定重试或降级执行。
  */
 spot_status spot_thread_pool_submit(spot_thread_pool* pool, spot_task_fn fn, void* user, spot_cancel_source* cancel);
+
+/*
+ * 带超时提交。timeout_ms == 0 等价于无超时。
+ *   - 到截止时间后线程池会取消本次任务使用的取消源：cancel 为空时自动创建内部取消源
+ *     并传给任务（任务需协作检查该取消源后尽快返回）；
+ *   - 排队期间超时的任务不会再执行；正在执行的任务无法强杀，由任务协作退出；
+ *   - 若传入共享 cancel 源，超时会取消该源，需要独立超时语义时请为每个任务传入独立取消源。
+ */
+spot_status spot_thread_pool_submit_with_timeout(spot_thread_pool* pool, spot_task_fn fn, void* user,
+                                                 spot_cancel_source* cancel, uint32_t timeout_ms);
 
 size_t spot_thread_pool_pending(const spot_thread_pool* pool);
 

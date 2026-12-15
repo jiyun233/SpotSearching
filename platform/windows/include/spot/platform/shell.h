@@ -33,6 +33,9 @@ ShortcutIdentity ReadShortcutIdentity(const std::filesystem::path& path);
 /* 使用 Shell 打开文件系统路径或 AppsFolder 应用。 */
 bool OpenWithShell(const std::filesystem::path& target);
 
+/* 仅允许 http/https URL；使用默认浏览器打开（ShellExecuteW）。 */
+bool OpenUrl(std::string_view utf8_url);
+
 } // namespace spot::platform
 
 #endif // SPOT_PLATFORM_SHELL_H

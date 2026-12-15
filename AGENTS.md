@@ -78,6 +78,10 @@ platform/windows/        C++20 平台层（spot_platform）：路径、UTF 转�
 services/                C++20 应用服务（spot_services）：SearchCoordinator、ConfigurationManager、
                          AI/索引/插件接口
 ui/                      与 WinUI 无关的 UI 逻辑（spot_ui）：Strings、LauncherViewModel
+plugins/                 插件 SDK 头文件（C ABI v1）与 hello-source 示例插件
+  sdk/include/spot/plugin/plugin_api.h   纯 C 插件接口与能力位
+  worker/plugin_worker_main.cpp          独立插件工作进程（一插件一进程，管道帧协议）
+  examples/hello-source/                 最小 SearchSource 示例插件（CMake 构建）
 apps/launcher/           WinUI 3 外壳（MSBuild）：main.cpp / App / 两个窗口 / xaml_loader
   xaml/                  运行时载入的布局（不参与 XAML 编译，构建后复制到输出目录）
   Strings/               en-US / zh-CN 的 .resw
