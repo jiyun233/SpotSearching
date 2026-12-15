@@ -6,13 +6,16 @@
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -133,6 +136,7 @@ HttpResponse Execute(const HttpRequest& request, Shared& shared) {
         }
     }
 
+    HANDLE download_file = INVALID_HANDLE_VALUE;
     if (ready) {
         DWORD status_code = 0;
         DWORD status_size = sizeof(status_code);
@@ -144,7 +148,24 @@ HttpResponse Execute(const HttpRequest& request, Shared& shared) {
         } else {
             response.http_status = static_cast<int>(status_code);
             response.status = SPOT_OK;
-            for (;;) {
+            if (!request.download_path.empty()) {
+                std::error_code error;
+                if (!request.download_path.parent_path().empty()) {
+                    std::filesystem::create_directories(request.download_path.parent_path(), error);
+                }
+                if (error) {
+                    response.status = SPOT_ERR_IO;
+                } else {
+                    download_file =
+                        CreateFileW(request.download_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                    nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                    if (download_file == INVALID_HANDLE_VALUE) {
+                        response.status = SPOT_ERR_IO;
+                    }
+                }
+            }
+            std::uint64_t total = 0;
+            while (response.status == SPOT_OK) {
                 DWORD available = 0;
                 if (WinHttpQueryDataAvailable(handle, &available) == FALSE) {
                     response.status = SPOT_ERR_IO;
@@ -159,6 +180,19 @@ HttpResponse Execute(const HttpRequest& request, Shared& shared) {
                     response.status = SPOT_ERR_IO;
                     break;
                 }
+                if (download_file != INVALID_HANDLE_VALUE) {
+                    if (request.max_download_bytes != 0 && total + read > request.max_download_bytes) {
+                        response.status = SPOT_ERR_BUFFER_TOO_SMALL;
+                        break;
+                    }
+                    DWORD written = 0;
+                    if (WriteFile(download_file, chunk.data(), read, &written, nullptr) == FALSE || written != read) {
+                        response.status = SPOT_ERR_IO;
+                        break;
+                    }
+                    total += read;
+                    continue;
+                }
                 if (response.body.size() + read > kMaxResponseBytes) {
                     response.body.clear();
                     response.status = SPOT_ERR_BUFFER_TOO_SMALL;
@@ -166,6 +200,15 @@ HttpResponse Execute(const HttpRequest& request, Shared& shared) {
                 }
                 response.body.append(chunk.data(), read);
             }
+        }
+    }
+
+    if (download_file != INVALID_HANDLE_VALUE) {
+        FlushFileBuffers(download_file);
+        CloseHandle(download_file);
+        if (response.status != SPOT_OK) {
+            std::error_code error;
+            std::filesystem::remove(request.download_path, error);
         }
     }
 

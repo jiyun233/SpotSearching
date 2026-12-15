@@ -68,6 +68,9 @@ class ShellEvents {
 
     void UpdateTrayText(TrayText text);
 
+    /* 托盘气泡通知；消息线程未就绪或托盘不可用时静默忽略。 */
+    void ShowNotification(std::wstring title, std::wstring text);
+
     /* 幂等；会摘掉托盘图标并退出消息线程。 */
     void Stop();
 

@@ -30,6 +30,8 @@ AppPaths AppPaths::Resolve() {
     paths.log_dir = paths.root / L"logs";
     paths.model_dir = paths.root / L"models";
     paths.plugin_dir = paths.root / L"plugins";
+    paths.crash_dir = paths.root / L"crashes";
+    paths.update_dir = paths.root / L"update";
     return paths;
 }
 
@@ -61,6 +63,10 @@ std::filesystem::path AppPaths::VectorIndexFile() const {
     return data_dir / L"vectors.bin";
 }
 
+std::filesystem::path AppPaths::DiagnosticsDir() const {
+    return root / L"diagnostics";
+}
+
 std::vector<std::filesystem::path> AppPaths::DefaultIndexDirectories() {
     std::vector<std::filesystem::path> directories;
     for (const auto* id :
@@ -81,7 +87,7 @@ std::filesystem::path AppPaths::LogFile() const {
 bool AppPaths::EnsureDirectories() const {
     std::error_code error;
     const std::filesystem::path* directories[] = {
-        &config_dir, &data_dir, &cache_dir, &log_dir, &model_dir, &plugin_dir,
+        &config_dir, &data_dir, &cache_dir, &log_dir, &model_dir, &plugin_dir, &crash_dir, &update_dir,
     };
 
     for (const std::filesystem::path* directory : directories) {

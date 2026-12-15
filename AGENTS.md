@@ -86,7 +86,8 @@ apps/launcher/           WinUI 3 外壳（MSBuild）：main.cpp / App / 两个�
   xaml/                  运行时载入的布局（不参与 XAML 编译，构建后复制到输出目录）
   Strings/               en-US / zh-CN 的 .resw
 tests/                   GoogleTest 用例（core / services / ui 三组）
-scripts/                 build.ps1、run.ps1、test.ps1、sync.ps1
+scripts/                 build.ps1、run.ps1、test.ps1、check.ps1、package.ps1、sync.ps1
+installer/               Inno Setup 安装包脚本（由 package.ps1 调用）
 .idea/runConfigurations/ CLion 运行按钮（其余 .idea 状态不入库）
 docs/planning/           todolist.md（功能清单）、progress.md（进度与验证）
 docs/features/           每个功能的实现细节
@@ -118,6 +119,7 @@ WinUI 3 外壳使用运行时 XAML，不需要「Windows 应用程序开发」�
 ./scripts/run.ps1                          # 构建并启动 exe（-NoBuild 跳过构建）
 ./scripts/test.ps1                         # 构建 Debug 并跑 ctest
 ./scripts/check.ps1                        # 编译检查（警告即错误）+ 格式检查；-Tidy 追加 clang-tidy
+./scripts/package.ps1 -Config Release      # 便携 zip + Inno Setup 安装包 + latest.json + SHA256SUMS.txt
 ```
 
 CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
@@ -250,18 +252,19 @@ CLion 运行按钮（`.idea/runConfigurations/`，可提交入库）：
   设置窗口用 `MicaBackdrop` + 自定义标题栏；
   颜色全部走 WinUI 主题资源，`spot_config.theme`（system/light/dark）由设置页切换并即时应用到所有窗口
 - 动效：面板缩放+上浮+淡入、收起淡出后才隐藏、结果图标选中时抬升、底部高亮展开、搜索框聚焦光晕、设置页分区切换淡入
-- WinUI 外壳源码：App、LauncherWindow、ManagerWindow（常规页含快捷键与主题，其余分区占位）、中英文资源
+- WinUI 外壳源码：App、LauncherWindow、ManagerWindow（九分区设置页）、中英文资源
+- 交付：`installer/SpotSearching.iss` + `scripts/package.ps1` 生成便携 zip、按用户安装包、`latest.json` 与 SHA-256；
+  `UpdateService` 负责 HTTPS 清单、通道过滤、哈希/可选 Authenticode 校验与缓存回滚；
+  `platform::InstallCrashHandler` 写 minidump，设置页「高级」可导出诊断包
 
-尚未实现（按阶段，详见 [todolist](docs/planning/todolist.md)）：
+尚未完成的外部验证（代码与构建配置已就绪）：
 
-| 阶段 | 内容 |
+| 项 | 说明 |
 | --- | --- |
-| P5 | 原生文件搜索已接入；NTFS 特权卷实测、权限服务、增量压实待完成 |
-| P6 | 管理窗口的真实控件（当前仅标题 + 描述 + 占位） |
-| P7 | 历史记录、缓存持久化、配置运行时生效 |
-| P9–P11 | AI Provider、llama.cpp sidecar、Embedding 与语义搜索 |
-| P13 | 插件宿主实现 |
-| P14 | 安装、更新、WinUI 外壳 CI 与产物归档 |
+| 发布签名 | 需发布环境提供 Authenticode 证书，签名后把清单 `signatureRequired` 设为 true |
+| 干净 Windows 10 1809 | 安装包已 app-local 带 VC++ 运行库，仍需在 1809 虚拟机做一次安装/启动验收 |
+| GitHub Actions `ui` job | 已配置 Release 外壳构建与产物上传，首次远程运行待确认 |
+| 真实外部服务 | 真实 LLM / Embedding 服务商、`llama-server`、Bing RSS、HTTPS 更新源均未端到端实测 |
 
 环境与验证现状：
 

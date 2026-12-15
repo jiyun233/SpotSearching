@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "spot/common/log.h"
+#include "spot/common/version.h"
 #include "spot/platform/logging.h"
 #include "spot/platform/file_catalog.h"
 #include "spot/platform/utf.h"
@@ -97,6 +98,7 @@ void AppServices::Teardown() {
 AppServices::AppServices()
     : language_(std::make_shared<std::atomic<LanguageChoice>>(LanguageChoice::System)),
       strings_(BuildStrings(language_)) {
+    service_alive_ = std::make_shared<std::atomic<bool>>(true);
     paths_ = std::make_unique<spot::platform::AppPaths>(spot::platform::AppPaths::Resolve());
     if (!paths_->EnsureDirectories()) {
         SPOT_LOG_WARN("部分应用目录创建失败，日志或缓存可能不可用");
@@ -164,6 +166,7 @@ AppServices::AppServices()
 
     http_ = spot::platform::MakeWinHttpClient();
     credentials_ = spot::platform::MakeWindowsCredentialStore();
+    updates_ = std::make_shared<spot::services::UpdateService>(http_, paths_->update_dir, SPOT_VERSION_STRING);
     ai_ = std::make_unique<spot::services::AiService>();
     content_sync_worker_ = std::jthread([this](std::stop_token stop) { ContentSyncLoop(stop); });
     ApplyAiConfiguration();
@@ -174,6 +177,10 @@ AppServices::AppServices()
 }
 
 AppServices::~AppServices() {
+    /* 先标记服务不可用：后台协程切回 UI 线程后会据此提前返回。 */
+    if (service_alive_) {
+        service_alive_->store(false, std::memory_order_release);
+    }
     /* 先让后台索引任务短路，再销毁线程池（析构会等待在途任务）。 */
     if (index_alive_) {
         index_alive_->store(false, std::memory_order_release);
@@ -219,6 +226,7 @@ AppServices::~AppServices() {
     coordinator_.reset();
     plugin_host_.reset();
     files_.reset();
+    updates_.reset();
     http_.reset();
     credentials_.reset();
     /* 线程池析构会等待在途任务结束：早于 L2 索引销毁，避免搜索任务用到已释放的索引。 */
@@ -672,6 +680,19 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
     if (changes.windows_search) {
         updated.enable_windows_search = *changes.windows_search ? 1 : 0;
     }
+    if (changes.update) {
+        const auto& update = *changes.update;
+        if (update.channel != "stable" && update.channel != "beta") {
+            co_return SPOT_ERR_INVALID_ARGUMENT;
+        }
+        if (!update.manifest_url.empty() && !update.manifest_url.starts_with("https://")) {
+            co_return SPOT_ERR_INVALID_ARGUMENT;
+        }
+        updated.update_enabled = update.enabled ? 1 : 0;
+        std::snprintf(updated.update_channel, sizeof(updated.update_channel), "%s", update.channel.c_str());
+        std::snprintf(updated.update_manifest_url, sizeof(updated.update_manifest_url), "%s",
+                      update.manifest_url.c_str());
+    }
     if (!directories) {
         for (std::size_t i = 0; i < original.index_dir_count; ++i) {
             const auto status = spot_config_add_index_dir(&updated, spot_str_from_cstr(original.index_dirs[i]));
@@ -729,6 +750,26 @@ winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveConfigurat
         }
     }
     co_return status;
+}
+
+void AppServices::SetAvailableUpdate(std::optional<spot::services::UpdateRelease> release) {
+    const std::lock_guard lock(update_mutex_);
+    available_update_ = std::move(release);
+}
+
+std::optional<spot::services::UpdateRelease> AppServices::available_update() const {
+    const std::lock_guard lock(update_mutex_);
+    return available_update_;
+}
+
+void AppServices::SetExitHandler(std::function<void()> handler) {
+    exit_handler_ = std::move(handler);
+}
+
+void AppServices::RequestExit() {
+    if (exit_handler_) {
+        exit_handler_();
+    }
 }
 
 winrt::Windows::Foundation::IAsyncOperation<int32_t> AppServices::SaveAiSettings(AiSettings changes) {

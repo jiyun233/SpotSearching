@@ -1,6 +1,8 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -25,6 +27,13 @@ struct HttpRequest {
     std::vector<std::pair<std::string, std::string>> headers;
     std::string body;
     std::chrono::milliseconds timeout{30000};
+
+    /*
+     * 非空时把响应体直接写入该文件（覆盖），body 保持为空。
+     * 用于下载安装包这类超过内存上限的文件；失败会删掉半成品。
+     */
+    std::filesystem::path download_path;
+    std::size_t max_download_bytes = 512u * 1024u * 1024u;
 };
 
 struct HttpResponse {

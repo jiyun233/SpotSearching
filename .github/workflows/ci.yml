@@ -38,3 +38,30 @@ jobs:
 
       - name: 测试
         run: pwsh -NoProfile -File scripts/test.ps1 -Config Debug -NoBuild
+
+  ui:
+    name: build shell & package (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      # 外壳走运行时 XAML，Build Tools/VS 均可构建；Release 产物用于打包。
+      - name: 构建原生层与 WinUI 外壳（Release）
+        run: pwsh -NoProfile -File scripts/build.ps1 -Config Release -WarningsAsErrors
+
+      - name: 打包（安装包 + 便携包 + 更新清单）
+        run: pwsh -NoProfile -File scripts/package.ps1 -Config Release -SkipBuild -Channel stable -RequireInstaller
+
+      - name: 上传可运行产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpotSearching-release
+          if-no-files-found: error
+          path: |
+            out/package/SpotSearching-Setup-*.exe
+            out/package/SpotSearching-*-portable-x64.zip
+            out/package/latest.json
+            out/package/SHA256SUMS.txt

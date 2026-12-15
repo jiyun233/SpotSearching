@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <shobjidl.h>
@@ -20,6 +21,9 @@
 #include <winrt/Windows.UI.ViewManagement.h>
 
 #include "app_services.h"
+#include "spot/common/log.h"
+#include "spot/common/version.h"
+#include "spot/platform/diagnostics.h"
 #include "spot/platform/file_catalog.h"
 #include "spot/platform/shell_events.h"
 #include "spot/platform/shell.h"
@@ -507,11 +511,11 @@ void ManagerWindow::UpdateSettingsControls() {
     save_result_limit_.IsEnabled(idle);
     hotkey_save_button_.IsEnabled(idle);
     theme_box_.IsEnabled(idle);
-    if (feature_choice_) {
-        feature_choice_.IsEnabled(idle);
-    }
     if (feature_save_) {
-        feature_save_.IsEnabled(idle);
+        feature_save_.IsEnabled(idle && !update_busy_);
+    }
+    if (feature_choice_) {
+        feature_choice_.IsEnabled(idle && !update_busy_);
     }
 }
 
@@ -700,6 +704,7 @@ void ManagerWindow::RenderFeaturePage() {
     feature_feedback_ = nullptr;
     feature_choice_ = nullptr;
     feature_save_ = nullptr;
+    update_feedback_ = nullptr;
     if (feature_card_.Visibility() != Visibility::Visible) {
         return;
     }
@@ -1087,6 +1092,108 @@ void ManagerWindow::RenderFeaturePage() {
             }
         });
     } else if (active_page_ == L"advanced") {
+        const auto& config = services.configuration().config();
+        const std::wstring version = spot::platform::FromUtf8(SPOT_VERSION_STRING);
+        auto version_text = text(services.strings().Format(L"Settings.Update.Version", {version}));
+        version_text.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        text(strings.Get(L"Settings.Update.Hint"));
+
+        CheckBox update_enabled;
+        update_enabled.Content(box_value(strings.Get(L"Settings.Update.Enable")));
+        update_enabled.IsChecked(config.update_enabled != 0);
+        children.Append(update_enabled);
+
+        ComboBox update_channel;
+        update_channel.Header(box_value(strings.Get(L"Settings.Update.Channel")));
+        update_channel.Items().Append(box_value(strings.Get(L"Settings.Update.Stable")));
+        update_channel.Items().Append(box_value(strings.Get(L"Settings.Update.Beta")));
+        update_channel.SelectedIndex(std::string_view{config.update_channel} == "beta" ? 1 : 0);
+        children.Append(update_channel);
+        feature_choice_ = update_channel;
+
+        TextBox update_manifest;
+        update_manifest.Header(box_value(strings.Get(L"Settings.Update.Manifest")));
+        update_manifest.MaxLength(SPOT_CONFIG_URL_MAX);
+        update_manifest.Text(hstring{spot::platform::FromUtf8(config.update_manifest_url)});
+        children.Append(update_manifest);
+
+        feature_save_ =
+            button(L"Settings.Update.SaveAndCheck", [weak, update_enabled, update_channel, update_manifest](
+                                                        IInspectable const& sender, RoutedEventArgs const&) {
+                const auto self = weak.get();
+                if (!self || self->saving_ || self->picking_ || self->update_busy_) {
+                    return;
+                }
+                if (auto control = sender.try_as<Button>()) {
+                    control.IsEnabled(false);
+                }
+                const std::string channel = update_channel.SelectedIndex() == 1 ? "beta" : "stable";
+                self->CheckForUpdates(true, unbox_value_or<bool>(update_enabled.IsChecked(), true), channel,
+                                      spot::platform::ToUtf8(TextOf(update_manifest.Text())));
+            });
+
+        if (const auto available = services.available_update()) {
+            auto available_text = text(services.strings().Format(L"Settings.Update.Available",
+                                                                 {spot::platform::FromUtf8(available->version)}));
+            available_text.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+            Button install;
+            install.Content(box_value(
+                services.strings().Format(L"Settings.Update.Install", {spot::platform::FromUtf8(available->version)})));
+            install.Click([weak, release = *available](IInspectable const& sender, RoutedEventArgs const&) {
+                if (const auto self = weak.get(); self && !self->update_busy_) {
+                    if (auto control = sender.try_as<Button>()) {
+                        control.IsEnabled(false);
+                    }
+                    self->InstallUpdate(release);
+                }
+            });
+            children.Append(install);
+        }
+
+        update_feedback_ = text(L"");
+        Automation::AutomationProperties::SetLiveSetting(update_feedback_,
+                                                         Automation::Peers::AutomationLiveSetting::Polite);
+
+        auto rollback_title = text(strings.Get(L"Settings.Update.Rollback.Title"));
+        rollback_title.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        const auto cached = services.updates() ? services.updates()->CachedInstallers()
+                                               : std::vector<spot::services::CachedInstaller>{};
+        if (cached.empty()) {
+            text(strings.Get(L"Settings.Update.Rollback.Empty"));
+        } else {
+            ComboBox rollback_choice;
+            for (const auto& item : cached) {
+                rollback_choice.Items().Append(box_value(hstring{spot::platform::FromUtf8(item.version)}));
+            }
+            rollback_choice.SelectedIndex(0);
+            children.Append(rollback_choice);
+            button(L"Settings.Update.Rollback.Button", [weak, rollback_choice, cached](IInspectable const& sender,
+                                                                                       RoutedEventArgs const&) {
+                const auto self = weak.get();
+                const int index = rollback_choice.SelectedIndex();
+                if (!self || self->update_busy_ || index < 0 || static_cast<std::size_t>(index) >= cached.size()) {
+                    return;
+                }
+                if (auto control = sender.try_as<Button>()) {
+                    control.IsEnabled(false);
+                }
+                self->RollbackTo(cached[static_cast<std::size_t>(index)].path,
+                                 spot::platform::FromUtf8(cached[static_cast<std::size_t>(index)].version));
+            });
+        }
+
+        auto diagnostics_title = text(strings.Get(L"Settings.Advanced.Diagnostics.Title"));
+        diagnostics_title.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+        text(strings.Get(L"Settings.Advanced.Diagnostics.Hint"));
+        button(L"Settings.Advanced.Diagnostics.Export", [weak](IInspectable const& sender, RoutedEventArgs const&) {
+            if (const auto self = weak.get(); self && !self->update_busy_) {
+                if (auto control = sender.try_as<Button>()) {
+                    control.IsEnabled(false);
+                }
+                self->CreateDiagnostics();
+            }
+        });
+
         auto location = text(services.paths().root.native());
         location.IsTextSelectionEnabled(true);
         button(L"Settings.Advanced.OpenData", open_path(services.paths().root));
@@ -1199,6 +1306,194 @@ winrt::fire_and_forget ManagerWindow::OpenWebQuery(std::wstring query) {
     }
     if (!closed_ && active_page_ == L"websearch") {
         feature_feedback_.Text(hstring{strings.Get(opened ? L"" : L"Settings.Feature.OpenFailed")});
+    }
+}
+
+winrt::fire_and_forget ManagerWindow::CheckForUpdates(bool save_settings, bool enabled, std::string channel,
+                                                      std::string manifest_url) {
+    if (saving_ || picking_ || update_busy_) {
+        co_return;
+    }
+    auto lifetime = get_strong();
+    auto& services = AppServices::Instance();
+    const auto alive = services.alive_token();
+    update_busy_ = true;
+    if (update_feedback_) {
+        update_feedback_.Text(hstring{services.strings().Get(L"Settings.Update.Checking")});
+    }
+
+    if (save_settings) {
+        saving_ = true;
+        UpdateSettingsControls();
+        UpdateSettings settings;
+        settings.enabled = enabled;
+        settings.channel = std::move(channel);
+        settings.manifest_url = std::move(manifest_url);
+        InterfaceSettings changes;
+        changes.update = std::move(settings);
+        spot_status status = SPOT_ERR_INTERNAL;
+        try {
+            status = static_cast<spot_status>(co_await services.SaveInterfaceSettings(std::move(changes)));
+        } catch (const hresult_error&) {
+        }
+        saving_ = false;
+        if (closed_ || !alive->load(std::memory_order_acquire)) {
+            co_return;
+        }
+        UpdateSettingsControls();
+        if (status != SPOT_OK) {
+            update_busy_ = false;
+            if (update_feedback_) {
+                update_feedback_.Text(hstring{services.strings().Get(spot::ui::StatusResourceKey(status))});
+            }
+            co_return;
+        }
+        const auto& config = services.configuration().config();
+        manifest_url = config.update_manifest_url;
+        channel = config.update_channel;
+    }
+
+    if (manifest_url.empty()) {
+        update_busy_ = false;
+        if (update_feedback_) {
+            update_feedback_.Text(hstring{services.strings().Get(L"Settings.Update.NotConfigured")});
+        }
+        co_return;
+    }
+    auto updates = services.updates();
+    if (!updates) {
+        update_busy_ = false;
+        co_return;
+    }
+
+    const apartment_context ui;
+    co_await resume_background();
+    auto result = updates->CheckForUpdate(manifest_url, channel);
+    co_await ui;
+    update_busy_ = false;
+    if (closed_ || !alive->load(std::memory_order_acquire)) {
+        co_return;
+    }
+
+    if (result.status != SPOT_OK) {
+        SPOT_LOG_WARN("检查更新失败：%s", result.error.c_str());
+        services.SetAvailableUpdate(std::nullopt);
+    } else {
+        services.SetAvailableUpdate(result.available ? std::optional<spot::services::UpdateRelease>{result.release}
+                                                     : std::nullopt);
+    }
+    if (active_page_ == L"advanced") {
+        RenderFeaturePage();
+    }
+    if (!update_feedback_) {
+        co_return;
+    }
+    if (result.status != SPOT_OK) {
+        update_feedback_.Text(hstring{services.strings().Get(spot::ui::StatusResourceKey(result.status))});
+    } else if (!result.available) {
+        update_feedback_.Text(hstring{services.strings().Get(L"Settings.Update.UpToDate")});
+    }
+}
+
+winrt::fire_and_forget ManagerWindow::InstallUpdate(spot::services::UpdateRelease release) {
+    if (update_busy_) {
+        co_return;
+    }
+    auto lifetime = get_strong();
+    auto& services = AppServices::Instance();
+    auto updates = services.updates();
+    if (!updates) {
+        co_return;
+    }
+    const auto alive = services.alive_token();
+    update_busy_ = true;
+    if (update_feedback_) {
+        update_feedback_.Text(hstring{services.strings().Get(L"Settings.Update.Downloading")});
+    }
+
+    const apartment_context ui;
+    co_await resume_background();
+    auto download = updates->Download(release);
+    co_await ui;
+    if (closed_ || !alive->load(std::memory_order_acquire)) {
+        co_return;
+    }
+    if (download.status != SPOT_OK) {
+        SPOT_LOG_WARN("更新包下载失败：%s", download.error.c_str());
+        update_busy_ = false;
+        RenderFeaturePage();
+        if (update_feedback_) {
+            update_feedback_.Text(hstring{services.strings().Get(spot::ui::StatusResourceKey(download.status))});
+        }
+        co_return;
+    }
+
+    std::string error;
+    if (!updates->LaunchInstaller(download.path, &error)) {
+        SPOT_LOG_WARN("启动更新安装器失败：%s", error.c_str());
+        update_busy_ = false;
+        RenderFeaturePage();
+        if (update_feedback_) {
+            update_feedback_.Text(hstring{services.strings().Get(L"Settings.Update.InstallFailed")});
+        }
+        co_return;
+    }
+    services.RequestExit();
+}
+
+winrt::fire_and_forget ManagerWindow::RollbackTo(std::filesystem::path installer, std::wstring version) {
+    if (update_busy_) {
+        co_return;
+    }
+    auto lifetime = get_strong();
+    auto& services = AppServices::Instance();
+    auto updates = services.updates();
+    if (!updates) {
+        co_return;
+    }
+    update_busy_ = true;
+    SPOT_LOG_INFO("回滚到 %s", spot::platform::ToUtf8(version).c_str());
+    std::string error;
+    if (!updates->LaunchInstaller(installer, &error)) {
+        SPOT_LOG_WARN("启动回滚安装器失败：%s", error.c_str());
+        update_busy_ = false;
+        RenderFeaturePage();
+        if (update_feedback_) {
+            update_feedback_.Text(hstring{services.strings().Get(L"Settings.Update.InstallFailed")});
+        }
+        co_return;
+    }
+    services.RequestExit();
+}
+
+winrt::fire_and_forget ManagerWindow::CreateDiagnostics() {
+    if (update_busy_) {
+        co_return;
+    }
+    auto lifetime = get_strong();
+    auto& services = AppServices::Instance();
+    const auto alive = services.alive_token();
+    update_busy_ = true;
+    if (update_feedback_) {
+        update_feedback_.Text(hstring{services.strings().Get(L"Settings.Advanced.Diagnostics.Busy")});
+    }
+    const auto paths = services.paths();
+    const apartment_context ui;
+    co_await resume_background();
+    const auto bundle = spot::platform::CreateDiagnosticsBundle(paths, SPOT_VERSION_STRING);
+    co_await ui;
+    if (closed_ || !alive->load(std::memory_order_acquire)) {
+        co_return;
+    }
+    update_busy_ = false;
+    if (bundle.status == SPOT_OK) {
+        spot::platform::OpenWithShell(bundle.path);
+    }
+    RenderFeaturePage();
+    if (update_feedback_) {
+        update_feedback_.Text(
+            hstring{services.strings().Get(bundle.status == SPOT_OK ? L"Settings.Advanced.Diagnostics.Done"
+                                                                    : L"Settings.Advanced.Diagnostics.Failed")});
     }
 }
 

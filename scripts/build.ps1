@@ -168,6 +168,34 @@ function Get-PlatformToolset {
     return ($toolsets | Sort-Object { [int]($_.TrimStart('v')) } -Descending | Select-Object -First 1)
 }
 
+function Get-WindowsSdkVersion {
+    <#
+      .vcxproj 默认写死 10.0.26100.0；CI 或旧机器可能只装了别的版本。
+      优先 26100，其次取本机已安装的最高版本，避免 MSB8036。
+    #>
+    $roots = @(
+        (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'),
+        (Join-Path $env:ProgramFiles 'Windows Kits\10\Include')
+    )
+    $versions = foreach ($root in $roots) {
+        if (Test-Path $root) {
+            Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+                Where-Object {
+                    $_.Name -match '^10\.0\.\d+\.\d+$' -and (Test-Path (Join-Path $_.FullName 'um\windows.h'))
+                } |
+                Select-Object -ExpandProperty Name
+        }
+    }
+    if (-not $versions) {
+        return $null
+    }
+    $preferred = $versions | Where-Object { $_ -eq '10.0.26100.0' } | Select-Object -First 1
+    if ($preferred) {
+        return $preferred
+    }
+    return ($versions | Sort-Object { [version]$_ } -Descending | Select-Object -First 1)
+}
+
 function Ensure-Vcpkg {
     $vcpkgRoot = Join-Path $root '.vcpkg'
     $vcpkgExe = Join-Path $vcpkgRoot 'vcpkg.exe'
@@ -275,8 +303,20 @@ if (-not $SkipUi) {
 
     Write-Host "==> MSBuild 构建 WinUI 3 外壳（$Config）" -ForegroundColor Cyan
     $toolset = Get-PlatformToolset -VsPath $vsPath
-    & $msbuild (Join-Path $root 'apps\launcher\SpotSearching.vcxproj') /restore /m `
-        "/p:Configuration=$Config" '/p:Platform=x64' "/p:PlatformToolset=$toolset" /v:minimal
+    $sdk = Get-WindowsSdkVersion
+    $msbuildArgs = @(
+        (Join-Path $root 'apps\launcher\SpotSearching.vcxproj'),
+        '/restore', '/m',
+        "/p:Configuration=$Config",
+        '/p:Platform=x64',
+        "/p:PlatformToolset=$toolset",
+        '/v:minimal'
+    )
+    if ($sdk) {
+        Write-Host "    使用 Windows SDK $sdk" -ForegroundColor Cyan
+        $msbuildArgs += "/p:WindowsTargetPlatformVersion=$sdk"
+    }
+    & $msbuild @msbuildArgs
     if ($LASTEXITCODE -ne 0) {
         throw 'WinUI 3 外壳构建失败。查看上方 MSBuild 输出；只想构建原生层请加 -SkipUi。'
     }

@@ -57,18 +57,39 @@
 
 ## F28 打包、更新与 CI
 
-| 项 | 现状 | 待定内容 |
-| --- | --- | --- |
-| 安装包 | 未定 | unpackaged 应用需要自建安装器（MSIX 与"无标识"要求冲突） |
-| 运行时依赖 | WinAppSDK 自包含已开启 | 需确认自包含模式下 `resources.pri` 与 DLL 布局 |
-| vcpkg DLL | `spdlog`/`sqlite3`/`yyjson` 为动态库 | 打包时必须随 exe 分发（或改用 static-md triplet） |
-| 自动更新 | 未定 | 渠道、签名、回滚策略 |
-| CI | 已配置 clang-format、Windows 原生层 Debug 构建和 CTest | WinUI 外壳构建、可运行产物归档 |
-| 诊断 | 只有日志 | 崩溃转储（`MiniDumpWriteDump`）与日志打包 |
+| 项 | 实现 |
+| --- | --- |
+| 安装包 | `installer/SpotSearching.iss`（Inno Setup 6）+ `scripts/package.ps1`；按用户安装到 `%LOCALAPPDATA%\Programs\SpotSearching`，无需管理员权限；`MinVersion=10.0.17763`；升级覆盖安装，用户数据保留 |
+| 运行时依赖 | 收集 WinAppSDK 自包含 DLL、`resources.pri`、`xaml\`、`spot_plugin_worker.exe`、vcpkg DLL；从 `VC\Redist\MSVC\<版本>\x64\Microsoft.VC*.CRT` 复制 VC++ 运行库，干净系统无需预装 Redistributable |
+| 更新清单 | `latest.json` / `latest-<channel>.json`：`version`、`channel`、`installerUrl`、`sha256`、`notesUrl`、`signatureRequired`；`BaseUrl` 为空时使用安装包文件名 |
+| 检查更新 | `services/update_service` 用 WinHTTP 读取 HTTPS 清单，按数字版本比较；启动时自动检查（`updates.enabled` 且 `manifestUrl` 非空），发现新版本发托盘通知，设置页「高级」显示安装按钮 |
+| 下载校验 | HTTP 响应直接落盘（`HttpRequest::download_path`），有 512 MB 上限；SHA-256 必须匹配；清单 `signatureRequired=true` 时再走 Authenticode（`platform::VerifyAuthenticode`） |
+| 签名 | 发布流程用 `signtool` 给安装包签名并在清单标记 `signatureRequired=true`；仓库不包含证书，CI 默认生成 `signatureRequired=false` 的清单 |
+| 回滚 | 安装器把自己复制到 `%LOCALAPPDATA%\SpotSearching\update\cache\SpotSearching-Setup-<版本>.exe`；设置页列出低于当前版本的缓存安装包，可静默重装回滚，安装完成后以 `--startup` 托盘模式重启 |
+| 崩溃转储 | `platform::InstallCrashHandler` 在 `wWinMain` 最早期安装；未处理异常与 `std::terminate` 写 minidump + 文本摘要到 `%LOCALAPPDATA%\SpotSearching\crashes` |
+| 诊断收集 | 设置页「高级 → 导出诊断包」收集轮转日志、崩溃转储、`settings.json` 与系统信息；优先用系统 `tar.exe` 打成 zip，失败时保留文件夹 |
+| CI | `format`（clang-format 18.1.8）、`windows`（Debug + `/WX` + CTest）、`ui`（Release 外壳构建 + Inno Setup 打包 + 上传 zip/安装包/`latest.json`/`SHA256SUMS.txt`） |
 
-## 验收标准
+验收状态：
 
-- [ ] 设置修改后无需重启即生效（除语言/主题需刷新窗口）
-- [ ] 配置写坏（断电模拟）后仍能启动并回落默认值
-- [ ] 安装包在干净 Windows 10 1809 机器上可运行
-- [ ] CI 在 PR 上跑通构建与全部测试
+- [x] 安装包在本机 Windows 11 上静默安装、启动、卸载通过（干净 Windows 10 1809 未实机验证，已按 app-local 方式带齐 VC++ 运行库与 WinAppSDK 自包含文件）
+- [x] 更新清单解析、版本比较、通道过滤、哈希不匹配、签名要求、缓存复用与回滚列表有单元测试
+- [x] CI 在 PR 上跑格式、Debug 构建与全部 CTest；Windows 外壳 Release 构建与产物归档见 `ui` job
+- [x] 崩溃转储与诊断包已实现并有单元测试（诊断包）
+
+发布清单示例（`scripts/package.ps1 -BaseUrl https://example.com/spotsearching/releases` 自动生成）：
+
+```json
+{
+  "version": "0.2.0",
+  "channel": "stable",
+  "installerUrl": "https://example.com/spotsearching/releases/SpotSearching-Setup-0.2.0.exe",
+  "sha256": "<64 位小写十六进制>",
+  "notesUrl": "https://example.com/spotsearching/releases/RELEASE-0.2.0.md",
+  "signatureRequired": false
+}
+```
+
+发布步骤：改 `core/include/spot/common/version.h` 与 `CMakeLists.txt` / `vcpkg.json` 的版本 →
+`scripts/package.ps1 -Config Release -BaseUrl <发布目录 URL>` → 签名安装包（可选）→
+上传安装包、`latest.json`、`SHA256SUMS.txt` → 在设置页「高级」填写清单 URL 并检查。

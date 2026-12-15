@@ -90,6 +90,14 @@ typedef struct spot_config {
     /* F27 插件：已启用的插件 id 列表；默认空（所有插件默认不启用）。 */
     char** plugin_enabled_ids; /* 由本对象持有 */
     size_t plugin_enabled_count;
+
+    /*
+     * F28 更新：默认开启检查，但清单地址为空时不发起任何网络请求。
+     * channel 只用于过滤清单里的发布通道（"stable" / "beta"）。
+     */
+    int update_enabled;
+    char update_channel[SPOT_CONFIG_KEY_MAX];
+    char update_manifest_url[SPOT_CONFIG_URL_MAX];
 } spot_config;
 
 spot_config* spot_config_create_default(void);

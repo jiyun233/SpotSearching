@@ -18,6 +18,8 @@ struct AppPaths {
     std::filesystem::path log_dir;
     std::filesystem::path model_dir;
     std::filesystem::path plugin_dir;
+    std::filesystem::path crash_dir;
+    std::filesystem::path update_dir;
 
     /* 失败时抛出 std::runtime_error（仅初始化阶段允许异常）。 */
     static AppPaths Resolve();
@@ -29,6 +31,7 @@ struct AppPaths {
     std::filesystem::path FileIndexFile() const;
     std::filesystem::path FileIndexStateFile() const;
     std::filesystem::path VectorIndexFile() const;
+    std::filesystem::path DiagnosticsDir() const;
     static std::vector<std::filesystem::path> DefaultIndexDirectories();
     std::filesystem::path LogFile() const;
 

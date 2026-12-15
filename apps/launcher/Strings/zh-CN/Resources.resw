@@ -492,4 +492,82 @@
   <data name="Settings.AI.Provider.Remove" xml:space="preserve">
     <value>删除所选服务商</value>
   </data>
+  <data name="Settings.Update.Version" xml:space="preserve">
+    <value>当前版本：{0}</value>
+  </data>
+  <data name="Settings.Update.Hint" xml:space="preserve">
+    <value>通过 HTTPS 读取发布清单。安装包先校验 SHA-256；清单要求签名时还会校验 Authenticode 签名。更新只会在你确认后安装。</value>
+  </data>
+  <data name="Settings.Update.Enable" xml:space="preserve">
+    <value>启动时自动检查更新</value>
+  </data>
+  <data name="Settings.Update.Channel" xml:space="preserve">
+    <value>更新通道</value>
+  </data>
+  <data name="Settings.Update.Stable" xml:space="preserve">
+    <value>稳定版</value>
+  </data>
+  <data name="Settings.Update.Beta" xml:space="preserve">
+    <value>测试版</value>
+  </data>
+  <data name="Settings.Update.Manifest" xml:space="preserve">
+    <value>发布清单地址（HTTPS；留空则不检查更新）</value>
+  </data>
+  <data name="Settings.Update.SaveAndCheck" xml:space="preserve">
+    <value>保存更新设置并检查</value>
+  </data>
+  <data name="Settings.Update.Checking" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="Settings.Update.UpToDate" xml:space="preserve">
+    <value>当前已是最新版本。</value>
+  </data>
+  <data name="Settings.Update.NotConfigured" xml:space="preserve">
+    <value>请先设置发布清单地址。</value>
+  </data>
+  <data name="Settings.Update.Available" xml:space="preserve">
+    <value>发现新版本 {0}。</value>
+  </data>
+  <data name="Settings.Update.Install" xml:space="preserve">
+    <value>下载并安装 {0}</value>
+  </data>
+  <data name="Settings.Update.Downloading" xml:space="preserve">
+    <value>正在下载并校验安装包…</value>
+  </data>
+  <data name="Settings.Update.InstallFailed" xml:space="preserve">
+    <value>无法启动安装程序，请查看日志。</value>
+  </data>
+  <data name="Settings.Update.Rollback.Title" xml:space="preserve">
+    <value>版本回滚</value>
+  </data>
+  <data name="Settings.Update.Rollback.Empty" xml:space="preserve">
+    <value>尚未缓存更早版本的安装包。</value>
+  </data>
+  <data name="Settings.Update.Rollback.Button" xml:space="preserve">
+    <value>回滚到所选版本</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Title" xml:space="preserve">
+    <value>诊断</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Hint" xml:space="preserve">
+    <value>把日志、崩溃转储、设置与系统信息收集为 zip 并打开所在目录。</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Export" xml:space="preserve">
+    <value>导出诊断包</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Busy" xml:space="preserve">
+    <value>正在收集日志与崩溃转储…</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Done" xml:space="preserve">
+    <value>诊断包已生成。</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Failed" xml:space="preserve">
+    <value>无法生成诊断包。</value>
+  </data>
+  <data name="Update.Notification.Title" xml:space="preserve">
+    <value>SpotSearching 更新</value>
+  </data>
+  <data name="Update.Notification.Text" xml:space="preserve">
+    <value>发现新版本 {0}。打开「设置 → 高级」即可安装。</value>
+  </data>
 </root>

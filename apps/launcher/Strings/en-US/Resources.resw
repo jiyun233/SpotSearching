@@ -492,4 +492,82 @@
   <data name="Settings.AI.Provider.Remove" xml:space="preserve">
     <value>Remove the selected provider</value>
   </data>
+  <data name="Settings.Update.Version" xml:space="preserve">
+    <value>Current version: {0}</value>
+  </data>
+  <data name="Settings.Update.Hint" xml:space="preserve">
+    <value>Checks a release manifest over HTTPS. The installer is verified by SHA-256 and, when the manifest requires it, by its Authenticode signature. Updates are never installed without your confirmation.</value>
+  </data>
+  <data name="Settings.Update.Enable" xml:space="preserve">
+    <value>Check for updates automatically at startup</value>
+  </data>
+  <data name="Settings.Update.Channel" xml:space="preserve">
+    <value>Update channel</value>
+  </data>
+  <data name="Settings.Update.Stable" xml:space="preserve">
+    <value>Stable</value>
+  </data>
+  <data name="Settings.Update.Beta" xml:space="preserve">
+    <value>Beta</value>
+  </data>
+  <data name="Settings.Update.Manifest" xml:space="preserve">
+    <value>Release manifest URL (HTTPS; leave empty to disable checks)</value>
+  </data>
+  <data name="Settings.Update.SaveAndCheck" xml:space="preserve">
+    <value>Save update settings and check</value>
+  </data>
+  <data name="Settings.Update.Checking" xml:space="preserve">
+    <value>Checking for updates…</value>
+  </data>
+  <data name="Settings.Update.UpToDate" xml:space="preserve">
+    <value>You are up to date.</value>
+  </data>
+  <data name="Settings.Update.NotConfigured" xml:space="preserve">
+    <value>Set a release manifest URL to check for updates.</value>
+  </data>
+  <data name="Settings.Update.Available" xml:space="preserve">
+    <value>Version {0} is available.</value>
+  </data>
+  <data name="Settings.Update.Install" xml:space="preserve">
+    <value>Download and install {0}</value>
+  </data>
+  <data name="Settings.Update.Downloading" xml:space="preserve">
+    <value>Downloading and verifying the installer…</value>
+  </data>
+  <data name="Settings.Update.InstallFailed" xml:space="preserve">
+    <value>Could not start the installer. See the log for details.</value>
+  </data>
+  <data name="Settings.Update.Rollback.Title" xml:space="preserve">
+    <value>Rollback</value>
+  </data>
+  <data name="Settings.Update.Rollback.Empty" xml:space="preserve">
+    <value>No earlier installer is cached yet.</value>
+  </data>
+  <data name="Settings.Update.Rollback.Button" xml:space="preserve">
+    <value>Roll back to the selected version</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Title" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Hint" xml:space="preserve">
+    <value>Collects logs, crash dumps, settings and system information into a zip file and opens its folder.</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Export" xml:space="preserve">
+    <value>Export diagnostics bundle</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Busy" xml:space="preserve">
+    <value>Collecting logs and crash dumps…</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Done" xml:space="preserve">
+    <value>Diagnostics bundle created.</value>
+  </data>
+  <data name="Settings.Advanced.Diagnostics.Failed" xml:space="preserve">
+    <value>Could not create the diagnostics bundle.</value>
+  </data>
+  <data name="Update.Notification.Title" xml:space="preserve">
+    <value>SpotSearching update</value>
+  </data>
+  <data name="Update.Notification.Text" xml:space="preserve">
+    <value>Version {0} is available. Open Settings → Advanced to install.</value>
+  </data>
 </root>

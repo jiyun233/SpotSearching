@@ -29,6 +29,7 @@
 #include "spot/services/plugin_host.h"
 #include "spot/services/search_coordinator.h"
 #include "spot/services/semantic_search.h"
+#include "spot/services/update_service.h"
 #include "spot/services/web_search.h"
 #include "spot/services/windows_search_source.h"
 #include "spot/ui/launcher_view_model.h"
@@ -44,12 +45,19 @@ namespace SpotSearching {
 
 enum class LanguageChoice { System, English, Chinese };
 
+struct UpdateSettings {
+    bool enabled = true;
+    std::string channel = "stable";
+    std::string manifest_url;
+};
+
 struct InterfaceSettings {
     std::optional<LanguageChoice> language;
     std::optional<ThemeChoice> theme;
     std::optional<bool> reduce_motion;
     std::optional<spot::services::SearchPreferences> search;
     std::optional<bool> windows_search;
+    std::optional<UpdateSettings> update;
 };
 
 /* AI 设置的一次变更；未设置的字段保持不变。 */
@@ -126,6 +134,18 @@ class AppServices {
     spot::services::SemanticSearchService* semantic() noexcept {
         return semantic_.get();
     }
+    std::shared_ptr<spot::services::UpdateService> updates() const noexcept {
+        return updates_;
+    }
+
+    /* 后台操作在每次切回 UI 线程后用它确认服务容器仍然存活。 */
+    std::shared_ptr<std::atomic<bool>> alive_token() const noexcept {
+        return service_alive_;
+    }
+
+    /* 自动检查发现的新版本；UI 只读展示，安装由用户显式触发。 */
+    void SetAvailableUpdate(std::optional<spot::services::UpdateRelease> release);
+    std::optional<spot::services::UpdateRelease> available_update() const;
 
     /* F27 插件列表与扫描（空目录时不创建宿主、不加载任何 DLL）。 */
     std::vector<spot::services::PluginDescriptor> DiscoveredPlugins() const;
@@ -145,6 +165,10 @@ class AppServices {
      * 解析失败或注册被占用时返回 false，配置保持不变。
      */
     bool ApplyHotkey(std::wstring_view text);
+
+    /* 从设置页等位置请求正常退出（托盘、窗口、查询缓存都走 App::ExitApp）。 */
+    void SetExitHandler(std::function<void()> handler);
+    void RequestExit();
 
     /* 当前主题（来自配置，未知值按「跟随系统」处理）。 */
     ThemeChoice theme() const noexcept;
@@ -198,6 +222,10 @@ class AppServices {
     std::shared_ptr<spot::interop::CancelSource> content_sync_cancel_;
     std::shared_ptr<spot::platform::HttpClient> http_;
     std::shared_ptr<spot::platform::CredentialStore> credentials_;
+    std::shared_ptr<spot::services::UpdateService> updates_;
+    std::shared_ptr<std::atomic<bool>> service_alive_;
+    mutable std::mutex update_mutex_;
+    std::optional<spot::services::UpdateRelease> available_update_;
     std::mutex app_catalog_mutex_;
     std::shared_ptr<const std::vector<spot::services::DiscoveredApp>> app_catalog_;
     std::shared_ptr<spot::interop::ThreadPool> pool_;
@@ -206,6 +234,7 @@ class AppServices {
     std::jthread app_index_worker_;
     std::function<void()> theme_changed_;
     std::function<void()> language_changed_;
+    std::function<void()> exit_handler_;
     bool settings_saving_ = false;
     /* 声明在最后：析构时最先停止托盘消息线程，避免回调再触碰已销毁的服务。 */
     spot::platform::ShellEvents shell_events_;

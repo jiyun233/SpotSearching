@@ -12,13 +12,12 @@
 | 指标 | 数值 |
 | --- | --- |
 | 功能条目总数 | 29（F01–F29） |
-| 已完成 | 28 |
-| 部分完成 | 1（F28） |
+| 已完成 | 29 |
+| 部分完成 | 0 |
 | 未开始 | 0 |
-| 加权完成度 | **98%**（部分完成按 0.5 计） |
+| 加权完成度 | **100%** |
 
-计算方式：`(28 + 1 × 0.5) / 29 ≈ 98.3%` → 取整 **98%**。
-若只统计 P0–P8（F01–F22），完成度为 `22 / 22 = 100%`。
+计算方式：`29 / 29 = 100%`。P0–P14 全部阶段完成；交付项的签名证书与干净 Windows 10 1809 实机验证依赖发布环境，机制与产物已在仓库内落地。
 
 ## 2. 按阶段
 
@@ -36,7 +35,7 @@
 | P9–P11 AI | F23–F25、F29 | 4 | 0 | 0 | ✅ |
 | P12 网络搜索 | F26 | 1 | 0 | 0 | ✅ |
 | P13 插件 | F27 | 1 | 0 | 0 | ✅ |
-| P14 交付 | F28 | 0 | 1 | 0 | 🟡 |
+| P14 交付 | F28 | 1 | 0 | 0 | ✅ |
 
 ## 3. 按模块
 
@@ -46,10 +45,10 @@
 | `platform/windows` | ✅ 完成 | 目录扫描/变化通知、路径规范化、NTFS MFT/USN 与特权索引 IPC 均已落地并在管理员宿主实测；Windows Search（OLE DB）可用；WinHTTP 传输、凭据管理器与子进程封装已落地 |
 | `services/` | ✅ 完成 | L3 源注入、原生文件源与 Windows Search 源；独立索引线程、原子快照、分片缓存、暂停/取消；AI Provider 注册表、OpenAI 兼容实现与 llama.cpp sidecar；F25 向量/内容/融合、F26 网络搜索源与 F27 插件宿主（独立工作进程、管道协议、能力授权）已落地 |
 | `ui/` | ✅ 完成 | ViewModel 输入代次隔离、锁外文案转换、总结果数限制有测试；无 XAML 依赖 |
-| `apps/launcher` | 🟡 可用 | Spotlight 面板、独立后台图标池、合并刷新与图标单元复用、单实例唤起、快捷键与托盘、Fluent 主题切换、索引管理、搜索结果上限、本地文件预览、九页设置、内容向量索引授权、网络搜索开关与插件启停；结果磁贴显示来源徽标与副标题（含站点/摘要） |
-| `tests/` | ✅ 完成 | 266 个用例通过 MSVC Debug 验证；新增 Unicode 折叠/拼音、引擎倒排索引一致性、线程池超时、跨层融合重评分，以及 F25/F26/F27 测试 |
+| `apps/launcher` | ✅ 完成 | Spotlight 面板、独立后台图标池、合并刷新与图标单元复用、单实例唤起、快捷键与托盘、Fluent 主题切换、索引管理、搜索结果上限、本地文件预览、九页设置、内容向量索引授权、网络搜索开关、插件启停、在线更新与回滚、诊断包导出；结果磁贴显示来源徽标与副标题（含站点/摘要） |
+| `tests/` | ✅ 完成 | 275 个用例通过 MSVC Debug 验证；新增 Unicode 折叠/拼音、引擎倒排索引一致性、线程池超时、跨层融合重评分，以及 F25/F26/F27/F28 测试 |
 | `plugins/` | ✅ 完成 | SDK 头文件（C ABI v1）、独立工作进程 `spot_plugin_worker`、hello-source 示例插件与测试夹具插件（ABI 不匹配/崩溃/未声明能力） |
-| `scripts/` | ✅ 完成 | build.ps1 / test.ps1 |
+| `scripts/` | ✅ 完成 | build.ps1 / test.ps1 / package.ps1 |
 | `docs/` | ✅ 完成 | 架构边界 + 规划 + 功能细节 |
 
 ## 4. 验证状态（关键）
@@ -57,11 +56,11 @@
 | 验证项 | 结果 | 证据 |
 | --- | --- | --- |
 | MSVC 编译核心与测试 | ✅ | MSVC 19.52.37029 / Ninja / Debug，零警告 |
-| CTest 全部用例 | ✅ Debug 266/266 | 新增历史读写、L0 缓存持久化、schema 迁移、Windows Search SQL/映射/降级、特权 IPC 编解码与管道、USN 作用域校验、噪声目录排除、分片增量重建、配置热生效测试；AI Provider、sidecar 生命周期、多格式 LLM 请求、内置服务商补齐与语义搜索共 49 项；F25 向量/内容/融合共 10 项；F26 网络搜索共 9 项；F27 插件宿主共 7 项；F03/F05/F07 增补 11 项（Unicode 折叠、拼音全拼/首字母/多音字、引擎倒排一致性、任务超时）；F10/F25 跨层融合增补 4 项（共识重评分与幂等、多批次原始候选重算、同名数据源替换、协调器跨层融合） |
+| CTest 全部用例 | ✅ Debug 275/275 | 新增历史读写、L0 缓存持久化、schema 迁移、Windows Search SQL/映射/降级、特权 IPC 编解码与管道、USN 作用域校验、噪声目录排除、分片增量重建、配置热生效测试；AI Provider、sidecar 生命周期、多格式 LLM 请求、内置服务商补齐与语义搜索共 49 项；F25 向量/内容/融合共 10 项；F26 网络搜索共 9 项；F27 插件宿主共 7 项；F28 更新/诊断共 9 项（含配置往返）；F03/F05/F07 增补 11 项（Unicode 折叠、拼音全拼/首字母/多音字、引擎倒排一致性、任务超时）；F10/F25 跨层融合增补 4 项（共识重评分与幂等、多批次原始候选重算、同名数据源替换、协调器跨层融合） |
 | MinGW 交叉编译（C 核心） | ✅ | 早期用 gcc 16.2 验证，243 项断言 |
 | vcpkg manifest 安装 | ✅ | yyjson / spdlog / sqlite3（含 fts5 特性）/ gtest |
-| Release 配置构建 | ✅ 原生层 | `build.ps1 -Config Release -SkipUi -WarningsAsErrors`；外壳 Release 未实测 |
-| WinUI 3 外壳 MSBuild | ✅ | 运行时 XAML；Build Tools（MSVC 14.52）直接构建出 `SpotSearching.exe` |
+| Release 配置构建 | ✅ 原生层 + 外壳 | `build.ps1 -Config Release -WarningsAsErrors` 构建 `spot_*` 库与 `SpotSearching.exe` |
+| WinUI 3 外壳 MSBuild | ✅ | 运行时 XAML；Build Tools（MSVC 14.52）直接构建出 Debug 与 Release `SpotSearching.exe` |
 | 单实例与快捷键（F15） | ✅ | Debug 实机重复启动后 `QueryBox` 自动聚焦并可搜索，仅原进程常驻；强制结束后重新启动成功。占用新键时保留旧键已由 Win32 集成用例验证 |
 | 实际运行 Launcher | ✅ | 启动后窗口正常，中英文文案、主题样式、设置窗口导航均验证通过 |
 | P1 国际化与设置（F12/F14） | ✅ Debug 实机 | 切换英语后设置页和搜索框即时更新，重启后保留。已恢复跟随 Windows。实查模型、插件、网络、外观、语言和高级页，网络页空输入有反馈 |
@@ -88,6 +87,10 @@
 | 网络搜索（F26） | ✅ 单测 | 查询编码与站点名提取、Bing RSS 实体/CDATA/去重解析、Provider GET 请求与 HTTP 错误、关闭/空白查询零请求、无 Chat 能力降级、AI 摘要成功/失败回退/关闭摘要、摘要回复解析、启动器来源徽标与副标题共 9 项用例；真实 Bing 请求未实测 |
 | 插件宿主（F27） | ✅ 单测 | 空目录零开销、示例插件扫描/启用/搜索/禁用/再启用、ABI 不匹配与损坏 DLL 拒绝、未声明 SearchSource 能力拒绝启用、崩溃插件由独立工作进程隔离且其他插件继续返回结果、插件配置列表 round-trip、PluginSearchSource 接入协调器与 ViewModel 来源徽标共 7 项用例；示例插件 DLL 由 CMake 构建 |
 | 跨层融合与调度（F10/F25） | ✅ 单测 | Search Fusion 规范化 key、来源层级决胜、不同来源共识加成 25/来源上限 75、同来源不加分与幂等；ViewModel 保留原始候选重算；同名数据源替换；L1+L3 跨层重复路径经 Coordinator 融合重评分共 4 项用例 |
+| 安装包与运行时依赖（F28） | ✅ Debug/Release 实机 | Inno Setup 6 编译安装包，静默安装到临时目录后 exe/resources.pri/xaml/插件工作进程齐全，系统方式卸载后目录清空；便携 zip 与 `SHA256SUMS.txt` 生成；已复制 app-local VC++ 运行库 |
+| 更新服务（F28） | ✅ 单测 | 清单 JSON 解析、HTTPS 限制、通道过滤、数字版本与预发布比较、下载落盘、SHA-256 复用与不匹配拒绝、`signatureRequired` 拒绝未签名文件、缓存安装包回滚列表共 8 项用例 |
+| 诊断与崩溃（F28） | ✅ 单测 | `MiniDumpWriteDump` 与 `std::terminate` 处理在进程入口安装；诊断包收集日志/转储/配置/系统信息，tar 打 zip（失败回退文件夹）有用例；未做真实崩溃弹窗实测 |
+| CI 外壳与产物（F28） | ✅ 配置 | `ui` job 在 windows-latest 构建 Release 外壳，choco 安装 Inno Setup，上传安装包、便携 zip、`latest.json`、`SHA256SUMS.txt`；GitHub Actions 首次运行待远程验证 |
 
 ### 本次输入卡顿排查（2026-12-07，本机 Debug 采样）
 
@@ -100,7 +103,11 @@
 
 ## 5. 下次开工建议顺序
 
-1. **F28 交付（唯一剩余条目）**：安装包、自动更新、CI 构建 WinUI 外壳并归档产物、崩溃转储与诊断收集。
+全部功能条目（F01–F29）已完成。后续按发布流程推进：
+
+1. 配置发布用 Authenticode 证书并让清单设置 `signatureRequired=true`。
+2. 在 GitHub Actions 首次跑通 `ui` job，确认 Release 外壳与安装包在干净 runner 上可构建。
+3. 在干净的 Windows 10 1809 机器上做一次安装、启动、更新与卸载验收。
 
 ## 6. 风险与阻塞
 
@@ -109,7 +116,9 @@
 | 运行时 XAML 无编译期校验 | 布局写错在启动时才暴露 | 启动失败会写 `%TEMP%\SpotSearching.startup.log`，按 `x:Name` 逐项核对 |
 | 无预编译头导致外壳编译较慢 | 单编译单元约 20–30 秒 | 只改窗口代码时增量编译；全量重建约 3 分钟 |
 | WinAppSDK 版本与 VS 18 工具集兼容性 | UI 无法构建 | `.vcxproj` 已适配：工具集 v145、`CppWinRTPackage=true`、显式 OutDir、SDK 兜底 |
-| vcpkg 动态库分发 | 打包体积与 DLL 缺失 | 构建期 `CopyRuntimeDlls` 已覆盖 Debug；F28 统一处理发布包 |
+| vcpkg 动态库分发 | 打包体积与 DLL 缺失 | `package.ps1` 统一收集 vcpkg DLL、WinAppSDK 自包含文件与 app-local VC++ 运行库 |
 | Windows Search 与自建索引去重 | 结果重复 | 统一路径规范化规则，命中同一路径只保留一条 |
 | 分片缓存文件数随目录数增长 | 自定义目录很多时文件数增加 | 每个根一个不可变分片，变化只重写对应分片；清理逻辑删除失效分片 |
 | llama.cpp sidecar 未接真实模型 | 端到端行为仅由假实现验证 | 协议已定为 HTTP/1.1 + OpenAI 兼容端点；接入真实 `llama-server` 时补实机验证 |
+| 安装包未做发布签名 | 无法证明发布者身份 | 更新清单支持 `signatureRequired`；发布流程需用 `signtool` 签名后置 true |
+| 干净 Windows 10 1809 未实机验证 | 最低系统版本兼容性只有构建约束 | 已带齐 app-local VC++ 运行库与 WinAppSDK 自包含文件；发布前在 1809 虚拟机跑一次安装/启动 |

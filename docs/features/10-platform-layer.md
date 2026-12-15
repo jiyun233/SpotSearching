@@ -20,7 +20,10 @@
 ├─ cache\
 ├─ logs\spotsearching.log
 ├─ models\                     （F24 使用）
-└─ plugins\                    （F27 使用）
+├─ plugins\                    （F27 使用）
+├─ crashes\                    （F28 崩溃转储）
+├─ update\cache\               （F28 更新缓存与回滚安装包）
+└─ diagnostics\                （F28 诊断包）
 ```
 
 - `Resolve()` 用 `SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE)`。

@@ -19,7 +19,7 @@
 - [x] `scripts/run.ps1` + CLion 运行按钮（`.idea/runConfigurations`：Run / Build / Test）
 - [x] MSVC 2026 / Windows SDK 26100 实机编译通过
 - [x] MSBuild 构建 WinUI 外壳（运行时 XAML：Build Tools 直接构建，无需完整 VS IDE）
-- [ ] CI 流水线（并入 F28）
+- [x] CI 流水线（并入 F28）
 
 细节：[01-build-system.md](../features/01-build-system.md)
 
@@ -124,7 +124,7 @@
 ## P1 · 平台与界面
 
 ### F11 平台层 `[x]`
-- [x] `AppPaths`：`%LOCALAPPDATA%\SpotSearching\{config,data,cache,logs,models,plugins}`
+- [x] `AppPaths`：`%LOCALAPPDATA%\SpotSearching\{config,data,cache,logs,models,plugins,crashes,update}`
 - [x] UTF-8 ↔ UTF-16 转换（唯一转换点）
 - [x] 日志：spdlog 轮转（5MB×3）+ core sink 桥接
 - [x] `OpenWithShell`（ShellExecuteW）
@@ -346,11 +346,11 @@ AI Provider、网络聚合来源和插件启停分别由 F23、F26、F27 跟踪�
 
 ## P14 · 交付
 
-### F28 打包、更新与 CI `[~]`
-- [ ] 安装包方案（MSIX 受限，需评估 unpackaged 安装器）
-- [ ] 自动更新机制（渠道、签名、回滚）
+### F28 打包、更新与 CI `[x]`
+- [x] 安装包方案（Inno Setup，unpackaged 按用户安装到 `%LOCALAPPDATA%\Programs`，无需管理员权限）
+- [x] 自动更新机制（HTTPS 清单 + 通道过滤 + SHA-256 / Authenticode 校验 + 缓存安装包回滚）
 - [x] CI 已配置 clang-format、MSVC 原生层编译和 CTest
-- [ ] CI 构建 WinUI 外壳并归档可运行产物
-- [ ] 崩溃转储与诊断日志收集
+- [x] CI 构建 WinUI 外壳（Release）并归档可运行产物（安装包、便携 zip、`latest.json`、`SHA256SUMS.txt`）
+- [x] 崩溃转储（minidump + 文本摘要）与诊断日志打包入口
 
 细节：[17-delivery-and-settings.md](../features/17-delivery-and-settings.md)

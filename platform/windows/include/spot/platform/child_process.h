@@ -42,6 +42,10 @@ class ChildProcess {
 /* 启动失败返回 nullptr，并通过 status 输出原因（NOT_FOUND / IO / INVALID_ARGUMENT）。 */
 std::unique_ptr<ChildProcess> StartChildProcess(const ChildProcessOptions& options, spot_status& status);
 
+/* 启动后立即脱离调用方的进程（安装器等）：不等待、不在析构时终止。 */
+bool StartDetachedProcess(const std::filesystem::path& executable, const std::vector<std::string>& arguments,
+                          std::string* error = nullptr);
+
 /* 绑定 127.0.0.1:0 取一个空闲端口后立即释放；失败返回 0。端口在释放后可能被抢占。 */
 std::uint16_t PickFreeLoopbackPort();
 

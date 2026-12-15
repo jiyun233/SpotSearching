@@ -13,6 +13,8 @@ add_library(spot_platform STATIC
     src/http_client.cpp
     src/credential_store.cpp
     src/child_process.cpp
+    src/crypto.cpp
+    src/diagnostics.cpp
 )
 
 # 头文件不编译，仅登记进 target 供 IDE 归属
@@ -29,13 +31,15 @@ target_sources(spot_platform PRIVATE
     include/spot/platform/http_client.h
     include/spot/platform/credential_store.h
     include/spot/platform/child_process.h
+    include/spot/platform/crypto.h
+    include/spot/platform/diagnostics.h
 )
 
 target_include_directories(spot_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 target_link_libraries(spot_platform
     PUBLIC spot_core_cpp
-    PRIVATE spdlog::spdlog shell32 ole32 oleaut32 oledb user32 advapi32 winhttp ws2_32
+    PRIVATE spdlog::spdlog shell32 ole32 oleaut32 oledb user32 advapi32 winhttp ws2_32 bcrypt wintrust dbghelp
 )
 
 target_compile_definitions(spot_platform PRIVATE

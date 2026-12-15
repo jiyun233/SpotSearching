@@ -156,6 +156,10 @@ void App::OpenSettings() {
 }
 
 void App::ExitApp() {
+    if (exiting_) {
+        return;
+    }
+    exiting_ = true;
     contrast_changed_.revoke();
     animations_changed_.revoke();
     ::SpotSearching::AppServices::Instance().shell_events().Stop();
@@ -166,6 +170,41 @@ void App::ExitApp() {
     if (auto app = Application::Current()) {
         app.Exit();
     }
+}
+
+winrt::fire_and_forget App::CheckForUpdates() {
+    auto lifetime = get_strong();
+    auto& services = ::SpotSearching::AppServices::Instance();
+    const auto& config = services.configuration().config();
+    if (config.update_enabled == 0 || config.update_manifest_url[0] == '\0' || !services.updates()) {
+        co_return;
+    }
+
+    const std::string url = config.update_manifest_url;
+    const std::string channel = config.update_channel;
+    auto updates = services.updates();
+    const auto alive = services.alive_token();
+    const apartment_context ui;
+    co_await resume_background();
+    auto result = updates->CheckForUpdate(url, channel);
+    co_await ui;
+    if (exiting_ || !alive->load(std::memory_order_acquire)) {
+        co_return;
+    }
+    if (result.status != SPOT_OK) {
+        SPOT_LOG_WARN("自动检查更新失败：%s", result.error.c_str());
+        co_return;
+    }
+    if (!result.available) {
+        co_return;
+    }
+
+    services.SetAvailableUpdate(result.release);
+    SPOT_LOG_INFO("发现新版本 %s（通道 %s）", result.release.version.c_str(), result.release.channel.c_str());
+    const auto& strings = services.strings();
+    const std::wstring version = spot::platform::FromUtf8(result.release.version);
+    services.shell_events().ShowNotification(strings.Get(L"Update.Notification.Title"),
+                                             strings.Format(L"Update.Notification.Text", {version}));
 }
 
 void App::OnLaunched(LaunchActivatedEventArgs const&) {
@@ -189,8 +228,15 @@ void App::OnLaunched(LaunchActivatedEventArgs const&) {
             }
         });
 
+        services.SetExitHandler([weak_self] {
+            if (auto self = weak_self.get()) {
+                self->ExitApp();
+            }
+        });
+
         launcher_ = winrt::make_self<::SpotSearching::LauncherWindow>();
         StartShellEvents();
+        CheckForUpdates();
         try {
             using namespace Windows::UI::ViewManagement;
             const auto queue = launcher_->window().DispatcherQueue();

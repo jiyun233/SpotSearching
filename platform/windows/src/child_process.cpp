@@ -172,6 +172,37 @@ std::unique_ptr<ChildProcess> StartChildProcess(const ChildProcessOptions& optio
     return std::make_unique<Win32ChildProcess>(information.hProcess);
 }
 
+bool StartDetachedProcess(const std::filesystem::path& executable, const std::vector<std::string>& arguments,
+                          std::string* error) {
+    if (executable.empty()) {
+        if (error != nullptr) {
+            *error = "可执行文件为空";
+        }
+        return false;
+    }
+
+    std::wstring command_line;
+    AppendQuoted(command_line, executable.wstring());
+    for (const std::string& argument : arguments) {
+        command_line += L' ';
+        AppendQuoted(command_line, FromUtf8(argument));
+    }
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION information{};
+    if (CreateProcessW(executable.c_str(), command_line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                       nullptr, &startup, &information) == FALSE) {
+        if (error != nullptr) {
+            *error = "启动进程失败（Win32 " + std::to_string(GetLastError()) + "）";
+        }
+        return false;
+    }
+    CloseHandle(information.hThread);
+    CloseHandle(information.hProcess);
+    return true;
+}
+
 std::uint16_t PickFreeLoopbackPort() {
     static const WinsockGuard guard;
 

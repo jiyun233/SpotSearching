@@ -1,6 +1,11 @@
 #include "shell_common.h"
 
+#include <string>
+
 #include "App.h"
+#include "spot/common/version.h"
+#include "spot/platform/diagnostics.h"
+#include "spot/platform/paths.h"
 #include "spot/platform/shell.h"
 #include "spot/platform/shell_events.h"
 
@@ -9,6 +14,14 @@
  * 没有 XAML 代码生成，所以入口由本文件提供（原 App.g.cpp 里的 wWinMain）。
  */
 int __stdcall wWinMain(HINSTANCE, HINSTANCE, PWSTR arguments, int) {
+    /* 崩溃处理要在任何可能失败的初始化之前装好。 */
+    try {
+        const auto paths = spot::platform::AppPaths::Resolve();
+        spot::platform::InstallCrashHandler(paths, SPOT_VERSION_STRING);
+    } catch (...) {
+        OutputDebugStringW(L"SpotSearching: crash handler unavailable.\n");
+    }
+
     const bool startup = arguments && arguments == spot::platform::kStartupArgument;
     const HANDLE mutex = CreateMutexW(nullptr, FALSE, L"SpotSearching.Launcher.SingleInstance");
     const DWORD mutex_status = GetLastError();

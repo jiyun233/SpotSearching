@@ -120,6 +120,8 @@ spot_config* spot_config_create_default(void) {
     config->ai_content_dir_count = 0;
     config->plugin_enabled_ids = NULL;
     config->plugin_enabled_count = 0;
+    config->update_enabled = 1;
+    copy_text(config->update_channel, sizeof(config->update_channel), "stable");
     return config;
 }
 
@@ -588,6 +590,13 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
         }
     }
 
+    node = yyjson_obj_get(root, "updates");
+    if (node != NULL && yyjson_is_obj(node)) {
+        config->update_enabled = json_bool_or(node, "enabled", config->update_enabled);
+        json_copy_str(node, "channel", config->update_channel, sizeof(config->update_channel));
+        json_copy_str(node, "manifestUrl", config->update_manifest_url, sizeof(config->update_manifest_url));
+    }
+
     yyjson_doc_free(doc);
 
     /* 字段越界一律钳制，避免损坏的配置文件让 UI 出现异常状态。 */
@@ -615,6 +624,7 @@ spot_status spot_config_load_json(spot_config* config, const char* utf8_path) {
     }
     config->enable_windows_search = config->enable_windows_search ? 1 : 0;
     config->enable_file_index = config->enable_file_index ? 1 : 0;
+    config->update_enabled = config->update_enabled ? 1 : 0;
 
     return SPOT_OK;
 }
@@ -726,6 +736,13 @@ spot_status spot_config_save_json(const spot_config* config, const char* utf8_pa
         for (i = 0; i < config->plugin_enabled_count; ++i) {
             yyjson_mut_arr_add_str(doc, enabled, config->plugin_enabled_ids[i]);
         }
+    }
+
+    {
+        yyjson_mut_val* updates = yyjson_mut_obj_add_obj(doc, root, "updates");
+        yyjson_mut_obj_add_bool(doc, updates, "enabled", config->update_enabled != 0);
+        yyjson_mut_obj_add_str(doc, updates, "channel", config->update_channel);
+        yyjson_mut_obj_add_str(doc, updates, "manifestUrl", config->update_manifest_url);
     }
 
     memset(&write_error, 0, sizeof(write_error));

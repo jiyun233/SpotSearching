@@ -63,6 +63,7 @@ if(WIN32)
         services/test_llm_semantic.cpp
         services/test_f25_embedding.cpp
         services/test_f26_web_search.cpp
+        services/test_f28_update.cpp
         services/test_plugin_host.cpp
         ui/test_launcher_view_model.cpp
     )

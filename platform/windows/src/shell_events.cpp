@@ -26,6 +26,7 @@ constexpr UINT kTrayCallbackMessage = WM_APP + 1;
 constexpr UINT kUpdateHotkeyMessage = WM_APP + 2;
 constexpr UINT kActivateLauncherMessage = WM_APP + 3;
 constexpr UINT kUpdateTrayTextMessage = WM_APP + 4;
+constexpr UINT kShowNotificationMessage = WM_APP + 5;
 constexpr UINT kTrayIconId = 1;
 constexpr wchar_t kWindowClassName[] = L"SpotSearching.ShellEvents.Window";
 
@@ -216,6 +217,8 @@ struct ShellEvents::Impl {
     bool UpdateHotkey(HotkeySpec hotkey);
     void UpdateTrayText(TrayText text);
     void ApplyTrayText();
+    void ShowNotification(std::wstring title, std::wstring text);
+    void ApplyNotification();
     void Stop();
 
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
@@ -231,6 +234,7 @@ struct ShellEvents::Impl {
     int hotkey_id_ = kFirstHotkeyId;
     TrayText text_;
     std::optional<TrayText> pending_text_;
+    std::optional<std::pair<std::wstring, std::wstring>> pending_notification_;
     Callback on_show_launcher_;
     Callback on_open_settings_;
     Callback on_exit_;
@@ -320,6 +324,35 @@ void ShellEvents::Impl::ApplyTrayText() {
         tooltip.uFlags = NIF_TIP | NIF_SHOWTIP;
         wcsncpy_s(tooltip.szTip, text_.tooltip.c_str(), _TRUNCATE);
         Shell_NotifyIconW(NIM_MODIFY, &tooltip);
+    }
+}
+
+void ShellEvents::Impl::ApplyNotification() {
+    std::pair<std::wstring, std::wstring> notification;
+    {
+        const std::lock_guard lock(mutex_);
+        if (!pending_notification_) {
+            return;
+        }
+        notification = std::move(*pending_notification_);
+        pending_notification_.reset();
+    }
+    if (tray_.hWnd == nullptr) {
+        return;
+    }
+    auto data = tray_;
+    data.uFlags = NIF_INFO;
+    wcsncpy_s(data.szInfoTitle, notification.first.c_str(), _TRUNCATE);
+    wcsncpy_s(data.szInfo, notification.second.c_str(), _TRUNCATE);
+    data.dwInfoFlags = NIIF_INFO;
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
+void ShellEvents::Impl::ShowNotification(std::wstring title, std::wstring text) {
+    const std::lock_guard lock(mutex_);
+    if (window_ != nullptr) {
+        pending_notification_ = std::make_pair(std::move(title), std::move(text));
+        PostMessageW(window_, kShowNotificationMessage, 0, 0);
     }
 }
 
@@ -477,6 +510,11 @@ LRESULT CALLBACK ShellEvents::Impl::WindowProc(HWND window, UINT message, WPARAM
             self->ApplyTrayText();
         }
         return 0;
+    case kShowNotificationMessage:
+        if (self != nullptr) {
+            self->ApplyNotification();
+        }
+        return 0;
     case kTrayCallbackMessage:
         if (self != nullptr) {
             switch (LOWORD(lparam)) {
@@ -546,6 +584,10 @@ bool ShellEvents::RequestLauncherActivation() {
 
 void ShellEvents::UpdateTrayText(TrayText text) {
     impl_->UpdateTrayText(std::move(text));
+}
+
+void ShellEvents::ShowNotification(std::wstring title, std::wstring text) {
+    impl_->ShowNotification(std::move(title), std::move(text));
 }
 
 bool ShellEvents::UpdateHotkey(HotkeySpec hotkey) {

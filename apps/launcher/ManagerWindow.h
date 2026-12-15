@@ -43,6 +43,11 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     winrt::fire_and_forget RefreshFolderContents(std::filesystem::path path, bool models,
                                                  winrt::Microsoft::UI::Xaml::Controls::TextBlock output);
     winrt::fire_and_forget OpenWebQuery(std::wstring query);
+    winrt::fire_and_forget CheckForUpdates(bool save_settings, bool enabled, std::string channel,
+                                           std::string manifest_url);
+    winrt::fire_and_forget InstallUpdate(spot::services::UpdateRelease release);
+    winrt::fire_and_forget RollbackTo(std::filesystem::path installer, std::wstring version);
+    winrt::fire_and_forget CreateDiagnostics();
 
     void ShowPage(std::wstring const& tag);
     void LoadGeneralPage();
@@ -118,6 +123,8 @@ struct ManagerWindow : winrt::implements<ManagerWindow, winrt::Windows::Foundati
     winrt::Microsoft::UI::Xaml::Controls::TextBox result_limit_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Button save_result_limit_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBlock search_feedback_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::TextBlock update_feedback_{nullptr};
+    bool update_busy_ = false;
     winrt::Microsoft::UI::Xaml::DispatcherTimer index_timer_{nullptr};
     std::vector<std::string> custom_directories_;
     bool saving_ = false;

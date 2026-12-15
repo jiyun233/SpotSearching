@@ -46,6 +46,9 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI:
     void ApplyThemeToWindows();
     void ApplyLanguageToWindows();
 
+    /* 启动后在后台检查更新；发现新版本时只发托盘通知，安装由用户在设置页确认。 */
+    winrt::fire_and_forget CheckForUpdates();
+
     winrt::Microsoft::UI::Xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider metadata_provider_{nullptr};
     winrt::com_ptr<::SpotSearching::LauncherWindow> launcher_;
     winrt::com_ptr<::SpotSearching::ManagerWindow> manager_;
@@ -54,6 +57,7 @@ struct App : winrt::Microsoft::UI::Xaml::ApplicationT<App, winrt::Microsoft::UI:
     winrt::Windows::UI::ViewManagement::UISettings ui_settings_{nullptr};
     winrt::Windows::UI::ViewManagement::IUISettings6::AnimationsEnabledChanged_revoker animations_changed_;
     bool startup_ = false;
+    bool exiting_ = false;
 };
 
 } // namespace winrt::SpotSearching::implementation

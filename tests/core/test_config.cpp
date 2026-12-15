@@ -87,6 +87,22 @@ TEST_F(ConfigTest, WebSearchSettingsRoundTrip) {
     spot_config_destroy(loaded);
 }
 
+TEST_F(ConfigTest, UpdateSettingsRoundTrip) {
+    config->update_enabled = 0;
+    std::snprintf(config->update_channel, sizeof(config->update_channel), "%s", "beta");
+    std::snprintf(config->update_manifest_url, sizeof(config->update_manifest_url), "%s",
+                  "https://example.com/spotsearching/latest.json");
+    ASSERT_EQ(spot_config_save_json(config, kTestFile), SPOT_OK);
+
+    spot_config* loaded = spot_config_create_default();
+    ASSERT_NE(loaded, nullptr);
+    ASSERT_EQ(spot_config_load_json(loaded, kTestFile), SPOT_OK);
+    EXPECT_EQ(loaded->update_enabled, 0);
+    EXPECT_STREQ(loaded->update_channel, "beta");
+    EXPECT_STREQ(loaded->update_manifest_url, "https://example.com/spotsearching/latest.json");
+    spot_config_destroy(loaded);
+}
+
 TEST_F(ConfigTest, ContentIndexSettingsRoundTripAndDirectoryRules) {
     config->ai_embeddings_enabled = 1;
     std::snprintf(config->ai_embedding_model, sizeof(config->ai_embedding_model), "%s", "custom-embed");
@@ -123,6 +139,9 @@ TEST_F(ConfigTest, LegacyConfigWithoutContentIndexDefaultsOff) {
     EXPECT_EQ(config->ai_web_search_enabled, 0);
     EXPECT_EQ(config->ai_web_search_summary, 1);
     EXPECT_EQ(config->plugin_enabled_count, 0u);
+    EXPECT_EQ(config->update_enabled, 1);
+    EXPECT_STREQ(config->update_channel, "stable");
+    EXPECT_STREQ(config->update_manifest_url, "");
 }
 
 TEST_F(ConfigTest, BuiltinSeededFlagRoundTripsAndDefaultsFalseWhenAbsent) {
