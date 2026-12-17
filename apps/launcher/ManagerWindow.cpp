@@ -828,7 +828,31 @@ void ManagerWindow::RenderFeaturePage() {
             const auto active = std::find(ids.begin(), ids.end(), std::string(config.ai_active_provider));
             configured.SelectedIndex(active == ids.end() ? 0 : static_cast<int>(std::distance(ids.begin(), active)));
         }
-        children.Append(configured);
+        Grid provider_row;
+        ColumnDefinition provider_column;
+        provider_column.Width(GridLength{1.0, GridUnitType::Star});
+        provider_row.ColumnDefinitions().Append(provider_column);
+        ColumnDefinition action_column;
+        action_column.Width(GridLength{0.0, GridUnitType::Auto});
+        provider_row.ColumnDefinitions().Append(action_column);
+        provider_row.ColumnSpacing(8.0);
+        provider_row.Children().Append(configured);
+        Grid::SetColumn(configured, 0);
+        Button remove_provider;
+        remove_provider.Content(box_value(strings.Get(L"Settings.AI.Provider.Remove")));
+        remove_provider.Click([weak_ai, configured, ids](auto&&, auto&&) {
+            const auto self = weak_ai.get();
+            const int index = configured.SelectedIndex();
+            if (!self || self->saving_ || index < 0 || static_cast<std::size_t>(index) >= ids.size()) {
+                return;
+            }
+            AiSettings changes;
+            changes.remove_provider = ids[static_cast<std::size_t>(index)];
+            self->SaveAi(changes);
+        });
+        provider_row.Children().Append(remove_provider);
+        Grid::SetColumn(remove_provider, 1);
+        children.Append(provider_row);
 
         TextBox name_box;
         name_box.Header(box_value(strings.Get(L"Settings.AI.Provider.Name")));
@@ -841,10 +865,33 @@ void ManagerWindow::RenderFeaturePage() {
         children.Append(model_box);
         PasswordBox key_box;
         key_box.Header(box_value(strings.Get(L"Settings.AI.Provider.ApiKey")));
+        key_box.PlaceholderText(hstring{strings.Get(L"Settings.AI.Provider.KeyKeep")});
         children.Append(key_box);
 
-        button(L"Settings.AI.Provider.Add", [weak_ai, configured, entries, name_box, url_box, model_box,
-                                             key_box](auto&&, auto&&) {
+        /* 切换服务商时回填已保存的名称、地址与模型；密钥不回显，留空即保持不变。 */
+        const auto load_provider = [entries](int index, const TextBox& name, const TextBox& url, const TextBox& model,
+                                             const PasswordBox& key) {
+            if (index < 0 || static_cast<std::size_t>(index) >= entries.size()) {
+                return;
+            }
+            const auto& provider = entries[static_cast<std::size_t>(index)];
+            const auto* preset = spot::services::FindLlmPreset(provider.id);
+            const auto pick = [](const char* stored, const std::string& fallback) {
+                return spot::platform::FromUtf8(std::string{stored[0] != '\0' ? stored : fallback.c_str()});
+            };
+            const std::string id{provider.id};
+            name.Text(hstring{pick(provider.name, preset != nullptr ? preset->display_name : id)});
+            url.Text(hstring{pick(provider.base_url, preset != nullptr ? preset->base_url : std::string{})});
+            model.Text(hstring{pick(provider.model, preset != nullptr ? preset->default_model : std::string{})});
+            key.Password(L"");
+        };
+        load_provider(configured.SelectedIndex(), name_box, url_box, model_box, key_box);
+        configured.SelectionChanged([load_provider, configured, name_box, url_box, model_box, key_box](auto&&, auto&&) {
+            load_provider(configured.SelectedIndex(), name_box, url_box, model_box, key_box);
+        });
+
+        button(L"Settings.AI.Provider.Save", [weak_ai, configured, entries, name_box, url_box, model_box,
+                                              key_box](auto&&, auto&&) {
             const auto self = weak_ai.get();
             if (!self || self->saving_) {
                 return;
@@ -896,28 +943,6 @@ void ManagerWindow::RenderFeaturePage() {
             if (!key.empty()) {
                 changes.credential = std::make_pair(std::string(entry.credential_target), key);
             }
-            self->SaveAi(changes);
-        });
-
-        button(L"Settings.AI.Provider.Activate", [weak_ai, configured, ids](auto&&, auto&&) {
-            const auto self = weak_ai.get();
-            const int index = configured.SelectedIndex();
-            if (!self || self->saving_ || index < 0 || static_cast<std::size_t>(index) >= ids.size()) {
-                return;
-            }
-            AiSettings changes;
-            changes.active_provider = ids[static_cast<std::size_t>(index)];
-            self->SaveAi(changes);
-        });
-
-        button(L"Settings.AI.Provider.Remove", [weak_ai, configured, ids](auto&&, auto&&) {
-            const auto self = weak_ai.get();
-            const int index = configured.SelectedIndex();
-            if (!self || self->saving_ || index < 0 || static_cast<std::size_t>(index) >= ids.size()) {
-                return;
-            }
-            AiSettings changes;
-            changes.remove_provider = ids[static_cast<std::size_t>(index)];
             self->SaveAi(changes);
         });
 

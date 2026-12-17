@@ -483,11 +483,11 @@
   <data name="Settings.AI.Provider.ApiKey" xml:space="preserve">
     <value>API key (stored only in Windows Credential Manager)</value>
   </data>
-  <data name="Settings.AI.Provider.Add" xml:space="preserve">
-    <value>Save the selected provider</value>
+  <data name="Settings.AI.Provider.Save" xml:space="preserve">
+    <value>Save</value>
   </data>
-  <data name="Settings.AI.Provider.Activate" xml:space="preserve">
-    <value>Use the selected provider</value>
+  <data name="Settings.AI.Provider.KeyKeep" xml:space="preserve">
+    <value>Leave blank to keep the stored key</value>
   </data>
   <data name="Settings.AI.Provider.Remove" xml:space="preserve">
     <value>Remove the selected provider</value>
