@@ -59,6 +59,7 @@ void LauncherViewModel::OnQueryChanged(std::wstring_view query) {
         generation = ++generation_;
         raw_items_.clear();
         items_.clear();
+        searching_ = true;
         selected_index_ = 0;
     }
     std::weak_ptr<LauncherViewModel> weak = weak_from_this();
@@ -84,6 +85,7 @@ void LauncherViewModel::Reset() {
     ++fusion_generation_;
     raw_items_.clear();
     items_.clear();
+    searching_ = false;
     selected_index_ = 0;
     applied_query_id_ = 0;
 }
@@ -109,6 +111,7 @@ void LauncherViewModel::ApplyBatch(const services::SearchBatch& batch, std::uint
             items_.clear();
             selected_index_ = 0;
         }
+        searching_ = !batch.is_final;
         raw_items_.insert(raw_items_.end(), batch.items.begin(), batch.items.end());
         /* 保留未融合的原始候选：后续批次到达时重新按规范化 key 去重并计算跨层共识分，
          * 避免在已加过共识分的结果上重复重评分。 */
@@ -169,6 +172,11 @@ std::vector<LauncherItem> LauncherViewModel::Snapshot() const {
 std::size_t LauncherViewModel::size() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return items_.size();
+}
+
+bool LauncherViewModel::searching() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return searching_;
 }
 
 int LauncherViewModel::selected_index() const {

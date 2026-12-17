@@ -98,6 +98,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <FontIcon
@@ -116,6 +117,19 @@
                     BorderThickness="0"
                     FontSize="21"
                     UseSystemFocusVisuals="False" />
+
+                <!-- AI 语义搜索等待最终结果时的进度环；只在以 ? 开头的查询期间出现 -->
+                <ProgressRing
+                    x:Name="AiProgress"
+                    Grid.Column="2"
+                    Width="20"
+                    Height="20"
+                    Margin="0,0,2,0"
+                    VerticalAlignment="Center"
+                    IsActive="False"
+                    IsHitTestVisible="False"
+                    IsTabStop="False"
+                    Visibility="Collapsed" />
             </Grid>
         </Grid>
 

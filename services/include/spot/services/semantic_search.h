@@ -37,7 +37,8 @@ struct SemanticOptions {
     std::size_t max_results = 20;
     bool include_apps = true;
     std::chrono::milliseconds timeout{30000};
-    /* 只有以该前缀开头的查询才会请求外部模型；为空表示不过滤。 */
+    /* 只有以该前缀开头的查询才会请求外部模型；为空表示不过滤。
+     * 前缀为 "?" 时同时接受中文输入法常见的全角「？」。 */
     std::string trigger_prefix = "?";
 };
 

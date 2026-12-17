@@ -637,6 +637,13 @@ TEST(SemanticSearchServiceTest, SkipsQueriesWithoutTriggerPrefix) {
     ASSERT_EQ(service.Search("? photos", 10, cancel, items), SPOT_OK);
     EXPECT_EQ(items.size(), 1u);
     EXPECT_TRUE(called);
+
+    /* 中文输入法的全角问号与全角空格同样触发。 */
+    items.clear();
+    called = false;
+    ASSERT_EQ(service.Search("？　photos", 10, cancel, items), SPOT_OK);
+    EXPECT_EQ(items.size(), 1u);
+    EXPECT_TRUE(called);
 }
 
 TEST(SemanticSearchServiceTest, RunsThroughProviderAndMapsResults) {

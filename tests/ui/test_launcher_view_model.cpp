@@ -50,6 +50,24 @@ class LauncherViewModelTest : public ::testing::Test {
     int update_count = 0;
 };
 
+class SlowDeepSource final : public spot::services::DeepSearchSource {
+  public:
+    explicit SlowDeepSource(std::shared_future<void> gate) : gate_(std::move(gate)) {}
+
+    std::string_view Name() const noexcept override {
+        return "slow";
+    }
+
+    spot_status Search(std::string_view, std::size_t, const spot::interop::CancelSource&,
+                       std::vector<spot::services::SearchItem>&) override {
+        gate_.wait();
+        return SPOT_OK;
+    }
+
+  private:
+    std::shared_future<void> gate_;
+};
+
 } // namespace
 
 TEST_F(LauncherViewModelTest, SortsTheRelevanceShortlistByNameWhenRequested) {
@@ -92,6 +110,29 @@ TEST_F(LauncherViewModelTest, QueryPopulatesLocalizedItems) {
     EXPECT_EQ(latest[0].badge, L"Source.Fast"); /* 未注入资源时的回退值 */
     EXPECT_TRUE(final);
     EXPECT_EQ(view_model->selected_index(), 0);
+}
+
+TEST_F(LauncherViewModelTest, ReportsSearchingUntilFinalBatch) {
+    auto pool = std::make_shared<spot::interop::ThreadPool>(1, 4);
+    spot::services::SearchCoordinator async(*engine, *cache, pool);
+    std::promise<void> release;
+    async.AddDeepSource(std::make_shared<SlowDeepSource>(release.get_future().share()));
+
+    auto model = LauncherViewModel::Create(async, Strings{});
+    std::promise<void> done;
+    auto finished = done.get_future();
+    model->SetUpdateHandler([&done](const std::vector<LauncherItem>&, bool is_final) {
+        if (is_final) {
+            done.set_value();
+        }
+    });
+
+    model->OnQueryChanged(L"code");
+    EXPECT_TRUE(model->searching());
+
+    release.set_value();
+    ASSERT_EQ(finished.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    EXPECT_FALSE(model->searching());
 }
 
 TEST_F(LauncherViewModelTest, NewQueryReplacesPreviousResults) {

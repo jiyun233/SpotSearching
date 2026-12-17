@@ -14,6 +14,10 @@
 namespace spot::services {
 namespace {
 
+/* 中文输入法常产生全角问号与全角空格；前缀为 "?" 时一并接受。 */
+constexpr std::string_view kFullWidthQuestionMark = "\xEF\xBC\x9F"; /* ？ */
+constexpr std::string_view kFullWidthSpace = "\xE3\x80\x80";        /* 　 */
+
 constexpr std::string_view kSystemPrompt =
     "你是本地文件搜索助手。用户给出一段自然语言描述，以及一份带编号的候选清单（文件与已安装应用）。"
     "请只依据清单判断哪些条目符合描述，按相关度从高到低排序。"
@@ -210,12 +214,22 @@ spot_status SemanticSearchService::Search(std::string_view query, std::size_t li
 
     /* 未带触发前缀的普通查询不请求外部模型，直接返回空结果。 */
     if (!options_.trigger_prefix.empty()) {
-        if (!query.starts_with(options_.trigger_prefix)) {
+        const std::string_view prefix = options_.trigger_prefix;
+        if (query.starts_with(prefix)) {
+            query.remove_prefix(prefix.size());
+        } else if (prefix == "?" && query.starts_with(kFullWidthQuestionMark)) {
+            query.remove_prefix(kFullWidthQuestionMark.size());
+        } else {
             return SPOT_OK;
         }
-        query.remove_prefix(options_.trigger_prefix.size());
-        while (!query.empty() && query.front() == ' ') {
-            query.remove_prefix(1);
+        while (!query.empty()) {
+            if (query.front() == ' ') {
+                query.remove_prefix(1);
+            } else if (query.starts_with(kFullWidthSpace)) {
+                query.remove_prefix(kFullWidthSpace.size());
+            } else {
+                break;
+            }
         }
         if (query.empty()) {
             return SPOT_OK;

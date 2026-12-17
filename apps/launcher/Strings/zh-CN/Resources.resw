@@ -23,6 +23,12 @@
   <data name="Launcher.EmptyState" xml:space="preserve">
     <value>没有结果</value>
   </data>
+  <data name="Launcher.AiSearching" xml:space="preserve">
+    <value>AI 正在挑选结果…</value>
+  </data>
+  <data name="Launcher.AiProgress" xml:space="preserve">
+    <value>AI 搜索中</value>
+  </data>
   <data name="Launcher.Hint" xml:space="preserve">
     <value>方向键选择　·　↵ 打开　·　Esc 关闭</value>
   </data>

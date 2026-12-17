@@ -55,6 +55,9 @@ class LauncherViewModel : public std::enable_shared_from_this<LauncherViewModel>
     std::vector<LauncherItem> Snapshot() const;
     std::size_t size() const;
 
+    /* 当前查询是否仍在等待任何来源的最终批次（AI/深度搜索）。 */
+    bool searching() const;
+
     int selected_index() const;
     void MoveSelection(int delta);
 
@@ -75,6 +78,7 @@ class LauncherViewModel : public std::enable_shared_from_this<LauncherViewModel>
     std::uint64_t generation_ = 0;
     std::uint64_t fusion_generation_ = 0;
     bool sort_by_name_ = false;
+    bool searching_ = false;
     int selected_index_ = 0;
 };
 

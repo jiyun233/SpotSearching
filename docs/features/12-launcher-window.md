@@ -12,6 +12,7 @@ Spotlight 风格：**无标题栏的浮动面板，由搜索框和分类图标�
 搜索行                          Border(58 高, 15 圆角, ControlFillColorSecondaryBrush)，无描边
   QueryGlow                     聚焦时淡入的填充高光（Opacity 0↔0.45，同样无描边）
   FontIcon(E721) + QueryBox     TextChanged → OnQueryTextChanged
+  AiProgress                    语义搜索等待最终批次时的进度环（默认折叠）
 ResultsSeparator                搜索框与结果之间的发丝分隔线（有结果才出现）
 ResultsScroll / ResultSections  可滚动结果区，按类别堆叠六列 Grid
 EmptyState / EmptyStateText     空态（图标 + 文案，出现时淡入）
@@ -32,6 +33,13 @@ FooterHint                      方向键、回车、Esc 提示，有结果时�
 - 应用程序、文件、文件夹和其他结果从上到下排列。空类别隐藏，分区以细线隔开。48 DIP 图标居中放在 60 DIP 圆角方框中，方框下方显示最多两行名称，悬停可看完整路径；
 - 输入/失焦时 `acrylic_config_.IsInputActive()` 跟着变，窗口不活跃时着色更淡；
 - 按主显示器工作区水平居中、位于上方约 1/4 处。
+
+## AI 搜索进度
+
+以 `?` 或全角 `？` 开头且语义搜索已启用时，搜索框右侧显示 `ProgressRing`；无结果期间空态文案改为
+「AI 正在挑选结果…」。进度由 `LauncherViewModel::searching()` 驱动：输入时置为等待，
+收到最终批次（`is_final`）后清除；查询变化、窗口隐藏或重置时立即隐藏。
+普通查询不显示进度环，避免本地搜索的毫秒级批次造成闪烁。
 
 ## 动效
 

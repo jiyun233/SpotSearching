@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <atomic>
+#include <cwctype>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -88,6 +89,7 @@ LauncherWindow::LauncherWindow() {
     query_glow_ = FindNamed<Border>(root_, L"QueryGlow");
     results_separator_ = FindNamed<Border>(root_, L"ResultsSeparator");
     query_box_ = FindNamed<TextBox>(root_, L"QueryBox");
+    ai_progress_ = FindNamed<ProgressRing>(root_, L"AiProgress");
     results_scroll_ = FindNamed<ScrollViewer>(root_, L"ResultsScroll");
     empty_state_ = FindNamed<StackPanel>(root_, L"EmptyState");
     empty_state_text_ = FindNamed<TextBlock>(root_, L"EmptyStateText");
@@ -122,15 +124,18 @@ LauncherWindow::LauncherWindow() {
                 return;
             }
             /* 一次只排一个刷新，执行时读取最新快照，输入事件优先于结果绘制。 */
-            if (!dispatcher.TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low,
-                                       [weak_self, weak_model, queued] {
-                                           queued->store(false);
-                                           if (const auto self = weak_self.get()) {
-                                               if (const auto model = weak_model.lock()) {
-                                                   self->RenderItems(model->Snapshot());
-                                               }
-                                           }
-                                       })) {
+            if (!dispatcher.TryEnqueue(
+                    winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak_self, weak_model, queued] {
+                        queued->store(false);
+                        if (const auto self = weak_self.get()) {
+                            if (const auto model = weak_model.lock()) {
+                                const auto text = self->query_box_.Text();
+                                self->SetAiSearching(model->searching() &&
+                                                     self->IsAiQuery(std::wstring_view{text.c_str(), text.size()}));
+                                self->RenderItems(model->Snapshot());
+                            }
+                        }
+                    })) {
                 queued->store(false);
             }
         });
@@ -210,7 +215,8 @@ bool LauncherWindow::TryApplyThinAcrylic() {
 void LauncherWindow::ApplyLocalizedText() {
     auto const& strings = ::SpotSearching::AppServices::Instance().strings();
     query_box_.PlaceholderText(hstring{strings.Get(L"Launcher.Placeholder")});
-    empty_state_text_.Text(hstring{strings.Get(L"Launcher.EmptyState")});
+    empty_state_text_.Text(hstring{strings.Get(ai_searching_ ? L"Launcher.AiSearching" : L"Launcher.EmptyState")});
+    Automation::AutomationProperties::SetName(ai_progress_, strings.Get(L"Launcher.AiProgress"));
     footer_hint_.Text(hstring{strings.Get(L"Launcher.Hint")});
     footer_hint_.Visibility(rendered_items_.empty() ? Visibility::Collapsed : Visibility::Visible);
     Automation::AutomationProperties::SetName(query_box_, query_box_.PlaceholderText());
@@ -398,6 +404,7 @@ void LauncherWindow::ActuallyHide() {
     window_.AppWindow().Hide();
     hiding_ = false;
     SetVisible(false);
+    SetAiSearching(false);
 
     /* 退场完成后再清空，避免先闪成空面板；隐藏期间的异步批次也不会重新填入列表。 */
     ClosePreview(false);
@@ -479,6 +486,33 @@ void LauncherWindow::Shutdown() {
         view_model_.reset();
     }
     icons_ = nullptr;
+}
+
+void LauncherWindow::SetAiSearching(bool searching) {
+    if (ai_searching_ == searching) {
+        return;
+    }
+    ai_searching_ = searching;
+    ai_progress_.IsActive(searching);
+    ai_progress_.Visibility(searching ? Visibility::Visible : Visibility::Collapsed);
+    const auto& strings = AppServices::Instance().strings();
+    empty_state_text_.Text(hstring{strings.Get(searching ? L"Launcher.AiSearching" : L"Launcher.EmptyState")});
+}
+
+bool LauncherWindow::IsAiQuery(std::wstring_view query) const {
+    const auto* semantic = AppServices::Instance().semantic();
+    if (semantic == nullptr || !semantic->enabled()) {
+        return false;
+    }
+    const auto space = [](wchar_t ch) { return std::iswspace(static_cast<wint_t>(ch)) != 0 || ch == L'\u3000'; };
+    while (!query.empty() && space(query.front())) {
+        query.remove_prefix(1);
+    }
+    if (query.size() < 2 || (query.front() != L'?' && query.front() != L'？')) {
+        return false;
+    }
+    query.remove_prefix(1);
+    return std::any_of(query.begin(), query.end(), [space](wchar_t ch) { return !space(ch); });
 }
 
 void LauncherWindow::AnimateFocusGlow(bool focused) {
@@ -817,7 +851,9 @@ void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArg
     results_current_ = false;
     navigating_results_ = false;
     results_scroll_.ChangeView(nullptr, 0.0, nullptr, true);
-    view_model_->OnQueryChanged(std::wstring_view{text.c_str(), text.size()});
+    const std::wstring_view query{text.c_str(), text.size()};
+    view_model_->OnQueryChanged(query);
+    SetAiSearching(view_model_->searching() && IsAiQuery(query));
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started);
     SPOT_LOG_DEBUG("query submit: %lld us", static_cast<long long>(elapsed.count()));
