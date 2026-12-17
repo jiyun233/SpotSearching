@@ -507,7 +507,8 @@ void LauncherWindow::UpdateSearchProgress() {
     const auto text = query_box_.Text();
     const std::wstring_view query{text.c_str(), text.size()};
     const bool ai = IsAiQuery(query);
-    SetSearchProgress(view_model_->searching() && (ai || WebSearchEnabled()), ai);
+    const bool web = WebSearchEnabled() && !spot::services::IsLocalCommandQuery(spot::platform::ToUtf8(query));
+    SetSearchProgress(view_model_->searching() && (ai || web), ai);
 }
 
 bool LauncherWindow::WebSearchEnabled() const {

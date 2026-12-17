@@ -64,6 +64,8 @@
   target 为 `calc.exe`，回车即可打开系统计算器。中文输入法的全角 `＝`、`＋`、`（` 等
   会先折叠成半角再解析。
 - 没有 `=` / `calc` 前缀时立即返回 0，不做 I/O；只声明 `SearchSource` 能力。
+- 插件源以 `run_first` 注册，先于 Windows Search 与网络搜索执行，`=` / `calc` 结果立即返回；
+  网络搜索同时跳过这类本地命令查询，不发出请求。
 - 构建后产物为 `out/build/<preset>/plugins/spot_plugin_demo_calculator.dll`，
   复制到 `%LOCALAPPDATA%\SpotSearching\plugins`，在设置 → 插件中重新扫描并启用即可。
 

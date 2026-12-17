@@ -91,6 +91,12 @@ spot_status ParseWebSummaryReply(std::string_view reply, std::size_t result_coun
 /* 结果映射：title / target=链接 / subtitle=站点名[ · 摘要]，来源固定为 SPOT_SOURCE_WEB。 */
 SearchItem MakeWebSearchItem(const WebSearchResult& result, std::string_view summary, std::size_t rank);
 
+/*
+ * 明确由本地工具/插件处理的命令式查询（`=`、全角 `＝`、`calc`）。
+ * 网络搜索不为这类查询发出任何请求。
+ */
+bool IsLocalCommandQuery(std::string_view query);
+
 /* ------------------------------------------------------------------ 服务 */
 
 class WebSearchService final : public DeepSearchSource {

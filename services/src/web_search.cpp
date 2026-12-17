@@ -22,6 +22,21 @@ constexpr const char* kSummarySystemPrompt =
     "只输出一个 JSON 数组，不要输出任何解释文字；每个元素形如 {\"n\": 结果编号, \"summary\": \"摘要\"}，"
     "编号必须是清单中存在的整数。";
 
+constexpr std::string_view kFullWidthEquals = "\xEF\xBC\x9D"; /* ＝ */
+constexpr std::string_view kFullWidthSpace = "\xE3\x80\x80";  /* 　 */
+
+std::string_view SkipLeadingSpaces(std::string_view text) {
+    for (;;) {
+        if (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
+            text.remove_prefix(1);
+        } else if (text.starts_with(kFullWidthSpace)) {
+            text.remove_prefix(kFullWidthSpace.size());
+        } else {
+            return text;
+        }
+    }
+}
+
 std::string_view Trim(std::string_view text) {
     while (!text.empty() &&
            (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n')) {
@@ -527,13 +542,35 @@ SearchItem MakeWebSearchItem(const WebSearchResult& result, std::string_view sum
 WebSearchService::WebSearchService(std::shared_ptr<WebSearchProvider> provider, AiService* ai, WebSearchOptions options)
     : provider_(std::move(provider)), ai_(ai), options_(options) {}
 
+bool IsLocalCommandQuery(std::string_view query) {
+    query = SkipLeadingSpaces(query);
+    if (query.starts_with("=") || query.starts_with(kFullWidthEquals)) {
+        return true;
+    }
+    constexpr std::string_view kCalc = "calc";
+    if (query.size() < kCalc.size()) {
+        return false;
+    }
+    for (std::size_t index = 0; index < kCalc.size(); ++index) {
+        char ch = query[index];
+        if (ch >= 'A' && ch <= 'Z') {
+            ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        if (ch != kCalc[index]) {
+            return false;
+        }
+    }
+    const std::string_view rest = query.substr(kCalc.size());
+    return rest.empty() || rest.front() == ' ' || rest.front() == '\t' || rest.starts_with(kFullWidthSpace);
+}
+
 spot_status WebSearchService::Search(std::string_view query, std::size_t limit, const interop::CancelSource& cancel,
                                      std::vector<SearchItem>& out) {
     out.clear();
     if (!enabled_.load() || !provider_) {
         return SPOT_ERR_UNSUPPORTED;
     }
-    if (Trim(query).empty() || limit == 0) {
+    if (Trim(query).empty() || limit == 0 || IsLocalCommandQuery(query)) {
         return SPOT_OK;
     }
     if (cancel.cancelled()) {

@@ -133,6 +133,46 @@ TEST(DeepSearch, DuplicateSourceNamesReplacePreviousRegistration) {
     EXPECT_EQ(batches.back().items.front().title, "second");
 }
 
+TEST(DeepSearch, RunFirstSourceEmitsBeforeNormalSources) {
+    spot::interop::Engine engine;
+    spot::interop::QueryCache cache(16);
+    spot::services::SearchCoordinator coordinator(engine, cache, nullptr);
+    class OrderedSource final : public spot::services::DeepSearchSource {
+      public:
+        OrderedSource(std::string source_name, std::string item_title)
+            : name(std::move(source_name)), title(std::move(item_title)) {}
+        std::string_view Name() const noexcept override {
+            return name;
+        }
+        spot_status Search(std::string_view, std::size_t, const spot::interop::CancelSource&,
+                           std::vector<spot::services::SearchItem>& out) override {
+            spot::services::SearchItem item;
+            item.id = 42;
+            item.kind = SPOT_ITEM_COMMAND;
+            item.source = SPOT_SOURCE_PLUGIN;
+            item.score = 900;
+            item.title = title;
+            item.target = "calc.exe";
+            out.push_back(std::move(item));
+            return SPOT_OK;
+        }
+        std::string name;
+        std::string title;
+    };
+    coordinator.AddDeepSource(std::make_shared<OrderedSource>("normal", "normal"));
+    coordinator.AddDeepSource(std::make_shared<OrderedSource>("fast", "fast"), /*run_first=*/true);
+
+    std::vector<spot::services::SearchBatch> batches;
+    coordinator.Submit("= 1+2", [&batches](const auto& batch) { batches.push_back(batch); });
+    ASSERT_EQ(batches.size(), 3u);
+    ASSERT_EQ(batches[1].items.size(), 1u);
+    EXPECT_EQ(batches[1].items.front().title, "fast");
+    EXPECT_FALSE(batches[1].is_final);
+    ASSERT_EQ(batches[2].items.size(), 1u);
+    EXPECT_EQ(batches[2].items.front().title, "normal");
+    EXPECT_TRUE(batches[2].is_final);
+}
+
 TEST(DeepSearch, ViewModelRescoresAccumulatedCrossLayerDuplicates) {
     spot::interop::Engine engine;
     spot::interop::QueryCache cache(16);

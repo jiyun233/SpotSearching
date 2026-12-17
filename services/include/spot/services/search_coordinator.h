@@ -82,7 +82,8 @@ class SearchCoordinator {
      */
     void SetIndexSource(interop::SqliteIndex* index) noexcept;
     interop::SqliteIndex* index_source() const noexcept;
-    void AddDeepSource(std::shared_ptr<DeepSearchSource> source);
+    /* run_first：把无需网络、可立即返回的来源排到其他深度来源之前（插件/本地命令）。 */
+    void AddDeepSource(std::shared_ptr<DeepSearchSource> source, bool run_first = false);
     void RemoveDeepSource(std::string_view name);
     void SetFileSource(std::shared_ptr<DeepSearchSource> source);
     void SetPreferences(SearchPreferences preferences);

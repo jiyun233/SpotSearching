@@ -1004,7 +1004,8 @@ void AppServices::UpdatePluginSourceRegistration() {
     const bool any = plugin_host_ && plugin_host_->HasEnabledPlugins();
     if (any && !plugin_source_) {
         plugin_source_ = std::make_shared<spot::services::PluginSearchSource>(*plugin_host_);
-        coordinator_->AddDeepSource(plugin_source_);
+        /* 插件是本地即时来源：排在 Windows Search/网络搜索之前，避免命令结果被网络等待拖后。 */
+        coordinator_->AddDeepSource(plugin_source_, /*run_first=*/true);
     } else if (!any && plugin_source_) {
         coordinator_->RemoveDeepSource("plugins");
         plugin_source_.reset();

@@ -19,15 +19,18 @@ typedef struct expression_parser {
 
 static const spot_plugin_host_api* g_host = NULL;
 
+static int IsFullWidthSpace(const char* text) {
+    return text[0] != '\0' && text[1] != '\0' && text[2] != '\0' && (unsigned char)text[0] == 0xE3 &&
+           (unsigned char)text[1] == 0x80 && (unsigned char)text[2] == 0x80;
+}
+
 static const char* SkipSpaces(const char* text) {
     for (;;) {
         if (*text == ' ' || *text == '\t') {
             ++text;
             continue;
         }
-        /* 全角空格 */
-        if ((unsigned char)text[0] == 0xE3 && text[1] != '\0' && text[2] != '\0' && (unsigned char)text[1] == 0x80 &&
-            (unsigned char)text[2] == 0x80) {
+        if (IsFullWidthSpace(text)) {
             text += 3;
             continue;
         }
@@ -263,7 +266,7 @@ static int calculator_search(const char* query_utf8, uint32_t max_results, const
         expression = SkipSpaces(expression + 3);
     } else if (StartsWithIgnoreCase(expression, "calc")) {
         const char* rest = expression + 4;
-        if (*rest != '\0' && *rest != ' ' && *rest != '\t') {
+        if (*rest != '\0' && *rest != ' ' && *rest != '\t' && !IsFullWidthSpace(rest)) {
             return 0;
         }
         expression = SkipSpaces(rest);

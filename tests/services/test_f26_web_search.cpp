@@ -264,6 +264,31 @@ TEST(F26Test, DisabledOrBlankServiceMakesNoRequests) {
     EXPECT_EQ(chat->calls, 0);
 }
 
+TEST(F26Test, LocalCommandQueriesNeverReachTheNetwork) {
+    auto state = std::make_shared<ProviderState>();
+    state->results = SampleResults();
+    auto chat = std::make_shared<ChatState>();
+    AiService ai;
+    ai.Register(std::make_unique<FakeChatProvider>(chat, true));
+    WebSearchService service(std::make_shared<FakeWebSearchProvider>(state), &ai, {});
+    service.SetEnabled(true);
+
+    const CancelSource cancel;
+    std::vector<SearchItem> out;
+    for (const char* query : {"= 12*3+5", "＝ 12*3＋5", "calc 1+2", "CALC\t1+2", "calc　1+2"}) {
+        EXPECT_EQ(service.Search(query, 10, cancel, out), SPOT_OK);
+        EXPECT_TRUE(out.empty());
+    }
+    EXPECT_EQ(state->calls, 0);
+    EXPECT_EQ(chat->calls, 0);
+
+    EXPECT_TRUE(spot::services::IsLocalCommandQuery("=1"));
+    EXPECT_TRUE(spot::services::IsLocalCommandQuery("  ＝1"));
+    EXPECT_TRUE(spot::services::IsLocalCommandQuery("calc"));
+    EXPECT_FALSE(spot::services::IsLocalCommandQuery("calculate 1+2"));
+    EXPECT_FALSE(spot::services::IsLocalCommandQuery("apple"));
+}
+
 TEST(F26Test, ReturnsTitleSiteAndLinkWithoutChatCapability) {
     auto state = std::make_shared<ProviderState>();
     state->results = SampleResults();
