@@ -134,6 +134,9 @@ class AppServices {
     spot::services::SemanticSearchService* semantic() noexcept {
         return semantic_.get();
     }
+    spot::services::WebSearchService* web_search() noexcept {
+        return web_search_.get();
+    }
     std::shared_ptr<spot::services::UpdateService> updates() const noexcept {
         return updates_;
     }

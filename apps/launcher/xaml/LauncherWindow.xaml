@@ -118,9 +118,9 @@
                     FontSize="21"
                     UseSystemFocusVisuals="False" />
 
-                <!-- AI 语义搜索等待最终结果时的进度环；只在以 ? 开头的查询期间出现 -->
+                <!-- AI 或网络搜索等待最终结果时的进度环 -->
                 <ProgressRing
-                    x:Name="AiProgress"
+                    x:Name="SearchProgress"
                     Grid.Column="2"
                     Width="20"
                     Height="20"

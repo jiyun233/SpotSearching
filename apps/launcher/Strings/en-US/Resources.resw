@@ -26,8 +26,11 @@
   <data name="Launcher.AiSearching" xml:space="preserve">
     <value>AI is picking results…</value>
   </data>
-  <data name="Launcher.AiProgress" xml:space="preserve">
-    <value>AI search in progress</value>
+  <data name="Launcher.WebSearching" xml:space="preserve">
+    <value>Searching the web…</value>
+  </data>
+  <data name="Launcher.SearchProgress" xml:space="preserve">
+    <value>Search in progress</value>
   </data>
   <data name="Launcher.Hint" xml:space="preserve">
     <value>Arrows to select  ·  Enter to open  ·  Esc to close</value>

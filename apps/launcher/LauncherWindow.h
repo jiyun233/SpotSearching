@@ -93,8 +93,10 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     std::optional<std::size_t> ResultIndex(winrt::Windows::Foundation::IInspectable const& sender) const;
     void AnimateFocusGlow(bool focused);
     void AnimateEmptyState();
-    void SetAiSearching(bool searching);
+    void SetSearchProgress(bool busy, bool ai);
+    void UpdateSearchProgress();
     bool IsAiQuery(std::wstring_view query) const;
+    bool WebSearchEnabled() const;
     void InvokeSelection(std::optional<std::size_t> index);
 
     void OnQueryTextChanged(winrt::Windows::Foundation::IInspectable const& sender,
@@ -117,7 +119,7 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     winrt::Microsoft::UI::Xaml::Controls::Border query_glow_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::Border results_separator_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::TextBox query_box_{nullptr};
-    winrt::Microsoft::UI::Xaml::Controls::ProgressRing ai_progress_{nullptr};
+    winrt::Microsoft::UI::Xaml::Controls::ProgressRing search_progress_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::ScrollViewer results_scroll_{nullptr};
     winrt::Microsoft::UI::Xaml::DataTemplate result_tile_template_{nullptr};
     std::array<ResultSection, 4> sections_;
@@ -156,7 +158,9 @@ struct LauncherWindow : winrt::implements<LauncherWindow, winrt::Windows::Founda
     std::optional<std::size_t> selected_index_;
     bool results_current_ = false;
     bool navigating_results_ = false;
-    bool ai_searching_ = false;
+    bool search_busy_ = false;
+    bool ai_search_busy_ = false;
+    const wchar_t* search_state_key_ = L"Launcher.EmptyState";
 };
 
 } // namespace SpotSearching

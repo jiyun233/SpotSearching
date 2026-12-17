@@ -89,7 +89,7 @@ LauncherWindow::LauncherWindow() {
     query_glow_ = FindNamed<Border>(root_, L"QueryGlow");
     results_separator_ = FindNamed<Border>(root_, L"ResultsSeparator");
     query_box_ = FindNamed<TextBox>(root_, L"QueryBox");
-    ai_progress_ = FindNamed<ProgressRing>(root_, L"AiProgress");
+    search_progress_ = FindNamed<ProgressRing>(root_, L"SearchProgress");
     results_scroll_ = FindNamed<ScrollViewer>(root_, L"ResultsScroll");
     empty_state_ = FindNamed<StackPanel>(root_, L"EmptyState");
     empty_state_text_ = FindNamed<TextBlock>(root_, L"EmptyStateText");
@@ -124,18 +124,16 @@ LauncherWindow::LauncherWindow() {
                 return;
             }
             /* 一次只排一个刷新，执行时读取最新快照，输入事件优先于结果绘制。 */
-            if (!dispatcher.TryEnqueue(
-                    winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [weak_self, weak_model, queued] {
-                        queued->store(false);
-                        if (const auto self = weak_self.get()) {
-                            if (const auto model = weak_model.lock()) {
-                                const auto text = self->query_box_.Text();
-                                self->SetAiSearching(model->searching() &&
-                                                     self->IsAiQuery(std::wstring_view{text.c_str(), text.size()}));
-                                self->RenderItems(model->Snapshot());
-                            }
-                        }
-                    })) {
+            if (!dispatcher.TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low,
+                                       [weak_self, weak_model, queued] {
+                                           queued->store(false);
+                                           if (const auto self = weak_self.get()) {
+                                               if (const auto model = weak_model.lock()) {
+                                                   self->UpdateSearchProgress();
+                                                   self->RenderItems(model->Snapshot());
+                                               }
+                                           }
+                                       })) {
                 queued->store(false);
             }
         });
@@ -215,8 +213,8 @@ bool LauncherWindow::TryApplyThinAcrylic() {
 void LauncherWindow::ApplyLocalizedText() {
     auto const& strings = ::SpotSearching::AppServices::Instance().strings();
     query_box_.PlaceholderText(hstring{strings.Get(L"Launcher.Placeholder")});
-    empty_state_text_.Text(hstring{strings.Get(ai_searching_ ? L"Launcher.AiSearching" : L"Launcher.EmptyState")});
-    Automation::AutomationProperties::SetName(ai_progress_, strings.Get(L"Launcher.AiProgress"));
+    empty_state_text_.Text(hstring{strings.Get(search_state_key_)});
+    Automation::AutomationProperties::SetName(search_progress_, strings.Get(L"Launcher.SearchProgress"));
     footer_hint_.Text(hstring{strings.Get(L"Launcher.Hint")});
     footer_hint_.Visibility(rendered_items_.empty() ? Visibility::Collapsed : Visibility::Visible);
     Automation::AutomationProperties::SetName(query_box_, query_box_.PlaceholderText());
@@ -404,7 +402,7 @@ void LauncherWindow::ActuallyHide() {
     window_.AppWindow().Hide();
     hiding_ = false;
     SetVisible(false);
-    SetAiSearching(false);
+    SetSearchProgress(false, false);
 
     /* 退场完成后再清空，避免先闪成空面板；隐藏期间的异步批次也不会重新填入列表。 */
     ClosePreview(false);
@@ -488,15 +486,33 @@ void LauncherWindow::Shutdown() {
     icons_ = nullptr;
 }
 
-void LauncherWindow::SetAiSearching(bool searching) {
-    if (ai_searching_ == searching) {
+void LauncherWindow::SetSearchProgress(bool busy, bool ai) {
+    if (search_busy_ == busy && ai_search_busy_ == ai) {
         return;
     }
-    ai_searching_ = searching;
-    ai_progress_.IsActive(searching);
-    ai_progress_.Visibility(searching ? Visibility::Visible : Visibility::Collapsed);
+    search_busy_ = busy;
+    ai_search_busy_ = ai;
+    search_state_key_ = !busy ? L"Launcher.EmptyState" : (ai ? L"Launcher.AiSearching" : L"Launcher.WebSearching");
+    search_progress_.IsActive(busy);
+    search_progress_.Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
     const auto& strings = AppServices::Instance().strings();
-    empty_state_text_.Text(hstring{strings.Get(searching ? L"Launcher.AiSearching" : L"Launcher.EmptyState")});
+    empty_state_text_.Text(hstring{strings.Get(search_state_key_)});
+}
+
+void LauncherWindow::UpdateSearchProgress() {
+    if (!view_model_) {
+        SetSearchProgress(false, false);
+        return;
+    }
+    const auto text = query_box_.Text();
+    const std::wstring_view query{text.c_str(), text.size()};
+    const bool ai = IsAiQuery(query);
+    SetSearchProgress(view_model_->searching() && (ai || WebSearchEnabled()), ai);
+}
+
+bool LauncherWindow::WebSearchEnabled() const {
+    const auto* web = AppServices::Instance().web_search();
+    return web != nullptr && web->enabled();
 }
 
 bool LauncherWindow::IsAiQuery(std::wstring_view query) const {
@@ -853,7 +869,7 @@ void LauncherWindow::OnQueryTextChanged(IInspectable const&, TextChangedEventArg
     results_scroll_.ChangeView(nullptr, 0.0, nullptr, true);
     const std::wstring_view query{text.c_str(), text.size()};
     view_model_->OnQueryChanged(query);
-    SetAiSearching(view_model_->searching() && IsAiQuery(query));
+    UpdateSearchProgress();
     const auto elapsed =
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started);
     SPOT_LOG_DEBUG("query submit: %lld us", static_cast<long long>(elapsed.count()));
