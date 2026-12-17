@@ -61,7 +61,8 @@
   纯 C、只依赖 SDK 头文件与 C 标准库。
 - 输入 `= 12*3+5` 或 `calc (2+3)*4` 时计算四则运算（支持括号、负号与小数），
   返回一条 `COMMAND` 结果：标题为 `表达式 = 结果`，副标题标注「演示插件 · 计算器」，
-  target 为 `calc.exe`，回车即可打开系统计算器。
+  target 为 `calc.exe`，回车即可打开系统计算器。中文输入法的全角 `＝`、`＋`、`（` 等
+  会先折叠成半角再解析。
 - 没有 `=` / `calc` 前缀时立即返回 0，不做 I/O；只声明 `SearchSource` 能力。
 - 构建后产物为 `out/build/<preset>/plugins/spot_plugin_demo_calculator.dll`，
   复制到 `%LOCALAPPDATA%\SpotSearching\plugins`，在设置 → 插件中重新扫描并启用即可。

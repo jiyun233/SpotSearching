@@ -145,6 +145,12 @@ TEST_F(PluginHostTest, DemoCalculatorEvaluatesExpressions) {
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0].title, "(2+3)*4 = 20");
 
+    /* 中文输入法的全角数字与运算符同样可用。 */
+    out.clear();
+    ASSERT_EQ(host->Search("＝ （2＋3）＊4", 10, cancel, out), SPOT_OK);
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_EQ(out[0].title, "(2+3)*4 = 20");
+
     out.clear();
     ASSERT_EQ(host->Search("12*3+5", 10, cancel, out), SPOT_OK);
     EXPECT_TRUE(out.empty());

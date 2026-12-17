@@ -7,7 +7,7 @@
 /*
  * 演示用计算器插件：
  *   - 只声明 SearchSource 能力，只使用 C 标准库与公开 SDK 头文件；
- *   - 查询以 "=" 或 "calc " 开头时计算四则运算（支持括号、负号与小数），
+ *   - 查询以 "="（或全角 "＝"）、"calc " 开头时计算四则运算（支持括号、负号与小数），
  *     返回一条可直接看到的命令结果，便于在视频/演示中展示插件通路；
  *   - 没有前缀时立即返回，不做任何 I/O。
  */
@@ -20,10 +20,87 @@ typedef struct expression_parser {
 static const spot_plugin_host_api* g_host = NULL;
 
 static const char* SkipSpaces(const char* text) {
-    while (*text == ' ' || *text == '\t') {
-        ++text;
+    for (;;) {
+        if (*text == ' ' || *text == '\t') {
+            ++text;
+            continue;
+        }
+        /* 全角空格 */
+        if ((unsigned char)text[0] == 0xE3 && text[1] != '\0' && text[2] != '\0' && (unsigned char)text[1] == 0x80 &&
+            (unsigned char)text[2] == 0x80) {
+            text += 3;
+            continue;
+        }
+        return text;
     }
-    return text;
+}
+
+static int IsFullWidthEquals(const char* text) {
+    return text[0] != '\0' && text[1] != '\0' && text[2] != '\0' && (unsigned char)text[0] == 0xEF &&
+           (unsigned char)text[1] == 0xBC && (unsigned char)text[2] == 0x9D;
+}
+
+/* 把中文输入法常见的全角数字/运算符折叠成 ASCII；含其他字符时返回 0。 */
+static int NormalizeExpression(const char* input, char* out, size_t size) {
+    size_t written = 0;
+
+    while (*input != '\0') {
+        char mapped = '\0';
+        size_t consumed = 1;
+        const unsigned char first = (unsigned char)input[0];
+
+        if (first < 0x80) {
+            mapped = *input;
+        } else if (first == 0xEF && input[1] != '\0' && input[2] != '\0') {
+            const unsigned char second = (unsigned char)input[1];
+            const unsigned char third = (unsigned char)input[2];
+            consumed = 3;
+            if (second == 0xBC) {
+                switch (third) {
+                case 0x9D:
+                    mapped = '=';
+                    break;
+                case 0x8B:
+                    mapped = '+';
+                    break;
+                case 0x8D:
+                    mapped = '-';
+                    break;
+                case 0x8A:
+                    mapped = '*';
+                    break;
+                case 0x8F:
+                    mapped = '/';
+                    break;
+                case 0x88:
+                    mapped = '(';
+                    break;
+                case 0x89:
+                    mapped = ')';
+                    break;
+                case 0x8E:
+                    mapped = '.';
+                    break;
+                default:
+                    if (third >= 0x90 && third <= 0x99) {
+                        mapped = (char)('0' + (third - 0x90));
+                    }
+                    break;
+                }
+            }
+        } else if (first == 0xE3 && input[1] != '\0' && input[2] != '\0' && (unsigned char)input[1] == 0x80 &&
+                   (unsigned char)input[2] == 0x80) {
+            consumed = 3;
+            mapped = ' ';
+        }
+        if (mapped == '\0' || written + 1 >= size) {
+            return 0;
+        }
+        out[written++] = mapped;
+        input += consumed;
+    }
+    out[written] = '\0';
+    return 1;
 }
 
 static int StartsWithIgnoreCase(const char* text, const char* prefix) {
@@ -182,6 +259,8 @@ static int calculator_search(const char* query_utf8, uint32_t max_results, const
     const char* expression = SkipSpaces(query_utf8 != NULL ? query_utf8 : "");
     if (*expression == '=') {
         expression = SkipSpaces(expression + 1);
+    } else if (IsFullWidthEquals(expression)) {
+        expression = SkipSpaces(expression + 3);
     } else if (StartsWithIgnoreCase(expression, "calc")) {
         const char* rest = expression + 4;
         if (*rest != '\0' && *rest != ' ' && *rest != '\t') {
@@ -191,20 +270,25 @@ static int calculator_search(const char* query_utf8, uint32_t max_results, const
     } else {
         return 0;
     }
-    if (*expression == '\0' || strlen(expression) > 120) {
+
+    char normalized[121];
+    if (!NormalizeExpression(expression, normalized, sizeof(normalized))) {
+        return 0;
+    }
+    const char* parsed = SkipSpaces(normalized);
+    if (*parsed == '\0') {
         return 0;
     }
 
-    expression_parser parser = {.cursor = expression, .ok = 1};
+    expression_parser parser = {.cursor = parsed, .ok = 1};
     const double value = ParseExpression(&parser);
     if (!parser.ok || !isfinite(value) || *SkipSpaces(parser.cursor) != '\0') {
         return 0;
     }
 
     char expression_text[81];
-    const size_t length =
-        strlen(expression) < sizeof(expression_text) - 1 ? strlen(expression) : sizeof(expression_text) - 1;
-    memcpy(expression_text, expression, length);
+    const size_t length = strlen(parsed) < sizeof(expression_text) - 1 ? strlen(parsed) : sizeof(expression_text) - 1;
+    memcpy(expression_text, parsed, length);
     expression_text[length] = '\0';
 
     char value_text[32];
