@@ -118,6 +118,38 @@ TEST_F(PluginHostTest, ScansEnablesSearchesAndDisablesHelloPlugin) {
     EXPECT_EQ(out[0].title, "Hello: again");
 }
 
+TEST_F(PluginHostTest, DemoCalculatorEvaluatesExpressions) {
+    ASSERT_TRUE(CopyPlugin("spot_plugin_demo_calculator.dll"));
+    auto host = spot::services::CreatePluginHost();
+    ASSERT_EQ(host->Scan(Utf8Root()), SPOT_OK);
+
+    const auto discovered = host->Discovered();
+    ASSERT_EQ(discovered.size(), 1u);
+    EXPECT_EQ(discovered[0].id, "demo-calculator");
+    EXPECT_EQ(discovered[0].display_name, "演示计算器");
+    EXPECT_EQ(discovered[0].capabilities, 1u << 0);
+    ASSERT_EQ(host->Enable("demo-calculator"), SPOT_OK);
+
+    const CancelSource cancel;
+    std::vector<SearchItem> out;
+    ASSERT_EQ(host->Search("= 12*3+5", 10, cancel, out), SPOT_OK);
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_EQ(out[0].title, "12*3+5 = 41");
+    EXPECT_EQ(out[0].subtitle, "演示插件 · 计算器");
+    EXPECT_EQ(out[0].target, "calc.exe");
+    EXPECT_EQ(out[0].kind, SPOT_ITEM_COMMAND);
+    EXPECT_EQ(out[0].source, SPOT_SOURCE_PLUGIN);
+
+    out.clear();
+    ASSERT_EQ(host->Search("calc (2+3)*4", 10, cancel, out), SPOT_OK);
+    ASSERT_EQ(out.size(), 1u);
+    EXPECT_EQ(out[0].title, "(2+3)*4 = 20");
+
+    out.clear();
+    ASSERT_EQ(host->Search("12*3+5", 10, cancel, out), SPOT_OK);
+    EXPECT_TRUE(out.empty());
+}
+
 TEST_F(PluginHostTest, RejectsAbiMismatchAndBrokenLibraries) {
     ASSERT_TRUE(CopyPlugin("test_plugin_bad_abi.dll"));
     {

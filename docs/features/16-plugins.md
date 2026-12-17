@@ -55,6 +55,17 @@
 - `search` 通过 `emit_result` 上报 `Hello: <query>` 结果（`SPOT_PLUGIN_KIND_WEB`，score 650）。
 - `shutdown` 写日志并清空上下文。
 
+## 演示插件（demo-calculator）
+
+- 目标 `spot_plugin_demo_calculator`（`plugins/examples/demo-calculator/demo_calculator.c`），
+  纯 C、只依赖 SDK 头文件与 C 标准库。
+- 输入 `= 12*3+5` 或 `calc (2+3)*4` 时计算四则运算（支持括号、负号与小数），
+  返回一条 `COMMAND` 结果：标题为 `表达式 = 结果`，副标题标注「演示插件 · 计算器」，
+  target 为 `calc.exe`，回车即可打开系统计算器。
+- 没有 `=` / `calc` 前缀时立即返回 0，不做 I/O；只声明 `SearchSource` 能力。
+- 构建后产物为 `out/build/<preset>/plugins/spot_plugin_demo_calculator.dll`，
+  复制到 `%LOCALAPPDATA%\SpotSearching\plugins`，在设置 → 插件中重新扫描并启用即可。
+
 ## 验收标准
 
 - [x] ABI 版本不匹配的插件被拒绝且给出明确日志

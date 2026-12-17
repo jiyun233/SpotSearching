@@ -68,8 +68,8 @@ if(WIN32)
         ui/test_launcher_view_model.cpp
     )
 
-    add_dependencies(spot_tests_services spot_plugin_hello spot_plugin_worker test_plugin_bad_abi test_plugin_crash
-                     test_plugin_no_capability)
+    add_dependencies(spot_tests_services spot_plugin_hello spot_plugin_demo_calculator spot_plugin_worker
+                     test_plugin_bad_abi test_plugin_crash test_plugin_no_capability)
     target_link_libraries(spot_tests_services PRIVATE spot_ui spot_services spot_platform GTest::gtest_main)
     target_compile_definitions(spot_tests_services PRIVATE
         WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
