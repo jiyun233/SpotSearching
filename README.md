@@ -9,13 +9,13 @@
 [![WinHTTP](https://img.shields.io/badge/HTTP-WinHTTP-0078D4?style=flat-square)](#)
 [![OLE DB](https://img.shields.io/badge/Search-OLE%20DB-5C2D91?style=flat-square)](#)
 [![NTFS USN](https://img.shields.io/badge/Index-NTFS%20MFT%20%2F%20USN-4B4B4B?style=flat-square)](#)
-[![Plugin ABI](https://img.shields.io/badge/Plugins-C%20ABI%20v1-6A1B9A?style=flat-square)](#)
-
-[![Tests](https://img.shields.io/badge/tests-275%20passed-brightgreen?style=flat-square)](docs/planning/progress.md)
-[![Progress](https://img.shields.io/badge/progress-100%25%20%2829%2F29%29-blue?style=flat-square)](docs/planning/progress.md)
-[![CI](https://img.shields.io/badge/CI-format%20%2B%20build%20%2B%20package-success?style=flat-square)](.github/workflows/ci.yml)
-[![Warnings](https://img.shields.io/badge/MSVC-warnings%20as%20errors-informational?style=flat-square)](docs/architecture/boundaries.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE)
+
+> [!WARNING]
+> 这个仓库是 完 全 A I 生 成 的！！！
+> 仅仅用于应付课程设计作业，并不具备可用性
+> 完全Wish Coding的产物，代码未经审查
+> 使用 / 二开 / 借鉴本仓库前请慎重
 
 # SpotSearching
 
