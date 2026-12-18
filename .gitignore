@@ -70,6 +70,9 @@ spot_config_manager_test.json
 # ---- 环境上传目录 ----
 /.uploads/
 
+# ---- 根目录临时打包压缩产物 ----
+/*.zip
+
 # ---- 操作系统 ----
 Thumbs.db
 desktop.ini
